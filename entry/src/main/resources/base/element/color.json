@@ -1,0 +1,52 @@
+{
+  "color": [
+    { "name": "start_window_background", "value": "#F1F3F5" },
+
+    { "name": "brand", "value": "#0A59F7" },
+    { "name": "brand_pressed", "value": "#0847C4" },
+    { "name": "brand_disabled", "value": "#330A59F7" },
+    { "name": "on_brand", "value": "#FFFFFF" },
+
+    { "name": "bg_page", "value": "#F1F3F5" },
+    { "name": "bg_card", "value": "#FFFFFF" },
+    { "name": "bg_card_pressed", "value": "#F1F3F5" },
+    { "name": "bg_subtle", "value": "#F1F3F5" },
+    { "name": "bg_video", "value": "#000000" },
+
+    { "name": "text_title", "value": "#182431" },
+    { "name": "text_body", "value": "#182431" },
+    { "name": "text_secondary", "value": "#666666" },
+    { "name": "text_hint", "value": "#99182431" },
+    { "name": "text_on_brand", "value": "#FFFFFF" },
+
+    { "name": "divider", "value": "#33182431" },
+    { "name": "border_subtle", "value": "#19182431" },
+
+    { "name": "input_bg", "value": "#F2F3F5" },
+    { "name": "input_text", "value": "#182431" },
+    { "name": "input_placeholder", "value": "#99182431" },
+
+    { "name": "dialog_bg", "value": "#FFFFFF" },
+    { "name": "mask", "value": "#33182431" },
+
+    { "name": "status_online", "value": "#64BB5C" },
+    { "name": "status_offline", "value": "#E84026" },
+    { "name": "status_online_bg", "value": "#1A64BB5C" },
+    { "name": "status_offline_bg", "value": "#1AE84026" },
+
+    { "name": "danger", "value": "#E84026" },
+    { "name": "warning", "value": "#E8A23D" },
+
+    { "name": "overlay_scrim", "value": "#99000000" },
+    { "name": "bar_fade_tint", "value": "#66F1F3F5" },
+
+    { "name": "avatar_1", "value": "#0A59F7" },
+    { "name": "avatar_2", "value": "#00A5A5" },
+    { "name": "avatar_3", "value": "#7B61FF" },
+    { "name": "avatar_4", "value": "#E8730C" },
+    { "name": "avatar_5", "value": "#E84026" },
+    { "name": "avatar_6", "value": "#64BB5C" },
+    { "name": "avatar_7", "value": "#00B0D7" },
+    { "name": "avatar_8", "value": "#9C6ADE" }
+  ]
+}

@@ -1,0 +1,410 @@
+/*
+ * RD远控 - HarmonyOS 远程桌面客户端
+ * Copyright (C) 2026 wenbin
+ * SPDX-License-Identifier: AGPL-3.0
+ */
+/**
+ * Settings: account, server, display, and what this build actually is.
+ *
+ * Every row is a plain row inside the platform's card style, so the card surface, its corner radius,
+ * its press states and its inset dividers come from the component rather than from this file. A row
+ * that does something carries an onClick and says so with the platform's own chevron; there are no
+ * separate buttons, so every row has the same height, padding and press feedback.
+ *
+ * The order and the names follow the iOS client's settings, which is the reference for "all
+ * features and APIs replicated": account first, then the one entry that covers the server, then
+ * display, then what the build is.
+ *
+ * Rows are only added when they do something. The iOS client also lists a proxy, WebSocket, UDP
+ * hole punching and a language picker, and none of those has an implementation on this port yet --
+ * a row that opens nothing, or a switch that changes nothing, is worse than an absent one.
+ */
+
+import { ConfigManager, UserProfile, ThemeChoice } from '../platform/ConfigStorage';
+import { getCoreVersion, getBridgeVersion, getCoreBuildDate, getApiServer, getMyId } from '../platform/RustDeskBridge';
+import { common } from '@kit.AbilityKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import { applyTheme } from '../platform/ThemeService';
+
+const DOMAIN = 0x0000;
+const TAG = 'RustDeskSettings';
+
+/**
+ * The gap between one section and the next, in vp.
+ *
+ * List's own `space` takes a number or a string rather than a resource, so this is the one layout
+ * figure here that cannot come from the theme. It is the 12vp the address book already separates its
+ * cards by.
+ */
+const LIST_GAP = 12;
+
+@Component
+export struct SettingsTab {
+  @Prop userProfile: UserProfile;
+  /** Shown for the current rendezvous/relay server. */
+  @Prop serverLabel: ResourceStr;
+
+  onLogin: () => void = () => {};
+  onLogout: () => void = () => {};
+  onOpenServerSettings: () => void = () => {};
+
+  @State private coreVersion: string = '';
+  @State private bridgeVersion: string = '';
+  @State private buildDate: string = '';
+  @State private apiServer: string = '';
+  @State private deviceId: string = '';
+
+  /** The theme in force, as a {@link ThemeChoice}. */
+  @State private themeChoice: number = ThemeChoice.System;
+  @State private themePickerOpen: boolean = false;
+
+  aboutToAppear(): void {
+    // The row has to show what was chosen, not this component's default: the theme is applied to
+    // the application at launch, so a page that reported "follow system" while the app was dark
+    // would be describing a different setting from the one in force.
+    ConfigManager.getInstance().getThemeChoice().then((stored: number) => {
+      this.themeChoice = stored;
+    }).catch((e: Object) => {
+      hilog.warn(DOMAIN, TAG, 'could not read the theme choice: %{public}s', JSON.stringify(e));
+    });
+
+    // Guarded: these run before the first frame, and a throwing bridge call there takes the
+    // process down instead of leaving a blank row.
+    try {
+      this.coreVersion = getCoreVersion();
+      this.bridgeVersion = getBridgeVersion();
+      this.buildDate = getCoreBuildDate();
+      this.apiServer = getApiServer();
+      this.deviceId = getMyId();
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'core versions unavailable: %{public}s', JSON.stringify(e));
+    }
+  }
+
+  /**
+   * The page, as the platform's own settings are built.
+   *
+   * A List of ListItemGroups in the platform's card style, each section introduced by a heading row
+   * that sits ABOVE its card. The heading is a list item of its own and deliberately NOT the group's
+   * `header`: the card surface is painted on the group node, and a group's bounds include its header,
+   * so a group header is drawn inside the card. That is what this page did, and it is why the category
+   * read as part of the card rather than as the title of the section under it.
+   *
+   * The card style also insets the group by 12vp on each side on top of the page padding the list
+   * already applies -- 28vp in all, which made every card on this page narrower than every other
+   * surface in the app and left its rows short of room. That inset is cleared, so the card's edge is
+   * on the page's own 16vp line and the card is as wide as the page allows.
+   *
+   * The rows are plain rows inside it: a label, a value, and the platform's own chevron when the row
+   * leads somewhere.
+   */
+  build() {
+    List({ space: LIST_GAP }) {
+      ListItem() {
+        this.sectionHeader($r('app.string.settings_account'))
+      }
+      ListItemGroup({ style: ListItemGroupStyle.CARD }) {
+        ListItem() {
+          this.accountRow()
+        }
+      }
+      .margin({ left: 0, right: 0 })
+      .divider(this.rowDivider())
+
+      ListItem() {
+        this.sectionHeader($r('app.string.settings_server'))
+      }
+      ListItemGroup({ style: ListItemGroupStyle.CARD }) {
+        // One row, as the iOS client has: it is one thing to configure, and its four fields belong
+        // together in the panel behind it.
+        ListItem() {
+          this.infoRow($r('app.string.settings_server_entry'), this.serverLabel,
+            () => { this.onOpenServerSettings(); })
+        }
+      }
+      .margin({ left: 0, right: 0 })
+      .divider(this.rowDivider())
+
+      ListItem() {
+        this.sectionHeader($r('app.string.settings_display'))
+      }
+      ListItemGroup({ style: ListItemGroupStyle.CARD }) {
+        ListItem() {
+          this.infoRow($r('app.string.settings_theme'), this.themeLabel(),
+            () => { this.themePickerOpen = true; })
+        }
+      }
+      .margin({ left: 0, right: 0 })
+      .divider(this.rowDivider())
+
+      ListItem() {
+        this.sectionHeader($r('app.string.settings_system'))
+      }
+      ListItemGroup({ style: ListItemGroupStyle.CARD }) {
+        ListItem() {
+          this.infoRow($r('app.string.settings_core_version'),
+            this.coreVersion.length > 0 ? this.coreVersion : '—')
+        }
+        ListItem() {
+          this.infoRow($r('app.string.settings_bridge_version'),
+            this.bridgeVersion.length > 0 ? this.bridgeVersion : '—')
+        }
+        ListItem() {
+          this.infoRow($r('app.string.settings_arch'), $r('app.string.settings_arch_value'))
+        }
+        if (this.buildDate.length > 0) {
+          ListItem() {
+            this.infoRow($r('app.string.settings_build'), this.buildDate)
+          }
+        }
+        if (this.apiServer.length > 0) {
+          ListItem() {
+            this.infoRow($r('app.string.dialog_server_api'), this.apiServer)
+          }
+        }
+        // The device's own id, which the iOS client shows in About. It is the one piece of
+        // identity a user may need to read out.
+        if (this.deviceId.length > 0) {
+          ListItem() {
+            this.infoRow($r('app.string.home_my_id'), this.deviceId)
+          }
+        }
+      }
+      .margin({ left: 0, right: 0 })
+      .divider(this.rowDivider())
+    }
+    .width('100%')
+    .height('100%')
+    // No horizontal padding: the shell already insets every tab's content by the page padding,
+    // and adding it again here put the cards 32vp from the edge where the system's own are at 16.
+    .padding({
+      top: $r('app.float.space_sm'),
+      bottom: $r('app.float.space_xl')
+    })
+    .scrollBar(BarState.Off)
+    .bindSheet(this.themePickerOpen, this.buildThemePicker(), {
+      height: SheetSize.MEDIUM,
+      dragBar: false,
+      showClose: true,
+      onDisappear: () => {
+        this.themePickerOpen = false;
+      }
+    })
+  }
+
+  /**
+   * The theme chooser.
+   *
+   * The three choices the platform defines: the system's own setting, or one of the two fixed
+   * modes. "Follow the system" is the default because it is the only one that cannot be wrong
+   * about the user's intent.
+   */
+  @Builder
+  private buildThemePicker() {
+    Column({ space: 12 }) {
+      // Clears the sheet's own close control, as everywhere else a sheet is used.
+      Text($r('app.string.settings_theme'))
+        .fontSize($r('app.float.font_title'))
+        .fontWeight(FontWeight.Bold)
+        .fontColor($r('app.color.text_title'))
+        .width('100%')
+        .padding({ top: $r('app.float.sheet_top_inset') })
+
+      List({ space: 0 }) {
+        ListItemGroup({ style: ListItemGroupStyle.CARD }) {
+          ForEach(this.themeOptions(), (option: ThemeOption) => {
+            ListItem() {
+              Row({ space: $r('app.float.space_md') }) {
+                Text(option.label)
+                  .fontSize($r('app.float.font_body'))
+                  .fontColor($r('app.color.text_title'))
+                  .layoutWeight(1)
+                if (this.themeChoice === option.value) {
+                  SymbolGlyph($r('sys.symbol.checkmark'))
+                    .fontSize($r('app.float.font_body'))
+                    .fontColor([$r('app.color.brand')])
+                }
+              }
+              .width('100%')
+              .height($r('app.float.row_height'))
+              .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
+              .onClick(() => {
+                this.chooseTheme(option.value);
+              })
+            }
+          }, (option: ThemeOption) => option.value.toString())
+        }
+        .margin({ left: 0, right: 0 })
+        .divider(this.rowDivider())
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .scrollBar(BarState.Off)
+    }
+    .width('100%')
+    .height('100%')
+    .padding({
+      left: $r('app.float.space_lg'),
+      right: $r('app.float.space_lg'),
+      top: $r('app.float.space_md'),
+      bottom: $r('app.float.space_xl')
+    })
+  }
+
+  private themeOptions(): ThemeOption[] {
+    return [
+      { value: ThemeChoice.System, label: $r('app.string.settings_theme_system') },
+      { value: ThemeChoice.Light, label: $r('app.string.settings_theme_light') },
+      { value: ThemeChoice.Dark, label: $r('app.string.settings_theme_dark') }
+    ];
+  }
+
+  /** What the theme row currently says. */
+  private themeLabel(): ResourceStr {
+    for (const option of this.themeOptions()) {
+      if (option.value === this.themeChoice) {
+        return option.label;
+      }
+    }
+    return $r('app.string.settings_theme_system');
+  }
+
+  /**
+   * Apply and remember a theme.
+   *
+   * Applied first so the screen changes under the user's finger, then stored. A failed write costs
+   * the choice at the next launch, which is worth less than a tap that appears to do nothing.
+   */
+  private chooseTheme(choice: number): void {
+    this.themeChoice = choice;
+    this.themePickerOpen = false;
+    const context: common.Context | undefined = this.getUIContext().getHostContext();
+    if (context !== undefined) {
+      applyTheme(context, choice);
+    }
+    // Remembered after applying, so the screen changes under the user's finger. A failed write
+    // costs the choice at the next launch, which is worth less than a tap that appears to do
+    // nothing -- but it is not silent.
+    ConfigManager.getInstance().saveThemeChoice(choice).catch((e: Object) => {
+      hilog.warn(DOMAIN, TAG, 'could not store the theme choice: %{public}s', JSON.stringify(e));
+    });
+  }
+
+  /** The heading above a card, in the system's own heading size and colour. */
+  @Builder
+  private sectionHeader(title: ResourceStr) {
+    Text(title)
+      .fontSize($r('app.float.font_caption'))
+      .fontColor($r('app.color.text_secondary'))
+      .width('100%')
+      // A little more room above than below, so the heading reads as the title of the card under it
+      // rather than as a row floating between two of them.
+      .padding({ top: $r('app.float.space_sm'), bottom: $r('app.float.space_xs') })
+  }
+
+  /**
+   * The hairline between two rows of one card.
+   *
+   * Inset by the group's own 4vp card padding plus 12vp, which is the 16vp every other card in this
+   * app sets its text to -- so the divider starts where the label does.
+   */
+  private rowDivider(): ListDividerOptions {
+    return {
+      strokeWidth: 0.5,
+      color: $r('app.color.divider'),
+      startMargin: $r('app.float.space_md'),
+      endMargin: $r('app.float.space_md')
+    };
+  }
+
+  /**
+   * One settings row: a label, a value, and an arrow when there is somewhere to go.
+   *
+   * The arrow is what says a row leads somewhere, and it is the platform's own chevron rather than
+   * a character. A row with no action has none, so a value that cannot be changed does not invite a
+   * tap that does nothing.
+   */
+  @Builder
+  private infoRow(label: ResourceStr, value: ResourceStr, action?: () => void) {
+    Row({ space: $r('app.float.space_md') }) {
+      Text(label)
+        .fontSize($r('app.float.font_body'))
+        .fontColor($r('app.color.text_title'))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        // The label sizes to what it says rather than to half the row: "系统架构" does not need half
+        // of the width, and holding half of it is what cut the value beside it off. The cap is the
+        // guarantee that the value keeps at least half.
+        .constraintSize({ maxWidth: '50%' })
+        .textAlign(TextAlign.Start)
+
+      Text(value)
+        .fontSize($r('app.float.font_body'))
+        .fontColor($r('app.color.text_secondary'))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1)
+        .textAlign(TextAlign.End)
+
+      if (action !== undefined) {
+        SymbolGlyph($r('sys.symbol.chevron_right'))
+          .fontSize($r('app.float.font_body'))
+          .fontColor([$r('app.color.text_secondary')])
+      }
+    }
+    .width('100%')
+    .height($r('app.float.row_height'))
+    .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
+    // Read as one statement rather than as two unrelated lines.
+    .accessibilityGroup(true)
+    .onClick(() => {
+      if (action !== undefined) {
+        action();
+      }
+    })
+  }
+
+  @Builder
+  private accountRow() {
+    if (this.userProfile.isLoggedIn) {
+      // The email when there is one, and otherwise what the account is for. It said "sign in to
+      // sync your address book" to a user who was already signed in.
+      this.infoRow(this.userProfile.username,
+        this.userProfile.email.length > 0
+          ? this.userProfile.email
+          : $r('app.string.settings_account_signed_in'),
+        // One tap used to sign the user straight out. Signing out is not something to do by
+        // brushing a row on the way to somewhere else: it is asked about first, and the question
+        // names what is being given up.
+        () => {
+          AlertDialog.show({
+            title: $r('app.string.settings_logout'),
+            message: $r('app.string.settings_logout_confirm'),
+            primaryButton: {
+              value: $r('app.string.cancel'),
+              action: () => {}
+            },
+            secondaryButton: {
+              value: $r('app.string.confirm'),
+              action: () => {
+                this.onLogout();
+              }
+            },
+            cancel: () => {}
+          });
+        })
+    } else {
+      this.infoRow($r('app.string.settings_account_none'),
+        $r('app.string.settings_account_hint'),
+        () => {
+          this.onLogin();
+        })
+    }
+  }
+}
+
+/** One theme choice, as the picker lists it. */
+interface ThemeOption {
+  value: number;
+  label: ResourceStr;
+}

@@ -1,0 +1,1158 @@
+/*
+ * RD远控 - HarmonyOS 远程桌面客户端
+ * Copyright (C) 2026 wenbin
+ * SPDX-License-Identifier: AGPL-3.0
+ */
+/**
+ * Application shell.
+ *
+ * Adapts to the window rather than to a device category: the system `Tabs` component
+ * carries the navigation in both layouts, switching its bar to the side once the window is
+ * wide enough for a two-column arrangement. That covers phone portrait, phone landscape,
+ * an unfolded foldable, a tablet and a 2in1 from one component -- there is no per-device
+ * branch and no hand-drawn tab bar.
+ *
+ * See common/Breakpoint.ets for the thresholds and why they are width-based.
+ */
+
+import {
+  HdsTabs, HdsTabsController, hdsMaterial, HdsListItemCard,
+  HdsNavigation, HdsNavigationTitleMode, HdsNavigationMenuItemOptions,
+  HdsNavigationTitleBarStyle, HideMode, ScrollEffectType, SystemMaterialParams,
+  TextSymbolGlyphOptions
+} from '@kit.UIDesignKit';
+import { curves } from '@kit.ArkUI';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import { Breakpoint, observeBreakpoint, usesSideNavigation, pagePadding, maxContentWidth } from '../common/Breakpoint';
+import { RemoteTab, formatId } from '../components/RemoteTab';
+import { AddressBookTab, ADDRESS_BOOK_SEARCH_KEY } from '../components/AddressBookTab';
+import { SettingsTab } from '../components/SettingsTab';
+import { ServerSettingsDialog } from './ServerSettingsDialog';
+import { LoginDialog } from './LoginDialog';
+import { PasswordDialog } from './PasswordDialog';
+import { RemoteSessionPage } from './RemoteSessionPage';
+import { FileTransferPage } from './FileTransferPage';
+import { ConfigManager, ServerConfig, StoredPeer, UserProfile } from '../platform/ConfigStorage';
+import { getOption } from '../platform/RustDeskBridge';
+import { logout as accountLogout, isSignedIn, syncAddressBook } from '../platform/AccountService';
+import { bookDisplayName } from '../common/BookNames';
+
+const DOMAIN = 0x0000;
+
+/**
+ * How long a full-screen page takes to come in or go out.
+ *
+ * The figure the system's own page transitions run at. Both halves use it, so a page leaving looks
+ * like a page arriving rather than like a dismissal.
+ */
+const PAGE_TRANSITION_MS = 300;
+const TAG = 'RustDesk';
+
+/**
+ * How much room the content leaves for the large title, in vp.
+ *
+ * Measured on device rather than derived: with 124vp the settings page's first row landed at y=595
+ * and the address book's at y=609, both above the title bar's own bottom edge at y=616 -- so the
+ * large title still overlapped them by 2 to 6vp. 136vp clears the tightest of the three pages by
+ * about 6vp, and the extra reads as breathing room under a large title rather than as a gap.
+ *
+ * It is applied INSIDE the scrolling content, not by holding the content below the bar, so the
+ * content still scrolls underneath it -- which is what the bar's transparency and its scroll blur
+ * exist to show.
+ */
+const CONTENT_TOP_INSET = 136;
+
+/** Height of the search field's row in the title bar, in vp. The bar needs it to lay itself out. */
+
+
+/**
+ * The same room on the address book page, which carries the extra search row.
+ *
+ * The title bar is taller wherever the bottom builder is present, so the page under it has to leave
+ * correspondingly more. Using the plain inset here would put the tag row back under the bar, which
+ * is the defect the inset exists to prevent.
+ */
+
+
+/** The shell sheet is showing the overflow menu. */
+const SHEET_MORE = 'more';
+/** The shell sheet is showing the book chooser. */
+const SHEET_BOOK = 'book';
+
+/** One of the lists the address book page can show. */
+interface ViewChoice {
+  index: number;
+  label: ResourceStr;
+  hint: ResourceStr;
+}
+
+@Entry
+@Component
+struct Index {
+  @State private breakpoint: Breakpoint = Breakpoint.Sm;
+  @State private serverLabel: ResourceStr = $r('app.string.home_public_relay');
+  @State private userProfile: UserProfile = {
+    username: '',
+    email: '',
+    token: '',
+    avatar: '',
+    isLoggedIn: false
+  };
+  /**
+   * Bumped whenever the stored peer list changes.
+   *
+   * The tabs load their lists in aboutToAppear, which runs once: Tabs keeps a TabContent alive
+   * after it has been shown, so returning to a tab does not rebuild it. Connecting to a new
+   * peer therefore left both lists showing their contents as of first build. The tabs watch
+   * this value and reload when it changes.
+   */
+  @State private peersRevision: number = 0;
+
+  @State private isInRemoteSession: boolean = false;
+  /**
+   * Whether the file transfer is open.
+   *
+   * Separate from a remote session rather than a mode of one: the core opens a second connection
+   * for it, with its own id, so the two can be open on the same peer without sharing anything.
+   */
+  @State private isInFileTransfer: boolean = false;
+  @State private connectedTargetId: string = '';
+
+  /** Which tab is showing, so the title bar can name the page it is over. */
+  @State private currentTab: number = 0;
+
+  /**
+   * The address books, and which one the address book tab is showing.
+   *
+   * Held here rather than in that tab because the title bar shows the current book's name and
+   * carries the chooser for it. -1 means all books together.
+   */
+  @State private bookNames: string[] = [];
+  @State private selectedBook: number = -1;
+  /** Which of the address book's three lists is showing. */
+  @State private selectedView: number = 0;
+  /**
+   * The shell's sheet: which one is up, if any.
+   *
+   * One sheet with a kind rather than one flag each. Two bindSheet calls on the same component
+   * cannot both work -- the second is the one that gets bound -- so the overflow menu silently
+   * stopped opening the book chooser when the two were separate. Measured on device: tapping the
+   * switcher did nothing and the page was unchanged.
+   */
+  @State private sheetOpen: boolean = false;
+  @State private sheetKind: string = SHEET_MORE;
+
+  /**
+   * Server configuration, owned here and linked into the settings dialog.
+   *
+   * The dialog used to read this itself on aboutToAppear, which ran once -- when the page was
+   * built, before the core and preferences were ready -- so reopening it showed empty fields
+   * even after a successful save. Owning it here and refreshing before each open makes what
+   * the dialog shows the same thing the app actually uses.
+   */
+  @State private serverCfg: ServerConfig = {
+    idServer: '',
+    relayServer: '',
+    apiServer: '',
+    key: '',
+    webClientUrl: ''
+  };
+
+  /** Detaches the breakpoint listeners; leaving them attached would keep this page alive. */
+  private stopObservingBreakpoint: () => void = () => {};
+
+  private tabsController: HdsTabsController = new HdsTabsController();
+
+  /**
+   * The scroller the title bar watches.
+   *
+   * The large title collapses only if something tells it how far the content has moved, and this is
+   * that something: it is handed to the shell's Scroll and then bound to the title bar. Without the
+   * binding the title stays large and the collapsing never happens.
+   */
+  private shellScroller: Scroller = new Scroller();
+
+  /**
+   * The address book's own list scroller.
+   *
+   * The title bar hides itself according to how far its content has moved, so it has to be bound to
+   * whichever list is on screen -- and the address book brings its own List rather than using the
+   * shell's Scroll. Both are bound below; the bar follows whichever one is being scrolled.
+   */
+  private bookScroller: Scroller = new Scroller();
+
+  /** The address book's search text, held here because the field lives in the title bar. */
+  @State private searchQuery: string = '';
+
+  /**
+   * The immersive material the system draws under the title bar and the tab bar.
+   *
+   * ADAPTIVE for both, because the guides say so and because this app draws no video into either:
+   * the fixed, heavier levels are for small areas on devices with budget to spare, and getting that
+   * choice wrong costs heat for no visible gain.
+   */
+  /**
+   * The title bar's colours before the content has scrolled.
+   *
+   * Both states are spelled out rather than left to the component's defaults, and that is a fix,
+   * not a preference. Left unset, the scrolled state keeps the component's own colour, which is
+   * white -- fine over the material it was designed for, unreadable over this app's light page,
+   * where the large title turned white on white once the list reached the bottom. Naming the theme
+   * tokens means both states follow the light and dark resources.
+   *
+   * The background is transparent at rest so the title sits on the page rather than on a slab of
+   * its own; the blurred background arrives with the scroll effect.
+   */
+  private titleBarOriginalStyle(): HdsNavigationTitleBarStyle {
+    return {
+      backgroundStyle: { backgroundColor: Color.Transparent },
+      contentStyle: {
+        titleStyle: {
+          mainTitleColor: $r('app.color.text_title'),
+          subTitleColor: $r('app.color.text_secondary')
+        },
+        menuStyle: { iconColor: $r('app.color.text_title') },
+        subIconStyle: { iconColor: $r('app.color.text_title') }
+      }
+    };
+  }
+
+  /** The title bar's colours once the scroll effect has taken over. See above for why. */
+  private titleBarScrolledStyle(): HdsNavigationTitleBarStyle {
+    return {
+      contentStyle: {
+        titleStyle: {
+          mainTitleColor: $r('app.color.text_title'),
+          subTitleColor: $r('app.color.text_secondary')
+        },
+        menuStyle: { iconColor: $r('app.color.text_title') },
+        subIconStyle: { iconColor: $r('app.color.text_title') }
+      }
+    };
+  }
+
+  private shellMaterial(): SystemMaterialParams {
+    return {
+      // ADAPTIVE rather than IMMERSIVE for the type, and ADAPTIVE for the level: the system then
+      // picks the material that suits the hardware rather than the heaviest one it can name. On a
+      // device that supports light sense that choice is the immersive material; on one that does
+      // not it degrades instead of costing a frame.
+      materialType: hdsMaterial.MaterialType.ADAPTIVE,
+      materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE
+    };
+  }
+
+  // Published by EntryAbility from the window's avoid areas, in px. The window is laid out
+  // full screen, so the framework does not inset content on its own and these have to be
+  // applied here. Measured on device: without them the tab bar sat on the last pixel row.
+  @StorageProp('statusBarInsetPx') statusBarInsetPx: number = 0;
+  @StorageProp('navIndicatorInsetPx') navIndicatorInsetPx: number = 0;
+
+  // customStyle: true on every dialog. Without it the framework wraps the content in its own
+  // opaque, rounded container, which shows around the edges of our narrower card -- the white
+  // rim. With it the builder's own background and radius are the only ones drawn.
+  private serverSettingsDialogController: CustomDialogController = new CustomDialogController({
+    builder: ServerSettingsDialog({
+      serverCfg: $serverCfg,
+      onSaved: () => {
+        this.loadServerConfig();
+      }
+    }),
+    alignment: DialogAlignment.Center,
+    autoCancel: true,
+    customStyle: true,
+    maskColor: $r('app.color.mask')
+  });
+
+  private loginDialogController: CustomDialogController = new CustomDialogController({
+    builder: LoginDialog({
+      onLoginSuccess: (profile: UserProfile) => {
+        this.userProfile = profile;
+        // Fetch the book that login just earned.
+        //
+        // refreshAccount is what the launch path uses, and it returns early when not signed in --
+        // which is exactly the state the app is in until this callback runs. Signing in here only
+        // set the profile, so the stored book stayed whatever it had been, and a user who signed
+        // out and back in was shown an empty device list until the next launch fetched it.
+        this.refreshAccount();
+      }
+    }),
+    alignment: DialogAlignment.Center,
+    autoCancel: true,
+    customStyle: true,
+    maskColor: $r('app.color.mask')
+  });
+
+  // Target of the password dialog. The dialog needs it at open time, so it is state on the
+  // page rather than a constructor argument.
+  @State private passwordTargetId: string = '';
+
+  /**
+   * Bumped on every password-dialog open so the dialog clears its fields.
+   *
+   * The dialog instance is reused across opens; a watched value the page changes explicitly
+   * clears the previously typed password even when the peer is the same, which a @Watch on the
+   * target alone cannot do.
+   */
+  @State private passwordOpenRevision: number = 0;
+
+  /**
+   * The password to authorise the session with.
+   *
+   * Set from the dialog, or from the store when the peer has a remembered one. Held here because
+   * the session page is built from this page's state and the core needs the value at that point.
+   */
+  @State private sessionPassword: string = '';
+
+  /**
+   * Held as a member, not as a local.
+   *
+   * This dialog used to be built into a local `const controller` inside the open method. The
+   * dialog opened, but its own `controller` member was never bound, so the first call to
+   * `this.controller.close()` -- on tapping connect -- threw
+   * "Cannot read property close of undefined" and took the app down. The framework binds the
+   * controller through this declaration, so the reference has to outlive the open call.
+   */
+  private passwordDialogController: CustomDialogController = new CustomDialogController({
+    builder: PasswordDialog({
+      targetId: $passwordTargetId,
+      openRevision: $passwordOpenRevision,
+      onVerify: (password: string, remember: boolean) => {
+        this.handlePasswordVerified(password, remember);
+      }
+    }),
+    alignment: DialogAlignment.Center,
+    autoCancel: true,
+    customStyle: true,
+    maskColor: $r('app.color.mask')
+  });
+
+  aboutToAppear(): void {
+    this.stopObservingBreakpoint = observeBreakpoint(this.getUIContext(), (bp: Breakpoint) => {
+      this.breakpoint = bp;
+    });
+    // Both of these reach the native module, so neither may reject unhandled: a rejected
+    // promise from aboutToAppear takes the process down, and a module that failed to load is
+    // precisely the failure this app has hit before. Every other startup read is guarded the
+    // same way.
+    this.loadServerConfig().catch((e: Object) => {
+      hilog.warn(DOMAIN, TAG, 'server config unavailable: %{public}s', JSON.stringify(e));
+    });
+    this.loadUserProfile().catch((e: Object) => {
+      hilog.warn(DOMAIN, TAG, 'user profile unavailable: %{public}s', JSON.stringify(e));
+    });
+    this.refreshAccount().catch((e: Object) => {
+      hilog.warn(DOMAIN, TAG, 'account refresh failed: %{public}s', JSON.stringify(e));
+    });
+  }
+
+  /**
+   * Re-read the account's address book when a session is already signed in.
+   *
+   * Only when already signed in: this must never prompt, and it must not sign anyone in. The point
+   * is that a book fetched on some earlier run is stale -- devices get added and renamed from other
+   * clients -- and the stored copy is what the lists read, so without this the app would show
+   * whatever was true the last time the user typed their password. The desktop client refreshes on
+   * the same trigger.
+   *
+   * A failure is logged and otherwise ignored, because the stored book is still usable and a
+   * network problem at launch should not produce an error the user has to dismiss.
+   */
+  private async refreshAccount(): Promise<void> {
+    if (!isSignedIn()) {
+      return;
+    }
+    const result = await syncAddressBook();
+    if (!result.success) {
+      hilog.warn(DOMAIN, TAG, 'address book refresh: %{public}s', result.message);
+      return;
+    }
+    hilog.info(DOMAIN, TAG, 'address book refreshed: %{public}d peers', result.peers);
+    // The tabs read the stored book in their own aboutToAppear, which has already run by now, so
+    // they are told to read it again.
+    this.peersRevision += 1;
+  }
+
+  aboutToDisappear(): void {
+    this.stopObservingBreakpoint();
+  }
+
+  /**
+   * The system back gesture.
+   *
+   * A session and a file transfer both fill the window and look like the app itself, so back has to
+   * leave *them* rather than the app: without this, back during a session closed the whole
+   * application and dropped the connection with nothing said. Everywhere else the default stands
+   * (the system leaves the app).
+   *
+   * Returning true means "handled, do not also leave the app".
+   */
+  onBackPress(): boolean {
+    if (this.isInFileTransfer) {
+      this.isInFileTransfer = false;
+      return true;
+    }
+    if (this.isInRemoteSession) {
+      this.setSessionOpen(false);
+      return true;
+    }
+    return false;
+  }
+
+  private async loadServerConfig(): Promise<void> {
+    const config = ConfigManager.getInstance();
+    const cfg: ServerConfig = await config.getServerConfig();
+    // Keep the full configuration, not just the label: the settings dialog edits these values
+    // and shows them when reopened.
+    this.serverCfg = cfg;
+    // Read the effective value back from the core rather than trusting the local copy, so
+    // the label shows the server the app will actually use. An empty result means the core
+    // is on its built-in default, i.e. the public servers.
+    //
+    // Guarded locally rather than left to the caller: this is on the startup path, and if the
+    // core is unreachable the label should still fall back to the stored value rather than the
+    // function abandoning before it sets anything.
+    let fromCore = '';
+    try {
+      fromCore = getOption('custom-rendezvous-server').trim();
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'core server option unavailable: %{public}s', JSON.stringify(e));
+    }
+    const effective = fromCore.length > 0 ? fromCore : cfg.idServer.trim();
+    this.serverLabel = effective.length > 0
+      ? effective
+      : $r('app.string.home_public_relay');
+  }
+
+  /**
+   * Show the server settings, with the stored values loaded first.
+   *
+   * The load is awaited on purpose: opening straight away would show whatever the page last
+   * held, and on a cold start that is empty. A failed load must not stop the dialog from
+   * opening, or a bad read would make the settings unreachable; the fields would simply open
+   * with the values the page already had.
+   */
+  private async openServerSettings(): Promise<void> {
+    try {
+      await this.loadServerConfig();
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'could not load the server configuration: %{public}s', JSON.stringify(e));
+    }
+    this.serverSettingsDialogController.open();
+  }
+
+  private async loadUserProfile(): Promise<void> {
+    const config = ConfigManager.getInstance();
+    this.userProfile = await config.getUserProfile();
+  }
+
+  /** Route a connect request from either tab through the password step. */
+  private beginConnect(targetId: string): void {
+    this.connectedTargetId = targetId;
+    const config = ConfigManager.getInstance();
+    const rawId = targetId.replace(/\s+/g, '');
+    const peer: StoredPeer = {
+      id: formatId(rawId),
+      username: '',
+      hostname: rawId,
+      alias: '',
+      platform: '',
+      lastConnectedTime: Date.now()
+    };
+    config.addRecentPeer(peer).then(() => {
+      // Both peer lists load once when their tab is first built and a TabContent is kept alive
+      // after that, so tell them to reload or the peer just connected to will not appear.
+      this.peersRevision++;
+      return config.getPeerPassword(rawId);
+    }).then((saved: string) => {
+      if (saved.length > 0) {
+        // Already authorised for this peer, so go straight through. The stored password is what
+        // the core will authorise with, so it has to travel with the session.
+        this.sessionPassword = saved;
+        this.setSessionOpen(true);
+        return;
+      }
+      this.openPasswordDialog(targetId);
+    }).catch((e: Object) => {
+      // Started from a tap handler, so nothing above catches it: an unhandled rejection here
+      // would surface as a crash rather than as a failed action. Bookkeeping the peer is not
+      // worth that, so report and carry on to the password step.
+      hilog.error(DOMAIN, TAG, 'could not record the peer: %{public}s', JSON.stringify(e));
+      this.openPasswordDialog(targetId);
+    });
+  }
+
+  /**
+   * Show the password prompt for a peer.
+   *
+   * Guarded because it is called from both the success and the failure branch of the same
+   * chain: if open() threw inside the success branch, the rejection would reach the failure
+   * branch, which calls this again, and a second throw would escape as an unhandled rejection
+   * -- turning a dialog that failed to appear into a crash.
+   */
+  private openPasswordDialog(targetId: string): void {
+    this.passwordTargetId = targetId;
+    // Bumped after the target, so the dialog sees the new peer and the clear in one update.
+    this.passwordOpenRevision++;
+    try {
+      this.passwordDialogController.open();
+    } catch (e) {
+      hilog.error(DOMAIN, TAG, 'could not open the password dialog: %{public}s', JSON.stringify(e));
+    }
+  }
+
+  /**
+   * Open or close the session, with the move between the two.
+   *
+   * A session replaces the entire shell -- title bar, tabs and all -- so without this the app cuts
+   * straight from a list to a full-screen desktop with nothing tying the two together. It is the
+   * largest change of context in the app, which is why it is the one that gets a transition.
+   *
+   * The state change has to happen inside animateTo for the page's transition to run at all, and
+   * the curve is a spring because this is a direct response to a tap: it should start immediately
+   * and settle, rather than ease in the way a longer, self-paced animation does.
+   */
+  private setSessionOpen(open: boolean): void {
+    this.getUIContext().animateTo({ curve: curves.springMotion(0.38, 0.86) }, () => {
+      this.isInRemoteSession = open;
+    });
+  }
+
+  /** Open or close the file transfer, with the same arrival as a session. */
+  private setFileTransferOpen(open: boolean): void {
+    this.getUIContext().animateTo({ curve: curves.springMotion(0.38, 0.86) }, () => {
+      this.isInFileTransfer = open;
+    });
+  }
+
+  /**
+   * Start a file transfer to a peer.
+   *
+   * The password step is shared with connecting, because the core authorises a transfer the same
+   * way it authorises a session and there is no reason to ask twice for what it already has.
+   */
+  private beginFileTransfer(targetId: string): void {
+    this.connectedTargetId = targetId;
+    const config = ConfigManager.getInstance();
+    const rawId = targetId.replace(/\s+/g, '');
+    config.getPeerPassword(rawId).then((saved: string) => {
+      if (saved.length > 0) {
+        this.sessionPassword = saved;
+        this.setFileTransferOpen(true);
+        return;
+      }
+      this.openPasswordDialog(targetId);
+    }).catch((e: Object) => {
+      hilog.error(DOMAIN, TAG, 'could not read the saved password: %{public}s', JSON.stringify(e));
+      this.openPasswordDialog(targetId);
+    });
+  }
+
+  /**
+   * How the session page arrives and how it leaves.
+   *
+   * A session takes the whole screen, and a full-screen page in this system moves sideways: it comes
+   * in from the right edge and leaves the way it came, which is the same motion as opening a page
+   * anywhere else on the device. It used to rise and scale under a fade, which is the motion for
+   * something appearing over the page rather than for a page in its own right -- and a session is
+   * the most page-like thing this app has.
+   *
+   * The inward and outward halves carry the same duration. A dismissal that is quicker than the
+   * entrance reads as the interface hurrying the user, which is the opposite of what a page going
+   * back where it came from should feel like.
+   */
+  private sessionTransition(): TransitionEffect {
+    return TransitionEffect.asymmetric(
+      TransitionEffect.translate({ x: '100%' })
+        .animation({ duration: PAGE_TRANSITION_MS, curve: Curve.Friction }),
+      TransitionEffect.translate({ x: '100%' })
+        .animation({ duration: PAGE_TRANSITION_MS, curve: Curve.Friction })
+    );
+  }
+
+  private handlePasswordVerified(password: string, remember: boolean): void {
+    const config = ConfigManager.getInstance();
+    const rawId = this.connectedTargetId.replace(/\s+/g, '');
+    // Hand the password to the session: the core needs it to authorise the connection, and this
+    // is the only place it is available in clear.
+    this.sessionPassword = password;
+    const save = remember
+      ? config.savePeerPassword(rawId, password)
+      : config.removePeerPassword(rawId);
+    save.then(() => {
+      this.setSessionOpen(true);
+    }).catch((e: Object) => {
+      hilog.error(DOMAIN, TAG, 'could not store the peer password: %{public}s', JSON.stringify(e));
+      // The password was accepted; only remembering it failed, so continue into the session.
+      this.setSessionOpen(true);
+    });
+  }
+
+  private async handleLogout(): Promise<void> {
+    try {
+      await accountLogout();
+    } catch (e) {
+      hilog.error(DOMAIN, TAG, 'logout failed: %{public}s', JSON.stringify(e));
+    }
+    // Clear the UI state regardless: leaving the profile on screen after the user asked to sign
+    // out would contradict the action they took.
+    this.userProfile = { username: '', email: '', token: '', avatar: '', isLoggedIn: false };
+  }
+
+  build() {
+    Stack() {
+      // Background layer. This is the only thing that bleeds under the status bar and the
+      // gesture indicator, which is what removes the window-coloured strip at the top and
+      // bottom. Everything else is a sibling that does NOT expand, so the system insets it
+      // into the safe area automatically -- expandSafeArea applies per component, and that
+      // is the whole mechanism. No avoid-area arithmetic is needed.
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor($r('app.color.bg_page'))
+        .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+
+      if (this.isInFileTransfer) {
+        FileTransferPage({
+          targetId: this.connectedTargetId,
+          password: this.sessionPassword,
+          onExit: () => {
+            this.setFileTransferOpen(false);
+          }
+        })
+          .width('100%')
+          .height('100%')
+          .transition(this.sessionTransition())
+      } else if (this.isInRemoteSession) {
+        RemoteSessionPage({
+          targetId: this.connectedTargetId,
+          password: this.sessionPassword,
+          onDisconnect: () => {
+            this.setSessionOpen(false);
+          },
+          onFileTransfer: () => {
+            // The transfer is its own connection, so the session goes first and the transfer takes
+            // the screen. Both at once would be two sessions to the same peer with one invisible.
+            this.setSessionOpen(false);
+            this.beginFileTransfer(this.connectedTargetId);
+          }
+        })
+          .width('100%')
+          .height('100%')
+          .transition(this.sessionTransition())
+      } else {
+        this.buildShell()
+      }
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  /**
+   * The app's shell: the platform's navigation container, with the platform's title bar.
+   *
+   * This replaced a Column holding a title bar above a Tabs component. Two things come with the
+   * container that neither of those could do:
+   *
+   *   - The title is a LARGE title that collapses as the content scrolls. It is one component
+   *     throughout -- it shrinks and takes a material as it goes -- so there is no second, small
+   *     title to hand over to and nothing to keep in sync. That hand-off is what made the previous
+   *     bar look like a header that merely sat at the top.
+   *   - The bar can carry the system's immersive material, which a hand-built Row cannot: the
+   *     system renders it in a navigation title bar and nowhere else.
+   *
+   * The scroll distance comes from the scroller bound below. enableComponentSafeArea is what keeps
+   * the large title and the first row of content from drawing over each other.
+   */
+  @Builder
+  private buildShell() {
+    HdsNavigation() {
+      this.buildTabs()
+    }
+    .hideNavBar(false)
+    .mode(NavigationMode.Stack)
+    .titleMode(HdsNavigationTitleMode.FULL)
+    .bindToScrollable([this.shellScroller, this.bookScroller])
+    // The collapse the platform provides, and the reason the title bar is worth having: the panel
+    // under the title -- here the search field -- goes first, and the large title follows. Both
+    // come back on a downward scroll.
+    //
+    // SCROLL_UP_TO_BLEND_SCROLL_UP is exactly that pair: "bottom builder hide mode is SCROLL_UP_TO,
+    // title hide mode is SCROLL_UP". hideRatio is how much faster than the content they retreat --
+    // 2.0 means the bar gives up 1vp for every 2vp scrolled, so it is out of the way in half a
+    // screen rather than either lagging or snapping.
+    .dynamicHideTitleBar({
+      hideTitleArea: true,
+      hideBottomBuilder: true,
+      mode: HideMode.SCROLL_UP_TO_BLEND_SCROLL_UP,
+      hideOffset: 0,
+      hideRatio: 2.0
+    })
+    .titleBar({
+      content: {
+        // The title names the page it is over rather than the app, because the title bar belongs to
+        // the page. On the address book it is the book's own name -- that is what the list below is,
+        // and the title itself is what changes which book that is.
+        title: {
+          mainTitle: this.pageTitle(),
+          subTitle: this.serverLabel
+        },
+        menu: { value: this.titleBarMenu() },
+        // No bottomBuilder: the search field lives in the address book's own page instead.
+        //
+        // It was here, so that it would retreat with the title on scroll. HDS renders this panel
+        // once per navigation level rather than once for the bar, and this shell has a tab layer
+        // under the title bar -- so the field was built twice, the second copy landing at the
+        // bottom of the page on top of the tab bar. Measured with a probe builder through
+        // uitest dumpLayout: NavBarContent held [title panel, Tabs, a second copy] twice over, and
+        // removing this option took the count from three search fields to zero.
+        //
+        // The field now sits at the top of the address book's list, where it is built once by the
+        // page that owns it.
+      },
+      style: {
+        // Transparent at the top of the list, blurred once it has been scrolled.
+        scrollEffectOpts: {
+          enableScrollEffect: true,
+          scrollEffectType: ScrollEffectType.IMMERSIVE_GRADIENT_BLUR
+        },
+        systemMaterialEffect: this.shellMaterial(),
+        originalStyle: this.titleBarOriginalStyle(),
+        scrollEffectStyle: this.titleBarScrolledStyle()
+      },
+      // enableComponentSafeArea is deliberately NOT set. It does stop the large title overlapping
+      // the first card -- by holding the content below the bar -- but it also means content can
+      // never pass under the bar, so the bar's transparency and its scroll blur have nothing to
+      // show and the whole area reads as a blank band. The room is reserved inside the content
+      // instead (CONTENT_TOP_INSET), which leaves the content free to scroll under the bar.
+      enableComponentSafeArea: false
+    })
+    .width('100%')
+    .height('100%')
+    // Inset the content clear of the status bar and the gesture bar, which the full-screen
+    // window no longer does for us. The background layer underneath still bleeds, so the page
+    // reads as full screen while nothing sits under a system bar.
+    .padding({
+      top: this.getUIContext().px2vp(this.statusBarInsetPx),
+      bottom: this.getUIContext().px2vp(this.navIndicatorInsetPx)
+    })
+    // One sheet for both of the shell's panels, chosen by kind. See sheetKind.
+    .bindSheet(this.sheetOpen, this.buildSheet(), {
+      height: SheetSize.MEDIUM,
+      dragBar: false,
+      showClose: true,
+      onDisappear: () => {
+        this.sheetOpen = false;
+      }
+    })
+  }
+
+  /**
+   * What the title bar calls the page it is over.
+   *
+   * The address book names itself after the book on screen, because that is what the list is: with
+   * several books synced, "设备" would not say which one is being shown.
+   */
+  private pageTitle(): ResourceStr {
+    if (this.currentTab === 1) {
+      return this.selectedBook >= 0 && this.selectedBook < this.bookNames.length
+        ? this.bookLabel(this.selectedBook)
+        : $r('app.string.ab_all');
+    }
+    return this.currentTab === 2 ? $r('app.string.tab_settings') : $r('app.string.tab_remote');
+  }
+
+  /**
+   * What to call an address book on screen.
+   *
+   * The account's own book is named by the server, and the core identifies it by that exact string
+   * -- "My address book" is a key, not a label, and renaming it would stop the app recognising the
+   * book. So it is translated for display and left alone everywhere else.
+   */
+  private bookLabel(index: number): ResourceStr {
+    return bookDisplayName(index >= 0 && index < this.bookNames.length ? this.bookNames[index] : '');
+  }
+
+  /**
+   * The title bar's trailing actions.
+   *
+   * These are page-level actions, which is what the platform keeps in the menu: the server is about
+   * the whole app, and the book chooser belongs to the address book page, where picking another
+   * book is the one thing the title can do that the list cannot.
+   */
+  private titleBarMenu(): Array<HdsNavigationMenuItemOptions> {
+    const menu: Array<HdsNavigationMenuItemOptions> = [];
+    // The book switcher is its own control, not an entry inside the overflow menu: it changes what
+    // the page is rather than adjusting it, so it should not read as one setting among several.
+    //
+    // It cannot be the title itself, which is what the design calls for. The title bar's text is a
+    // plain string -- there is no builder for it -- and its one custom slot, stackBuilder, draws
+    // BELOW the bar's reserved area, where the content covers it and swallows the tap. Measured on
+    // device: the chip laid out at y=633 while the content began at y=616, and tapping it did
+    // nothing. So the affordance sits beside the title instead of on it.
+    if (this.currentTab === 1 && this.bookNames.length > 1) {
+      const books: HdsNavigationMenuItemOptions = {
+        content: {
+          icon: $r('sys.symbol.book'),
+          label: $r('app.string.ab_switch_book'),
+          action: () => {
+            this.sheetKind = SHEET_BOOK;
+            this.sheetOpen = true;
+          }
+        }
+      };
+      menu.push(books);
+    }
+    // The magnifier puts the cursor in the search field.
+    //
+    // It used to scroll the list to the top, which was right while the field lived in the title
+    // bar's collapsible panel and came back with it. The field is a fixed row above the list now,
+    // so it is always in view and scrolling to the top moved nothing -- the button did nothing at
+    // all when the list was already there, which is exactly when it gets pressed. Asking for focus
+    // is what a search button is for: it opens the keyboard and hands over the field.
+    if (this.currentTab === 1) {
+      const search: HdsNavigationMenuItemOptions = {
+        content: {
+          icon: $r('sys.symbol.magnifyingglass'),
+          label: $r('app.string.ab_search_hint'),
+          action: () => {
+            this.bookScroller.scrollEdge(Edge.Top);
+            this.getUIContext().getFocusController().requestFocus(ADDRESS_BOOK_SEARCH_KEY);
+          }
+        }
+      };
+      menu.push(search);
+    }
+    const more: HdsNavigationMenuItemOptions = {
+      content: {
+        icon: $r('sys.symbol.dot_grid_2x2'),
+        label: $r('app.string.common_more'),
+        action: () => {
+          this.sheetKind = SHEET_MORE;
+          this.sheetOpen = true;
+        }
+      }
+    };
+    menu.push(more);
+    return menu;
+  }
+
+  /**
+   * The page's overflow menu.
+   *
+   * A sheet rather than a row of icons in the bar. The bar has room for one action before it starts
+   * competing with the title, and this page has three kinds of choice to offer: which list to look
+   * at, which book that list is drawn from, and the server the whole app talks to.
+   *
+   * Moving the list choice here is what let the sub-tab row go. A row of three chips under a title
+   * that already said "address book" was saying the same thing twice, and it cost the list a
+   * permanent strip of screen.
+   */
+  @Builder
+  private buildMoreSheet() {
+    Column({ space: $r('app.float.space_lg') }) {
+      Text($r('app.string.common_more'))
+        .fontSize($r('app.float.font_title'))
+        .fontWeight(FontWeight.Bold)
+        .fontColor($r('app.color.text_title'))
+        .width('100%')
+        // Clears the sheet's own close control, as in the book chooser.
+        .padding({ top: $r('app.float.sheet_top_inset') })
+
+      Scroll() {
+        Column({ space: 8 }) {
+          if (this.currentTab === 1) {
+            this.sectionLabel($r('app.string.ab_view'))
+            ForEach(this.viewChoices(), (choice: ViewChoice) => {
+              HdsListItemCard({
+                textItem: {
+                  primaryText: { text: choice.label },
+                  secondaryText: { text: choice.hint },
+                  primarySuffixSymbol: this.chosenMark(this.selectedView === choice.index)
+                },
+                onClick: () => {
+                  this.selectedView = choice.index;
+                }
+              })
+                .width('100%')
+            }, (choice: ViewChoice) => choice.index.toString())
+
+          }
+
+          this.sectionLabel($r('app.string.settings_server'))
+          HdsListItemCard({
+            textItem: {
+              primaryText: { text: $r('app.string.settings_server_configure') },
+              secondaryText: { text: this.serverLabel }
+            },
+            onClick: () => {
+              this.sheetOpen = false;
+              this.openServerSettings();
+            }
+          })
+            .width('100%')
+        }
+        .width('100%')
+      }
+      .layoutWeight(1)
+      .align(Alignment.Top)
+      .scrollBar(BarState.Off)
+    }
+    .width('100%')
+    .height('100%')
+    .padding({ left: 16, right: 16, top: 12, bottom: 20 })
+  }
+
+  /** A heading inside the overflow sheet. */
+  @Builder
+  private sectionLabel(title: ResourceStr) {
+    Text(title)
+      .fontSize($r('app.float.font_caption'))
+      .fontWeight(FontWeight.Medium)
+      .fontColor($r('app.color.text_secondary'))
+      .width('100%')
+      .margin({ top: 4 })
+  }
+
+  /**
+   * The mark on the entry that is currently chosen.
+   *
+   * A trailing symbol rather than a leading icon: the list card's text item is the only part of it
+   * whose shape this app names, and a check on the right is where the platform puts "you are here"
+   * in a list of choices.
+   */
+  private chosenMark(selected: boolean): TextSymbolGlyphOptions | undefined {
+    return selected ? { symbol: $r('sys.symbol.checkmark') } : undefined;
+  }
+
+  /** The three lists the address book page can show, as the overflow menu's first group. */
+  private viewChoices(): ViewChoice[] {
+    return [
+      { index: 0, label: $r('app.string.ab_tab_book'), hint: $r('app.string.ab_view_book_hint') },
+      { index: 1, label: $r('app.string.ab_tab_fav'), hint: $r('app.string.ab_view_fav_hint') },
+      { index: 2, label: $r('app.string.ab_tab_recent'), hint: $r('app.string.ab_view_recent_hint') }
+    ];
+  }
+
+  /**
+   * Whichever of the shell's panels is up.
+   *
+   * One root with the choice inside it. A @Builder renders one node, so a bare if/else between two
+   * builders is not something the framework can mount -- and the failure is silent: the sheet simply
+   * never appears, which is what happened here.
+   */
+  @Builder
+  private buildSheet() {
+    Column() {
+      if (this.sheetKind === SHEET_BOOK) {
+        this.buildBookPicker()
+      } else {
+        this.buildMoreSheet()
+      }
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  /**
+   * The book chooser, opened from the title bar's book control.
+   *
+   * A sheet rather than a dropdown: the list can run long, and a half-modal panel is the platform's
+   * own answer to choosing out of one -- the same one the filters use.
+   */
+  @Builder
+  private buildBookPicker() {
+    Column({ space: 12 }) {
+      // The top inset is not decoration: the sheet draws its own close control in this corner.
+      Text($r('app.string.ab_switch_book'))
+        .fontSize($r('app.float.font_title'))
+        .fontWeight(FontWeight.Bold)
+        .fontColor($r('app.color.text_title'))
+        .width('100%')
+        .padding({ top: $r('app.float.sheet_top_inset') })
+
+      ForEach(this.bookChoices(), (index: number) => {
+        HdsListItemCard({
+          textItem: {
+            primaryText: {
+              text: index < 0 ? $r('app.string.ab_all') : this.bookLabel(index)
+            },
+            primarySuffixSymbol: this.chosenMark(this.selectedBook === index)
+          },
+          onClick: () => {
+            this.selectedBook = index;
+            this.sheetOpen = false;
+          }
+        })
+          .width('100%')
+      }, (index: number) => 'pick' + index.toString())
+    }
+    .width('100%')
+    .height('100%')
+    .padding({ left: 16, right: 16, top: 12, bottom: 20 })
+  }
+
+  /** The chooser's entries: every book, and "all" in front of them when there is a choice. */
+  private bookChoices(): number[] {
+    const out: number[] = [-1];
+    for (let i = 0; i < this.bookNames.length; i++) {
+      out.push(i);
+    }
+    return out;
+  }
+
+  @Builder
+  private buildTabs() {
+    // HdsTabs from the UI Design Kit, replacing the built-in Tabs.
+    //
+    // barOverlap(true) is what makes the bar float rather than occupy layout space, and
+    // barBottomMargin must be non-zero for the lift to show. Without barOverlap the bar keeps
+    // full width and reserves its own row -- measured on device as items spanning the whole
+    // 0..1276 with the bar flush at the screen edge, which is exactly "not floating".
+    //
+    // On the wide breakpoint the same component is used as a vertical side rail, where
+    // overlap is off because a rail sits beside the content rather than over it.
+    HdsTabs({
+      barPosition: usesSideNavigation(this.breakpoint) ? BarPosition.Start : BarPosition.End,
+      controller: this.tabsController
+    }) {
+      TabContent() {
+        this.buildScrollableTab(0)
+      }
+      .tabBar(new BottomTabBarStyle($r('app.media.tab_remote'), $r('app.string.tab_remote')))
+
+      TabContent() {
+        this.buildScrollableTab(1)
+      }
+      .tabBar(new BottomTabBarStyle($r('app.media.tab_devices'), $r('app.string.tab_devices')))
+
+      TabContent() {
+        this.buildScrollableTab(2)
+      }
+      .tabBar(new BottomTabBarStyle($r('app.media.tab_settings'), $r('app.string.tab_settings')))
+    }
+    .width('100%')
+    .layoutWeight(1)
+    // The title names the page, so it has to follow the tab. onChange rather than onTabBarClick:
+    // the title should change when the page has, not while it is still sliding.
+    .onChange((index: number) => {
+      this.currentTab = index;
+    })
+    .barHeight(65)
+    .barOverlap(!usesSideNavigation(this.breakpoint))
+    .vertical(usesSideNavigation(this.breakpoint))
+    .scrollable(false)
+    .backgroundColor(Color.Transparent)
+    .barFloatingStyle({
+      // Explicit widths per band, otherwise the pill keeps the full width once the style
+      // engages and only the margins move.
+      barWidth: { smallWidth: 260, mediumWidth: 320, largeWidth: 420 },
+      barBottomMargin: 20,
+      // A tinted gradient under the bar so content fades out behind it instead of being cut
+      // off at a hard edge.
+      gradientMask: { maskColor: $r('app.color.bar_fade_tint'), maskHeight: 72 },
+      // The same material as the title bar, so the two ends of the app are lit alike. The system
+      // renders it only when the bar is horizontal, overlapped and at the end -- and this one is
+      // all three, because the vertical rail layout turns overlap off.
+      systemMaterialEffect: this.shellMaterial()
+    })
+  }
+
+  /**
+   * A tab's body. Content is width-capped and centred so a wide 2in1 window does not
+   * stretch text lines to the point of being hard to read.
+   *
+   * The address book is the exception to the Scroll wrapper: it is built from a List, which does
+   * its own scrolling and recycling, and nesting the two makes the inner list unable to size
+   * itself -- it would either grow without bound or scroll as one oversized row.
+   */
+  @Builder
+  private buildScrollableTab(index: number) {
+    // Single root component: a @Builder renders one node, so the branches live inside it rather
+    // than choosing between two roots.
+    Column() {
+      if (index === 1) {
+        // The address book brings its own List, which does its own scrolling and recycling.
+        // Nesting it in a Scroll makes the list unable to size itself -- it would either grow
+        // without bound or scroll as one oversized row.
+        AddressBookTab({
+          bookNames: $bookNames,
+          bookFilter: $selectedBook,
+          subTab: $selectedView,
+          query: $searchQuery,
+          bookScroller: this.bookScroller,
+          peersRevision: this.peersRevision,
+          // The bar floats over the content, so the list needs room at its end. Passed in rather
+          // than padded onto the container: the list has to reach the screen edge for its content
+          // to pass under the bar, which is what the bar's translucent material is for.
+          contentBottomInset: usesSideNavigation(this.breakpoint) ? 24 : 104,
+          contentTopInset: CONTENT_TOP_INSET,
+          onConnect: (targetId: string) => {
+            this.beginConnect(targetId);
+          }
+        })
+          .width('100%')
+          .layoutWeight(1)
+      } else {
+        Scroll(this.shellScroller) {
+          Column() {
+            if (index === 0) {
+              RemoteTab({
+                peersRevision: this.peersRevision,
+                onConnect: (targetId: string) => {
+                  this.beginConnect(targetId);
+                },
+                onOpenServerSettings: () => {
+                  this.openServerSettings();
+                }
+              })
+            } else {
+              SettingsTab({
+                userProfile: this.userProfile,
+                serverLabel: this.serverLabel,
+                onLogin: () => {
+                  this.loginDialogController.open();
+                },
+                onLogout: () => {
+                  this.handleLogout();
+                },
+                onOpenServerSettings: () => {
+                  this.openServerSettings();
+                }
+              })
+            }
+          }
+          .width('100%')
+          .constraintSize({ maxWidth: maxContentWidth(this.breakpoint) })
+          .padding({
+            left: pagePadding(this.breakpoint),
+            right: pagePadding(this.breakpoint),
+            // Room for the large title, applied INSIDE the scroll rather than by holding the
+            // content below the bar: this way the first card clears the title at rest and the
+            // content scrolls under the bar as soon as the list moves, which is what the bar's
+            // transparency and its scroll blur are there to show.
+            top: CONTENT_TOP_INSET,
+            // The bar floats over the content (barOverlap), so the content has to leave room for
+            // it: the bar is 65vp tall with a 20vp lift, plus room to scroll past comfortably.
+            bottom: usesSideNavigation(this.breakpoint) ? 24 : 104
+          })
+        }
+        .width('100%')
+        .layoutWeight(1)
+        .align(Alignment.Top)
+        .scrollBar(BarState.Off)
+      }
+    }
+    .width('100%')
+    .layoutWeight(1)
+    .padding({
+      // The address book manages its own bottom room through the list's content offset, so the
+      // container must not also inset it -- doing both would leave a band of empty background
+      // under the last card, with the floating bar over it.
+      left: index === 1 ? pagePadding(this.breakpoint) : 0,
+      right: index === 1 ? pagePadding(this.breakpoint) : 0,
+      top: index === 1 ? 12 : 0,
+      bottom: 0
+    })
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "app": {
+    // Signing material is NOT in this file, and cannot be shared between machines: DevEco keeps it
+    // under ~/.ohos/config and the profile (.p7b) and certificate (.cer) are issued for ONE
+    // bundleName. That last part is why it is not committed -- and also why changing the
+    // bundleName invalidates whatever was generated before:
+    //
+    //   The bundleName in app.json5 does not match the bundleName in the generated SigningConfigs
+    //
+    // To sign on a new machine, or after a bundleName change: File > Project Structure > Signing
+    // Configs, untick "Automatically generate signature", Apply (this clears the stale entry), then
+    // tick it again and Apply. DevEco issues a fresh profile for the current bundleName and writes
+    // this section back. First-time use also needs the account signed in to Huawei's developer
+    // portal, which is what issues the debug certificate.
+    //
+    // Without it the build still succeeds and produces entry-default-unsigned.hap, which installs
+    // nowhere: `bm install` answers "no signature file".
+    "signingConfigs": [],
+    "products": [
+      {
+        "name": "default",
+        // Kept even with no material above: it is the name DevEco fills in, and the build only
+        // skips signing (with a warning) rather than failing when the entry is missing.
+        "signingConfig": "default",
+        "compatibleSdkVersion": "26.0.0",
+        "runtimeOS": "HarmonyOS",
+        "targetSdkVersion": "26.0.0",
+        "buildOption": {
+          "strictMode": {
+            "useNormalizedOHMUrl": true
+          }
+        }
+      }
+    ],
+    "buildModeSet": [
+      {
+        "name": "debug"
+      },
+      {
+        "name": "release"
+      }
+    ]
+  },
+  "modules": [
+    {
+      "name": "entry",
+      "srcPath": "./entry",
+      "targets": [
+        {
+          "name": "default",
+          "applyToProducts": [
+            "default"
+          ]
+        }
+      ]
+    }
+  ]
+}

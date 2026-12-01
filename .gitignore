@@ -1,0 +1,34 @@
+# DevEco Studio / hvigor
+# The IDE's own project state and per-machine caches; DevEco rebuilds them on open.
+.idea/
+.hvigor/
+.preview/
+build/
+# Created by the native build tasks; appears as soon as cpp/ exists under src/main.
+.cxx/
+oh_modules/
+node_modules/
+*.hap
+*.hsp
+*.har
+local.properties
+
+# Native libraries are built locally by build_bridge.ps1 and are not source, the same way the
+# Android build treats jniLibs. Run that script after cloning before building the HAP; hvigor
+# picks prebuilt .so files up from the module's libs/ directory.
+entry/libs/
+!**/resources/**/media/*.png
+!**/resources/**/media/*.svg
+
+# Rust build output. Cargo.lock is committed on purpose: it is what pins the dependency tree the
+# shipped module was built from.
+target/
+
+# Signing material is never committed. DevEco keeps it under ~/.ohos and writes the paths into
+# build-profile.json5 itself.
+*.p12
+*.cer
+*.p7b
+*.keystore
+*.jks
+

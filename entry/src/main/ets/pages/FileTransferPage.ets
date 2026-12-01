@@ -1,0 +1,865 @@
+/*
+ * RD远控 - HarmonyOS 远程桌面客户端
+ * Copyright (C) 2026 wenbin
+ * SPDX-License-Identifier: AGPL-3.0
+ */
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import { Breakpoint, observeBreakpoint, maxContentWidth } from '../common/Breakpoint';
+import {
+  addFileTransferSession, readRemoteDir, readLocalDir, sendFiles,
+  createDir, removeFile, removeDirAll, renameFile,
+  pollUiEvents, sessionClose, nextTransferJobId, getHomeDir
+} from '../platform/RustDeskBridge';
+
+const DOMAIN = 0x0000;
+const TAG = 'RustDeskFiles';
+
+/** How often the core's queue is drained. */
+const POLL_MS = 200;
+
+/** The core's FileType, from libs/base/protos/message.proto. */
+const TYPE_DIR = 0;
+const TYPE_DIR_LINK = 2;
+const TYPE_DIR_DRIVE = 3;
+const TYPE_FILE = 4;
+const TYPE_FILE_LINK = 5;
+
+/** Which side of the transfer a pane shows. */
+const SIDE_REMOTE = 'remote';
+const SIDE_LOCAL = 'local';
+
+/** One entry in a listing, as the core describes it. */
+interface FileEntry {
+  entry_type: number;
+  name: string;
+  size: number;
+  modified_time: number;
+}
+
+/** One directory listing, as the core sends or returns it. */
+interface DirListing {
+  path: string;
+  entries: FileEntry[];
+}
+
+/** What the core sends when it lists a directory on the peer. */
+interface FileDirEvent {
+  name?: string;
+  is_local?: string;
+  value?: string;
+  /** Present on peer_info, which rides the same queue. */
+  platform?: string;
+}
+
+/** What the core sends while a transfer runs. */
+interface JobEvent {
+  name?: string;
+  id?: string;
+  file_num?: string;
+  speed?: string;
+  finished_size?: string;
+  err?: string;
+}
+
+/** A running transfer, as the progress events describe it. */
+interface TransferProgress {
+  fileNum: number;
+  speed: number;
+  finished: number;
+  text: string;
+}
+
+function isDirectory(entry: FileEntry): boolean {
+  return entry.entry_type === TYPE_DIR || entry.entry_type === TYPE_DIR_LINK
+    || entry.entry_type === TYPE_DIR_DRIVE;
+}
+
+/**
+ * Join a directory and a name the way the receiving side writes paths.
+ *
+ * The separator belongs to whoever will read the path, not to whoever built it: a destination on a
+ * Windows peer needs a backslash even though this device has never used one.
+ */
+function joinPath(directory: string, name: string, windows: boolean): string {
+  const separator = windows ? '\\' : '/';
+  if (directory.length === 0) {
+    return name;
+  }
+  const trimmed = directory.endsWith(separator) || directory.endsWith('/') || directory.endsWith('\\')
+    ? directory.substring(0, directory.length - 1)
+    : directory;
+  return trimmed + separator + name;
+}
+
+/** A size a person can read. */
+function formatSize(bytes: number): string {
+  if (bytes < 1024) {
+    return bytes.toString() + ' B';
+  }
+  const units: string[] = ['KB', 'MB', 'GB', 'TB'];
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value = value / 1024;
+    unit += 1;
+  }
+  return value.toFixed(1) + ' ' + units[unit];
+}
+
+/**
+ * Move files between this device and a peer.
+ *
+ * A file transfer is its own session rather than a mode of a desktop session -- the core opens a
+ * second connection with its own id -- so this page owns its own session from start to finish and
+ * nothing here is shared with the remote desktop.
+ *
+ * One listing at a time rather than two side by side. A phone has room for one, the original
+ * client's own mobile layout shows one, and two panes at half width each would show less of both
+ * without showing more of anything: the transfer is chosen from whichever side is on screen and
+ * sent to the other.
+ */
+@Component
+export struct FileTransferPage {
+  @Prop targetId: string = '';
+  @Prop password: string = '';
+  onExit: () => void = () => {};
+
+  /** The core's handle for this transfer. */
+  @State private sessionId: string = '';
+  /** Which side is on screen. */
+  @State side: string = SIDE_REMOTE;
+  @State path: string = '';
+  @State entries: FileEntry[] = [];
+  @State selected: string[] = [];
+  @State progress: TransferProgress | null = null;
+  @State status: ResourceStr = '';
+  @State busy: boolean = false;
+  /** The name sheet: what it is for, and what it starts with. */
+  @State private nameSheetOpen: boolean = false;
+  @State private nameSheetTitle: ResourceStr = '';
+  @State private nameInput: string = '';
+  /** The entry being renamed, or null when the sheet is making a new folder. */
+  private renameTarget: FileEntry | null = null;
+
+  private timerId: number = -1;
+  /** The window's width band, which decides how wide this page may be. */
+  @State private breakpoint: Breakpoint = Breakpoint.Sm;
+  private stopObservingBreakpoint: () => void = () => {};
+  private started: boolean = false;
+  /**
+   * The job id for the transfer being sent, taken from the core when it starts.
+   *
+   * Every operation names the job it belongs to, and the counter lives in the core rather than
+   * here, so the id is asked for once per transfer rather than counted locally.
+   */
+  /** The peer's platform, which decides how a destination path is written. */
+  private peerPlatform: string = '';
+  /** Where each side was last looking, so switching back returns there rather than to the root. */
+  private remotePath: string = '';
+  private localPath: string = '';
+
+  aboutToAppear(): void {
+    this.openSession();
+    this.timerId = setInterval(() => {
+      this.poll();
+    }, POLL_MS);
+    // The page is a full screen of its own, so nothing above it decides its width.
+    this.stopObservingBreakpoint = observeBreakpoint(this.getUIContext(), (bp: Breakpoint) => {
+      this.breakpoint = bp;
+    });
+  }
+
+  aboutToDisappear(): void {
+    if (this.timerId !== -1) {
+      clearInterval(this.timerId);
+      this.timerId = -1;
+    }
+    this.stopObservingBreakpoint();
+    this.closeSession();
+  }
+
+  /**
+   * Open the transfer.
+   *
+   * Its own session id, because the core keys everything by one and this is a different connection
+   * from any desktop session that may be running.
+   */
+  private openSession(): void {
+    if (this.started) {
+      return;
+    }
+    this.started = true;
+    this.sessionId = this.newSessionId();
+    try {
+      const err = addFileTransferSession(this.sessionId, this.targetId, this.password);
+      if (err.length > 0) {
+        hilog.error(DOMAIN, TAG, 'could not open the transfer: %{public}s', err);
+        this.fail($r('app.string.files_error_open'));
+        return;
+      }
+      this.status = $r('app.string.files_status_connecting');
+      // Start the local side at the directory the core writes to, so switching to it before a
+      // transfer has somewhere real to open. An empty path is not a directory.
+      this.localPath = getHomeDir();
+      // Nothing is asked for here. The peer sends its own home directory when the transfer
+      // connection comes up -- the client is told where to start rather than guessing, which
+      // matters because there is no path that means "home" in the protocol: an empty one is
+      // rejected outright, and '/' is the wrong answer on a Windows peer. Asking for '/' here
+      // would either fail or open the wrong place.
+      this.status = $r('app.string.files_status_loading');
+    } catch (e) {
+      hilog.error(DOMAIN, TAG, 'could not open the transfer: %{public}s', JSON.stringify(e));
+      this.fail($r('app.string.files_error_open'));
+    }
+  }
+
+  private closeSession(): void {
+    if (!this.started || this.sessionId.length === 0) {
+      return;
+    }
+    this.started = false;
+    try {
+      sessionClose(this.sessionId);
+    } catch (e) {
+      // The session is going away either way.
+    }
+  }
+
+  /** A v4 UUID, as the session page does: ArkTS has no crypto.randomUUID. */
+  private newSessionId(): string {
+    const bytes = new Uint8Array(16);
+    for (let i = 0; i < 16; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex: string[] = [];
+    for (let i = 0; i < 16; i++) {
+      hex.push((bytes[i] < 16 ? '0' : '') + bytes[i].toString(16));
+    }
+    const h = hex.join('');
+    return h.substring(0, 8) + '-' + h.substring(8, 12) + '-' + h.substring(12, 16)
+      + '-' + h.substring(16, 20) + '-' + h.substring(20);
+  }
+
+  private fail(message: ResourceStr): void {
+    this.status = message;
+    this.busy = false;
+  }
+
+  /** Drain the core's queue: the listings and the transfer's progress both arrive here. */
+  private poll(): void {
+    try {
+      const events = pollUiEvents();
+      for (const e of events) {
+        this.handleEvent(e);
+      }
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'could not read the core events: %{public}s', JSON.stringify(e));
+    }
+  }
+
+  private handleEvent(event: string): void {
+    let parsed: FileDirEvent;
+    try {
+      parsed = JSON.parse(event) as FileDirEvent;
+    } catch (e) {
+      return;
+    }
+    // JSON.parse succeeds on "null", on numbers and on bare strings, and reading a field off null
+    // throws -- out of the poll's loop, abandoning every remaining event in the batch.
+    if (parsed === null || typeof parsed !== 'object') {
+      return;
+    }
+    if (parsed.name === 'peer_info') {
+      // Needed before anything is sent: the destination path is written the way the peer writes
+      // paths, and a Windows peer needs backslashes this device would never produce.
+      this.peerPlatform = parsed.platform ?? '';
+      return;
+    }
+    if (parsed.name === 'file_dir') {
+      this.applyRemoteListing(parsed.value ?? '');
+      return;
+    }
+    if (parsed.name === 'job_progress' || parsed.name === 'job_done' || parsed.name === 'job_error') {
+      this.applyJobEvent(parsed as JobEvent);
+    }
+  }
+
+  /**
+   * Take a listing the peer sent.
+   *
+   * The core reports which side it belongs to, and this page only ever asks for the remote one --
+   * the local side is answered synchronously -- so a listing that says otherwise is ignored rather
+   * than shown in the wrong pane.
+   */
+  private applyRemoteListing(json: string): void {
+    const listing = this.parseListing(json);
+    if (listing === null) {
+      return;
+    }
+    this.remotePath = listing.path;
+    if (this.side === SIDE_REMOTE) {
+      this.path = listing.path;
+      this.entries = listing.entries;
+    }
+    this.busy = false;
+    this.status = $r('app.string.files_status_ready');
+  }
+
+  private parseListing(json: string): DirListing | null {
+    if (json.length === 0) {
+      return null;
+    }
+    try {
+      const parsed = JSON.parse(json) as DirListing;
+      if (parsed === null || !Array.isArray(parsed.entries)) {
+        return null;
+      }
+      return parsed;
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'a listing could not be read');
+      return null;
+    }
+  }
+
+  private applyJobEvent(event: JobEvent): void {
+    if (event.name === 'job_progress') {
+      const fileNum = Number(event.file_num ?? '0');
+      const speed = Number(event.speed ?? '0');
+      const finished = Number(event.finished_size ?? '0');
+      this.progress = {
+        fileNum: fileNum,
+        speed: speed,
+        finished: finished,
+        text: fileNum.toString() + '  ' + formatSize(finished)
+      };
+      return;
+    }
+    // Done and error both end the transfer, and both leave the listing on screen; only the error
+    // has anything to say about it.
+    this.progress = null;
+    if (event.name === 'job_error') {
+      this.fail((event.err ?? '').length > 0
+        ? (event.err as ResourceStr)
+        : $r('app.string.files_error_transfer'));
+    } else {
+      this.status = $r('app.string.files_status_done');
+      this.selected = [];
+      this.reload();
+    }
+  }
+
+  /** Ask the peer for a directory. */
+  private askRemote(path: string): void {
+    if (this.sessionId.length === 0) {
+      return;
+    }
+    this.busy = true;
+    readRemoteDir(this.sessionId, path, true);
+  }
+
+  /** Show a side, reading it if it has not been read yet. */
+  private showSide(side: string): void {
+    this.side = side;
+    this.selected = [];
+    if (side === SIDE_REMOTE) {
+      this.path = this.remotePath;
+      // Only ever a path the peer has sent us. A session that has not been told one yet has
+      // nothing to ask for, and the listing arrives on its own.
+      if (this.remotePath.length > 0) {
+        this.askRemote(this.remotePath);
+      }
+    } else {
+      this.path = this.localPath;
+      this.loadLocal(this.localPath);
+    }
+  }
+
+  /**
+   * Read a local directory.
+   *
+   * Synchronous, unlike the remote one: the core answers a local listing straight away and a remote
+   * one over the wire, which is why only one of the two has an event to wait for.
+   */
+  private loadLocal(path: string): void {
+    if (this.sessionId.length === 0) {
+      return;
+    }
+    const listing = this.parseListing(readLocalDir(this.sessionId, path, true));
+    if (listing === null) {
+      this.fail($r('app.string.files_error_local'));
+      return;
+    }
+    this.localPath = listing.path;
+    this.path = listing.path;
+    this.entries = listing.entries;
+    this.status = $r('app.string.files_status_ready');
+  }
+
+  private reload(): void {
+    if (this.side === SIDE_REMOTE) {
+      this.askRemote(this.remotePath);
+    } else {
+      this.loadLocal(this.localPath);
+    }
+  }
+
+  /**
+   * The separator a path is written with.
+   *
+   * Read from the path rather than assumed: a Windows peer names its files with backslashes and
+   * this device never does, so anything that cuts or joins a remote path has to use the peer's
+   * separator. Cutting on a slash through "C:\Users\me" finds nothing and the browser cannot
+   * leave the directory it opened in.
+   */
+  private separatorOf(path: string): string {
+    return path.indexOf('\\') >= 0 ? '\\' : '/';
+  }
+
+  /** Go up one level. The core reports a path that is already normalised, so the parent is a cut. */
+  private goUp(): void {
+    const sep = this.separatorOf(this.path);
+    const trimmed = this.path.replace(/[\\/]+$/, '');
+    const cut = trimmed.lastIndexOf(sep);
+    if (cut <= 0) {
+      // At the root. On Windows the root is a drive, and there is nowhere above it here.
+      return;
+    }
+    // "C:\" is a drive and not a directory to open, so a cut that would leave a bare drive stops.
+    if (sep === '\\' && cut === 2 && trimmed.length > 2) {
+      this.open(trimmed.substring(0, 3));
+      return;
+    }
+    this.open(trimmed.substring(0, cut));
+  }
+
+  private open(path: string): void {
+    this.selected = [];
+    if (this.side === SIDE_REMOTE) {
+      this.askRemote(path);
+    } else {
+      this.loadLocal(path);
+    }
+  }
+
+  /** Enter a directory, or select a file. */
+  private activate(entry: FileEntry): void {
+    if (isDirectory(entry)) {
+      this.open(joinPath(this.path, entry.name, this.separatorOf(this.path) === '\\'));
+      return;
+    }
+    const at = this.selected.indexOf(entry.name);
+    if (at >= 0) {
+      this.selected = this.selected.filter((n: string) => n !== entry.name);
+    } else {
+      const next = this.selected.slice();
+      next.push(entry.name);
+      this.selected = next;
+    }
+  }
+
+  /**
+   * Send the selection to the other side.
+   *
+   * One job per entry, each with a job id of its own, carrying the entry's full path and a
+   * destination that already includes its own name. See the bridge's sessionSendFiles for what
+   * each parameter means -- an earlier version of this passed the directory and the entry's
+   * position in the listing instead, which is what the core does not take.
+   */
+  private transfer(): void {
+    if (this.selected.length === 0 || this.busy) {
+      return;
+    }
+    const destination = this.otherSidePath();
+    if (destination.length === 0) {
+      this.fail($r('app.string.files_error_no_target'));
+      return;
+    }
+    let sent = 0;
+    for (const name of this.selected) {
+      let entry: FileEntry | null = null;
+      for (let i = 0; i < this.entries.length; i++) {
+        if (this.entries[i].name === name) {
+          entry = this.entries[i];
+          break;
+        }
+      }
+      if (entry === null) {
+        continue;
+      }
+      // One job per entry, with its own id from the core's counter. What is sent is the entry's own
+      // full path and a destination that already includes its name -- not the directory it came
+      // from and a position within it, which is what this used to pass and would have sent the
+      // wrong thing entirely.
+      sendFiles(
+        this.sessionId,
+        nextTransferJobId(),
+        joinPath(this.path, entry.name, this.peerIsWindows()),
+        joinPath(destination, entry.name, this.peerIsWindows()),
+        0,
+        true,
+        this.side === SIDE_REMOTE,
+        isDirectory(entry)
+      );
+      sent += 1;
+    }
+    if (sent === 0) {
+      return;
+    }
+    this.busy = true;
+    this.progress = { fileNum: sent, speed: 0, finished: 0, text: sent.toString() };
+    this.status = $r('app.string.files_status_transferring');
+  }
+
+  /**
+   * Whether the peer names its paths the Windows way.
+   *
+   * The destination path is built for the peer, so it has to be the peer's separator and not this
+   * device's. Read from the peer info rather than assumed, and defaulting to the Unix form, which
+   * is what a peer that has not said anything is more likely to be.
+   */
+  private peerIsWindows(): boolean {
+    return this.peerPlatform.toLowerCase().startsWith('win');
+  }
+
+  /** What can be done to one entry. */
+  private entryMenu(entry: FileEntry): MenuElement[] {
+    return [
+      {
+        value: $r('app.string.files_rename'),
+        action: () => {
+          this.renameTarget = entry;
+          this.nameInput = entry.name;
+          this.nameSheetTitle = $r('app.string.files_rename');
+          this.nameSheetOpen = true;
+        }
+      },
+      {
+        value: $r('app.string.files_delete'),
+        action: () => {
+          this.confirmDelete(entry);
+        }
+      }
+    ];
+  }
+
+  /**
+   * Ask before deleting.
+   *
+   * A file goes by its full path and its position in the listing -- the position is how the core
+   * names an entry on the wire. A directory goes by path alone, because the core scans it first and
+   * removes it only once the front end confirms, and this is the first half of that.
+   */
+  private confirmDelete(entry: FileEntry): void {
+    const index = this.entries.indexOf(entry);
+    if (index < 0) {
+      return;
+    }
+    AlertDialog.show({
+      title: $r('app.string.files_delete'),
+      message: entry.name,
+      primaryButton: {
+        value: $r('app.string.cancel'),
+        action: () => {}
+      },
+      secondaryButton: {
+        value: $r('app.string.confirm'),
+        action: () => {
+          const isRemote = this.side === SIDE_REMOTE;
+          const full = joinPath(this.path, entry.name, this.peerIsWindows());
+          if (isDirectory(entry)) {
+            removeDirAll(this.sessionId, nextTransferJobId(), full, isRemote, true);
+          } else {
+            removeFile(this.sessionId, nextTransferJobId(), full, index, isRemote);
+          }
+          this.selected = [];
+        }
+      },
+      cancel: () => {}
+    });
+  }
+
+  /** Carry out whatever the name sheet was opened for. */
+  private applyName(): void {
+    const name = this.nameInput.trim();
+    if (name.length === 0) {
+      return;
+    }
+    const isRemote = this.side === SIDE_REMOTE;
+    const windows = this.peerIsWindows();
+    if (this.renameTarget !== null) {
+      renameFile(this.sessionId, nextTransferJobId(),
+        joinPath(this.path, this.renameTarget.name, windows), name, isRemote);
+      this.renameTarget = null;
+    } else {
+      createDir(this.sessionId, nextTransferJobId(), joinPath(this.path, name, windows), isRemote);
+    }
+    this.nameSheetOpen = false;
+  }
+
+  /** The sheet that takes a name, for a rename and for a new folder alike. */
+  @Builder
+  private buildNameSheet() {
+    Column({ space: 12 }) {
+      Text(this.nameSheetTitle)
+        .fontSize($r('app.float.font_title'))
+        .fontWeight(FontWeight.Bold)
+        .fontColor($r('app.color.text_title'))
+        .width('100%')
+        .padding({ top: $r('app.float.sheet_top_inset') })
+
+      TextInput({ text: this.nameInput, placeholder: $r('app.string.files_name_hint') })
+        .width('100%')
+        .height(44)
+        .fontSize($r('app.float.font_body'))
+        .borderRadius($r('app.float.radius_control'))
+        .backgroundColor($r('app.color.input_bg'))
+        .placeholderColor($r('app.color.input_placeholder'))
+        .onChange((value: string) => {
+          this.nameInput = value;
+        })
+
+      Button($r('app.string.confirm'))
+        .width('100%')
+        .height(44)
+        .fontSize($r('app.float.font_body'))
+        .backgroundColor($r('app.color.brand'))
+        .fontColor($r('app.color.on_brand'))
+        .borderRadius($r('app.float.radius_control'))
+        .enabled(this.nameInput.trim().length > 0)
+        .onClick(() => {
+          this.applyName();
+        })
+    }
+    .width('100%')
+    .padding(16)
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  /** Where a transfer from the visible side lands. */
+  private otherSidePath(): string {
+    return this.side === SIDE_REMOTE ? this.localPath : this.remotePath;
+  }
+
+  build() {
+    Column() {
+      this.buildPathBar()
+      this.buildSideSwitch()
+      this.buildListing()
+      this.buildActionBar()
+    }
+    .width('100%')
+    .height('100%')
+    // Held to a readable width on a tablet or a 2in1, as the shell does: a file list stretched
+    // across a 12-inch screen puts the name at one edge and its size at the other.
+    .constraintSize({ maxWidth: maxContentWidth(this.breakpoint) })
+    .backgroundColor($r('app.color.bg_page'))
+    .bindSheet(this.nameSheetOpen, this.buildNameSheet(), {
+      height: SheetSize.FIT_CONTENT,
+      dragBar: true,
+      showClose: true,
+      onDisappear: () => {
+        this.nameSheetOpen = false;
+        this.renameTarget = null;
+      }
+    })
+  }
+
+  @Builder
+  private buildPathBar() {
+    Row({ space: 8 }) {
+      Button({ type: ButtonType.Normal, stateEffect: true }) {
+        SymbolGlyph($r('sys.symbol.arrow_up'))
+          .fontSize($r('app.float.font_title'))
+          .fontColor([$r('app.color.text_title')])
+      }
+      .width(40)
+      .height(40)
+      .borderRadius($r('app.float.radius_control'))
+      .backgroundColor($r('app.color.bg_card'))
+      .accessibilityText($r('app.string.files_up'))
+      .onClick(() => {
+        this.goUp();
+      })
+
+      Text(this.path.length > 0 ? this.path : '/')
+        .fontSize($r('app.float.font_caption'))
+        .fontColor($r('app.color.text_secondary'))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1)
+
+      Button({ type: ButtonType.Normal, stateEffect: true }) {
+        SymbolGlyph($r('sys.symbol.folder_badge_plus'))
+          .fontSize($r('app.float.font_title'))
+          .fontColor([$r('app.color.text_title')])
+      }
+      .width(40)
+      .height(40)
+      .borderRadius($r('app.float.radius_control'))
+      .backgroundColor($r('app.color.bg_card'))
+      .accessibilityText($r('app.string.files_new_folder'))
+      .onClick(() => {
+        this.renameTarget = null;
+        this.nameInput = '';
+        this.nameSheetTitle = $r('app.string.files_new_folder');
+        this.nameSheetOpen = true;
+      })
+
+      Button({ type: ButtonType.Normal, stateEffect: true }) {
+        SymbolGlyph($r('sys.symbol.xmark'))
+          .fontSize($r('app.float.font_title'))
+          .fontColor([$r('app.color.text_title')])
+      }
+      .width(40)
+      .height(40)
+      .borderRadius($r('app.float.radius_control'))
+      .backgroundColor($r('app.color.bg_card'))
+      .accessibilityText($r('app.string.files_close'))
+      .onClick(() => {
+        if (this.onExit) {
+          this.onExit();
+        }
+      })
+    }
+    .width('100%')
+    .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+  }
+
+  /** Which end of the transfer is on screen. */
+  @Builder
+  private buildSideSwitch() {
+    Row({ space: 8 }) {
+      this.sideButton($r('app.string.files_remote'), SIDE_REMOTE)
+      this.sideButton($r('app.string.files_local'), SIDE_LOCAL)
+    }
+    .width('100%')
+    .padding({ left: 12, right: 12, bottom: 8 })
+  }
+
+  @Builder
+  private sideButton(label: Resource, value: string) {
+    Button(label)
+      .layoutWeight(1)
+      .height(38)
+      .fontSize($r('app.float.font_caption'))
+      .backgroundColor(this.side === value ? $r('app.color.brand') : $r('app.color.bg_card'))
+      .fontColor(this.side === value ? $r('app.color.on_brand') : $r('app.color.text_title'))
+      .borderRadius($r('app.float.radius_control'))
+      .onClick(() => {
+        this.showSide(value);
+      })
+  }
+
+  @Builder
+  private buildListing() {
+    List({ space: 0 }) {
+      ForEach(this.entries, (entry: FileEntry) => {
+        ListItem() {
+          Row({ space: $r('app.float.space_md') }) {
+            // The system's own folder and document symbols. Emoji were here, which are drawn by a
+            // font rather than by the platform and look nothing like the rest of the system.
+            SymbolGlyph(isDirectory(entry) ? $r('sys.symbol.folder') : $r('sys.symbol.doc'))
+              .fontSize($r('app.float.font_title'))
+              .fontColor([isDirectory(entry)
+                ? $r('app.color.brand') : $r('app.color.text_secondary')])
+            Column({ space: 2 }) {
+              Text(entry.name)
+                .fontSize($r('app.float.font_body'))
+                .fontColor($r('app.color.text_title'))
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+              if (!isDirectory(entry)) {
+                Text(formatSize(entry.size))
+                  .fontSize($r('app.float.font_caption'))
+                  .fontColor($r('app.color.text_secondary'))
+              }
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+
+            if (this.selected.includes(entry.name)) {
+              SymbolGlyph($r('sys.symbol.checkmark'))
+                .fontSize($r('app.float.font_body'))
+                .fontColor([$r('app.color.brand')])
+            }
+          }
+          .width('100%')
+          .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+        }
+        .onClick(() => {
+          this.activate(entry);
+        })
+        // What can be done to one entry, in the platform's own menu rather than a row of buttons
+        // that would crowd out the name it belongs to.
+        .bindMenu(this.entryMenu(entry))
+      }, (entry: FileEntry) => entry.name)
+
+      if (this.entries.length === 0) {
+        ListItem() {
+          Column() {
+            Text(this.busy ? $r('app.string.files_loading') : $r('app.string.files_empty'))
+              .fontSize($r('app.float.font_body'))
+              .fontColor($r('app.color.text_secondary'))
+          }
+          .width('100%')
+          .padding(32)
+        }
+      }
+    }
+    .width('100%')
+    .layoutWeight(1)
+    .scrollBar(BarState.Auto)
+  }
+
+  @Builder
+  private buildActionBar() {
+    Column({ space: 6 }) {
+      // No progress bar. The core reports which file of the set is being transferred and how many
+      // bytes of it have gone, and not what the whole set weighs -- so a bar would have to invent a
+      // denominator, and one drawn from the file number is full from the first byte. The numbers
+      // themselves are shown instead: they are the truth, and a bar that lies is worse than none.
+      Row({ space: 8 }) {
+        Text(this.progress !== null ? this.progress.text : this.selected.length.toString())
+          .fontSize($r('app.float.font_caption'))
+          .fontColor($r('app.color.text_secondary'))
+          .layoutWeight(1)
+
+        // A symbol and a word: the arrow says which way the files go at a glance, and the word
+        // says it in the user's language.
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Row({ space: 6 }) {
+            SymbolGlyph(this.side === SIDE_REMOTE
+              ? $r('sys.symbol.arrow_down') : $r('sys.symbol.arrow_up'))
+              .fontSize($r('app.float.font_title'))
+              .fontColor([$r('app.color.on_brand')])
+            Text(this.side === SIDE_REMOTE
+              ? $r('app.string.files_download') : $r('app.string.files_upload'))
+              .fontSize($r('app.float.font_caption'))
+              .fontColor($r('app.color.on_brand'))
+          }
+        }
+        .height(40)
+        .padding({ left: $r('app.float.space_lg'), right: $r('app.float.space_lg') })
+        .backgroundColor($r('app.color.brand'))
+        .borderRadius($r('app.float.radius_control'))
+        .enabled(this.selected.length > 0 && !this.busy)
+        .onClick(() => {
+          this.transfer();
+        })
+      }
+      .width('100%')
+
+      if (typeof this.status === 'string' && (this.status as string).length > 0) {
+        Text(this.status)
+          .fontSize($r('app.float.font_caption'))
+          .fontColor($r('app.color.text_secondary'))
+          .maxLines(1)
+      }
+    }
+    .width('100%')
+    .padding({ left: 12, right: 12, top: 10, bottom: 14 })
+    .backgroundColor($r('app.color.bg_card'))
+  }
+}

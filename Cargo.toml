@@ -1,0 +1,53 @@
+# The build workspace for the HarmonyOS app.
+#
+# This file exists only so that one Cargo build produces both halves of the shipped module: the
+# RustDesk core under `core/` and the N-API bridge under `native/` that ArkTS talks to. They have to
+# resolve their dependencies together -- the bridge is the crate that links the core into the module,
+# and resolving the tree twice picked different revisions of the same crates, which is the kind of
+# mismatch that only shows up at run time.
+#
+# The DevEco side of the project does not read this file: `oh-package.json5` and
+# `build-profile.json5` at this same level are what DevEco Studio opens.
+
+[workspace]
+# Resolver 2, and stated rather than inferred: the upstream tree gets it from being an edition-2021
+# *package* that happens to also be the workspace root. This one is a virtual workspace, which
+# defaults to resolver 1 -- and under 1 the target-specific dependencies of targets that are not
+# being built still take part in feature unification, so scrap's gstreamer stack (and with it
+# glib-sys, which needs pkg-config and a system glib) was pulled into an aarch64-ohos build that
+# never uses it. Measured: the build fails in the new tree without this line and succeeds with it.
+resolver = "2"
+members = [
+    "core/libs/scrap",
+    "core/libs/hbb_common",
+    "core/libs/base",
+    "core/libs/enigo",
+    "core/libs/clipboard",
+    "core/libs/virtual_display",
+    "core/libs/virtual_display/dylib",
+    "core/libs/portable",
+    "core/libs/remote_printer",
+    "native",
+]
+# Vendored crates that declare their own [workspace] because they are built standalone copies.
+exclude = ["core/libs/nix", "core/libs/rdev"]
+
+[patch.crates-io]
+# The same patches the upstream workspace carries, with the paths moved under core/. They have to
+# live at the workspace root: a [patch] section in a member is ignored, and these decide which
+# revision of the WebRTC stack is built.
+libxdo-sys = { path = "core/libs/libxdo-sys-stub" }
+webrtc-util = { git = "https://github.com/rustdesk-org/webrtc", rev = "db3b07a9dd8f195916c89c2e62a8911402b11d27" }
+webrtc-sctp = { git = "https://github.com/rustdesk-org/webrtc", rev = "db3b07a9dd8f195916c89c2e62a8911402b11d27" }
+# Vendored so the HarmonyOS build can exclude nix's glibc-only modules; see core/libs/nix.
+nix = { path = "core/libs/nix" }
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = 'abort'
+strip = true
+rpath = true
+
+[profile.dev]
+debug = 1

@@ -1,0 +1,2997 @@
+/*
+ * RD远控 - HarmonyOS 远程桌面客户端
+ * Copyright (C) 2026 wenbin
+ * SPDX-License-Identifier: AGPL-3.0
+ */
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import { window } from '@kit.ArkUI';
+import { image } from '@kit.ImageKit';
+import { VideoSurface } from '../components/VideoSurface';
+import { RemoteCursor, CursorFeed, CursorShape } from '../components/RemoteCursor';
+import { SessionToolbar } from '../components/SessionToolbar';
+import { SessionEffects } from '../components/SessionEffects';
+import { Breakpoint, observeBreakpoint, atLeast } from '../common/Breakpoint';
+import { ClipboardSync } from '../platform/ClipboardSync';
+import { ClipboardBridge } from '../platform/ClipboardBridge';
+import { ConfigManager } from '../platform/ConfigStorage';
+import {
+  sessionAdd, sessionStart, sessionClose, sessionLogin, pollUiEvents,
+  getConnectStatus, getLastRemoteId, translateCore, DisplaySize
+} from '../platform/RustDeskBridge';
+import { RemoteInput, noModifiers, Modifiers, desktopScale } from '../platform/RemoteInput';
+import {
+  ensureToggleOption, getToggleOption, toggleOption,
+  getImageQuality, setImageQuality, getCustomQuality, setCustomQuality, setCustomFps,
+  QUALITY_BEST, QUALITY_BALANCED, QUALITY_LOW, QUALITY_CUSTOM,
+  setDisplayMode, setDisplayScale,
+  DISPLAY_FIT, DISPLAY_FILL, DISPLAY_ORIGINAL, DISPLAY_CUSTOM,
+  switchDisplay, refreshVideo, setCodecPreference, restartRemoteDevice, changeResolution,
+  lockRemoteScreen, takeScreenshot, switchSides, sendNote,
+  getAlternativeCodecs, getSessionOption, debugLog,
+  getReverseMouseWheel, setReverseMouseWheel
+} from '../platform/RustDeskBridge';
+
+const DOMAIN = 0x0000;
+const TAG = 'RustDeskSession';
+
+/**
+ * How often the core's queued events are drained.
+ *
+ * The peer's pointer position arrives this way, so this is the rate the drawn pointer moves at.
+ * Fifty times a second is smooth to the eye and costs one N-API call each time; it used to share
+ * the settings tick below, which made the pointer update five times a second.
+ */
+const EVENT_POLL_MS = 20;
+/**
+ * How often the core's settings are read back.
+ *
+ * Ten synchronous N-API calls a tick, none of which changes without someone doing something, so
+ * this is slow on purpose. It also drives the chrome's idle countdown.
+ */
+const SETTINGS_POLL_MS = 200;
+/** How long the chrome stays up after the last interaction before it hides itself. */
+const CHROME_IDLE_MS = 4000;
+/**
+ * How long after the last pinch report the zoom is written down.
+ *
+ * The gesture's own end is the normal trigger; this is for the gesture that never reports one,
+ * where the preview would otherwise stay stretched for the rest of the session.
+ */
+const ZOOM_COMMIT_MS = 150;
+
+/** The smallest factor a pinch may shrink the on-screen picture to while previewing. */
+const PINCH_PREVIEW_MIN = 0.2;
+
+/**
+ * How long after a gesture last moved the pointer the peer's own report is ignored.
+ *
+ * The peer's report of where the pointer is arrives a round trip behind the finger, so drawing it
+ * while a gesture is still driving the pointer makes the two disagree -- visibly, as two pointers.
+ */
+const POINTER_LOCAL_HOLD_MS = 350;
+
+/** How often a peer's report of the pointer may re-seed the trackpad trace. */
+const POINTER_SEED_MS = 250;
+
+/**
+ * The keys a soft keyboard does not provide.
+ *
+ * The names are the core's own -- see KEY_MAP in src/client.rs -- so they are passed through
+ * rather than translated here.
+ */
+/**
+ * Ask the peer to send its pointer.
+ *
+ * Off by default in the core, and the peer's side of that default is silence: it does not send
+ * cursor data or positions at all unless the login request asks for them.
+ */
+const OPTION_SHOW_REMOTE_CURSOR = 'show-remote-cursor';
+
+/** The quality the original client starts from. See kDefaultQuality in flutter/lib/consts.dart. */
+const QUALITY_DEFAULT = 50;
+/** The frame rate the custom quality dialog starts from. */
+const FPS_DEFAULT = 30;
+const FPS_MIN = 5;
+const FPS_MAX = 120;
+const QUALITY_MIN = 10;
+/** The custom fit's scale range, as a percentage. */
+const SCALE_MIN = 10;
+const SCALE_MAX = 400;
+/** The custom quality can go above 100 for a lossless-ish stream; see kMaxMoreQuality. */
+const QUALITY_MAX = 2000;
+
+/**
+ * The options the session sheet offers.
+ *
+ * Names and labels follow otherDefaultSettings() in the original client, minus the ones that mean
+ * nothing on a phone: there are no monitors to list, no toolbar to collapse, and no window focus to
+ * follow when the whole desktop is one surface. The rest are the core's own names either way.
+ */
+const SESSION_OPTIONS: string[] = [
+  'view-only',
+  OPTION_SHOW_REMOTE_CURSOR,
+  'zoom-cursor',
+  // Hyphens, not underscores. The core's toggle knows these two by hyphenated names, and a name it
+  // does not recognise only edits the client's own config -- no message reaches the peer, so the
+  // switch moves and nothing happens. The original carries both spellings for this reason: the
+  // underscored ones are config keys, these are the names the session toggle takes.
+  'follow-remote-cursor',
+  'follow-remote-window',
+  'show-quality-monitor',
+  'disable-audio',
+  'disable-clipboard',
+  'enable-file-copy-paste',
+  'lock-after-session-end',
+  'privacy-mode',
+  'i444',
+  'reverse-mouse-wheel',
+  'swap-left-right-mouse'
+];
+
+/** The handle's own size, which is also what keeps it on screen. */
+const HANDLE_VP = 44;
+
+const SPECIAL_KEYS: string[] = [
+  'VK_ESCAPE', 'VK_TAB', 'VK_LEFT', 'VK_UP', 'VK_DOWN', 'VK_RIGHT',
+  'VK_HOME', 'VK_END', 'VK_DELETE', 'VK_RETURN', 'VK_BACK'
+];
+
+/**
+ * What the core queues when it has something to tell the user.
+ *
+ * It pushes these as a JSON object, so using the event string directly put braces and field names
+ * on screen. Only `text` is worth showing: the title is the dialog's own heading and the link is
+ * a URL this page has nowhere to open.
+ */
+/** One of the peer's pointer bitmaps, decoded once and kept. */
+interface CursorBitmap {
+  bitmap: image.PixelMap;
+  hotX: number;
+  hotY: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * What the peer reports about the stream.
+ *
+ * Sent as its own event on the same queue as everything else, roughly once a second, and only
+ * meaningful while the quality monitor is on.
+ */
+interface QualityStats {
+  speed: string;
+  fps: string;
+  delay: string;
+  codec: string;
+  chroma: string;
+  bitrate: string;
+}
+
+/**
+ * Everything the core sends that describes the session rather than announcing something.
+ *
+ * One type for the whole family rather than one per event: they share a queue and a name field, and
+ * the fields are read per name anyway. The alternative was a type each and three passes over the
+ * same string to find out which one it was.
+ */
+interface SessionEvent {
+  name?: string;
+  // peer_info
+  platform?: string;
+  displays?: string;
+  current_display?: string;
+  /** The sizes this peer's display can be asked for, as the peer reports them. */
+  resolutions?: string;
+  fingerprint?: string;
+  // update_quality_status
+  speed?: string;
+  fps?: string;
+  delay?: string;
+  target_bitrate?: string;
+  codec_format?: string;
+  chroma?: string;
+  // cursor_*
+  id?: string;
+  hotx?: string;
+  hoty?: string;
+  width?: string;
+  height?: string;
+  colors?: string;
+  x?: string;
+  y?: string;
+}
+
+/**
+ * A size the peer's display can be asked for.
+ *
+ * The peer reports the ones it has, largest first, and changing to one is a request to that peer's
+ * display service rather than anything this side renders.
+ */
+interface PeerResolution {
+  width: number;
+  height: number;
+}
+
+/** One of the peer's displays, as the peer reports it. */
+interface PeerDisplay {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** One line of the quality monitor. */
+interface StatRow {
+  label: string;
+  value: string;
+}
+
+/** One row of a sheet that chooses between named things. */
+interface ChoiceRow {
+  key: string;
+  label: ResourceStr;
+  chosen: boolean;
+  action: () => void;
+}
+
+/** One of the session's on/off options, with a label the sheet can show. */
+interface SessionOption {
+  name: string;
+  label: Resource;
+}
+
+interface CoreMessage {
+  text: string;
+  isError: boolean;
+  /**
+   * What the core calls this message.
+   *
+   * Not decoration: for a password challenge the type is the only thing that says which of the
+   * several password dialogs is wanted. The text is for the user to read, not to branch on.
+   */
+  type: string;
+}
+
+/**
+ * A queued event as it arrives, before it is read.
+ *
+ * Every event carries `name`; only a message box also carries `text`.
+ */
+interface CoreMsgbox {
+  name?: string;
+  type?: string;
+  title?: string;
+  text?: string;
+  link?: string;
+}
+
+/**
+ * How wide the status text may grow before it ellipsises, in vp.
+ *
+ * A peer id is short, but a core message can be a sentence, and this block sits over the picture.
+ */
+
+/**
+ * A remote session: the peer's desktop, with the session's status and its action over it.
+ *
+ * The page owns the session's life. It registers the session with the core, starts the
+ * connection, and tears both down on the way out. The picture is drawn by the core straight into
+ * the surface -- see components/VideoSurface.ets and flutter/ohos/native/src/surface.rs -- so
+ * nothing on this page is per-frame.
+ */
+@Component
+export struct RemoteSessionPage {
+  @Prop targetId: string = '';
+  /** The password the user entered, already checked against the peer by the core. */
+  @Prop password: string = '';
+  /** True when the password is the peer's one-time password rather than its permanent one. */
+  @Prop passwordIsShared: boolean = false;
+  onDisconnect?: () => void;
+  /**
+   * Open a file transfer to this peer.
+   *
+   * A transfer is its own session rather than a mode of this one, so this page cannot start it --
+   * it asks the page above, which owns the routing.
+   */
+  onFileTransfer?: () => void;
+
+  /**
+   * Identifies this session to the core. Generated here and kept for the session's life, because
+   * every later call -- close, video -- is keyed on it.
+   */
+  @State private sessionId: string = '';
+  /**
+   * What the control reports: the newest thing either this page or the core has said.
+   *
+   * A ResourceStr rather than a string because the page's own messages are resource strings and
+   * the core's are plain text. The two flags below exist because a Resource has no length to test.
+   */
+  @State private status: ResourceStr = $r('app.string.status_ready');
+  /** Whether `status` is a failure, so it is shown in the warning colour. */
+  @State private statusIsError: boolean = false;
+  /**
+   * Whether this page has said anything yet.
+   *
+   * The core reports a status of its own, in its own words and in English; it is used until this
+   * page has something better to say, which is what stops the core's wording overwriting a
+   * translated line that is already there.
+   */
+  @State private statusReported: boolean = false;
+  /** False until something has actually been reported. */
+  @State private remoteId: string = '';
+  /** Whether the peer is waiting for a password. */
+  @State private passwordPromptOpen: boolean = false;
+  /**
+   * A password sent to the core whose acceptance is not yet known.
+   *
+   * Kept only until the session confirms it: the password is remembered for the next connection
+   * once it is known to be right, and never before.
+   */
+  private submittedPassword: string = '';
+  /** What the core asked, shown above the field. */
+  @State private promptQuestion: string = '';
+  @State private passwordInput: string = '';
+  /** Whether the alternative codecs have been asked for, so an empty answer is not re-asked. */
+  private codecsAsked: boolean = false;
+  @State private started: boolean = false;
+  /**
+   * Whether the status strip and the action bar are showing.
+   *
+   * They cover part of the peer's desktop, and once a session is up they repeat what the user
+   * already knows. They hide after a few idle seconds and return on a touch, which is how a remote
+   * desktop is normally driven; the alternative is a strip of chrome over the picture all session.
+   */
+  @State private chromeVisible: boolean = true;
+  /**
+   * Whether the on-screen keyboard panel is up.
+   *
+   * A phone has no keyboard of its own, so a remote desktop needs one to be reachable at all; the
+   * panel carries a text field for typing and the keys a soft keyboard does not have.
+   */
+  @State private keyboardOpen: boolean = false;
+  /** Held modifiers, applied to the next key that is sent. */
+  @State private modCtrl: boolean = false;
+  @State private modAlt: boolean = false;
+  @State private modShift: boolean = false;
+  /** What the field currently holds, so only the difference is sent. */
+  @State private typed: string = '';
+
+  // --- the peer's pointer -------------------------------------------------------------------
+  //
+  // The peer sends its cursor as its own event, separately from the picture, so it has to be drawn
+  // over the surface. Without it a tap moves something the user cannot see, which reads as "the
+  // touch did nothing" even though the peer applied it.
+  //
+  // What is drawn lives in `cursorFeed` rather than in state: the pointer moves on every touch
+  // event, and state would rebuild this page -- and with it the surface, the bar and every sheet --
+  // for each one. Only the position the peer itself reports is kept as state, because the trackpad
+  // trace seeds from it.
+  private cursorFeed: CursorFeed = new CursorFeed();
+  /**
+   * The position the peer last reported, in its own pixels.
+   *
+   * Deliberately not `@State`: the peer reports a position on every pointer move, and holding it in
+   * state rebuilt this page -- surface, bar and every sheet -- once per move, on every drag. The
+   * overlay is fed imperatively instead; the only reader is the trackpad trace, and
+   * `pointerRevision` is what tells it to look again, at a rate that is worth a rebuild.
+   */
+  private cursorX: number = 0;
+  private cursorY: number = 0;
+  private cursorKnown: boolean = false;
+  /** The peer's desktop size, reported by the surface once it knows it. */
+  @State private displayWidth: number = 0;
+  @State private displayHeight: number = 0;
+  /** This page's own size, which is what the desktop is fitted into. */
+  @State private surfaceW: number = 0;
+  @State private surfaceH: number = 0;
+  /**
+   * The system bars' heights, published by the ability.
+   *
+   * Only needed while the window is drawn edge to edge: the framework insets content on its own in a
+   * normal window, and this page has to do it itself in a full-screen one.
+   */
+  @StorageProp('statusBarInsetPx') statusBarInsetPx: number = 0;
+  @StorageProp('navIndicatorInsetPx') navIndicatorInsetPx: number = 0;
+  /** Bumped when the peer names its cursor's position, so the trace can re-seed. */
+  @State private pointerRevision: number = 0;
+  /** When `pointerRevision` was last bumped, so a stream of reports cannot rebuild the page. */
+  private pointerSeedAtMs: number = 0;
+  /** When a gesture last moved the pointer itself, so a lagging report does not fight it. */
+  private lastLocalPointerAtMs: number = 0;
+  /** The last position the peer named, held until there is a desktop to draw it on. */
+  private lastRemoteCursorX: number = 0;
+  private lastRemoteCursorY: number = 0;
+  private remoteCursorKnown: boolean = false;
+  /** Where the bar's handle has been dragged to, or -1 while it is still in its own corner. */
+  @State private handlePlaceX: number = -1;
+  @State private handlePlaceY: number = -1;
+  /** Where the drag started, since a pan reports its travel rather than its position. */
+  private handleFromX: number = 0;
+  private handleFromY: number = 0;
+  /** Whether the gesture that just ended was a drag, so the click is not also taken. */
+
+
+  /**
+   * Cursor bitmaps by the id the peer gives them.
+   *
+   * There are a handful -- arrow, text beam, resize handles, busy -- and the peer sends each once
+   * and then refers to it by id, so decoding one per position event would be a decode per frame.
+   */
+  private cursorCache: Map<string, CursorBitmap> = new Map();
+  /** Whether this session has already asked for the cursor, so it is asked for exactly once. */
+  private cursorRequested: boolean = false;
+  /** Whether the orientation has been asked for, so the device is not re-rotated every poll. */
+  private orientationApplied: boolean = false;
+  /** The window's current width band, which the bar narrows itself for. */
+  @State private breakpoint: Breakpoint = Breakpoint.Sm;
+  private stopObservingBreakpoint: () => void = () => {};
+  /** Whether the input path's state has been written to the log yet. */
+
+
+  // --- the session's controls ---------------------------------------------------------------
+  //
+  // The same set the original client's session toolbar offers, which is what a remote desktop is
+  // expected to have: how the picture is fitted, how good it is, whether the peer sees the input,
+  // and the options that change what the peer does.
+  /**
+   * Which sheet is up, if any.
+   *
+   * One value rather than a flag each. ArkUI honours a single bindSheet per component, so chaining
+   * four of them means only the last ever opens and the rest are silently dead -- measured on
+   * device, where the quality sheet was tapped, the state changed, and nothing appeared.
+   */
+  @State private activeSheet: string = 'none';
+  /** The scale for the custom fit, as a percentage. */
+  @State private customScale: number = 100;
+  /** The scale a pinch started from, so its reported scale is applied once rather than compounded. */
+  private zoomBaseScale: number = 0;
+  /** The scale a pinch has reached, before it is written into `customScale` when the fingers leave. */
+  private zoomLivePercent: number = 100;
+  /**
+   * How far the picture is stretched on screen while a pinch is in progress.
+   *
+   * One is the picture as the renderer drew it. Anything else is a compositor transform applied to
+   * the surface and the pointer overlay together, which is what lets the pinch follow the fingers
+   * without re-rendering anything; it is dropped the moment the gesture ends.
+   */
+  @State private pinchPreview: number = 1;
+  /** The pending write-down of a pinch that has stopped reporting, or -1. */
+  private zoomCommitTimer: number = -1;
+  /** The display mode the renderer is known to be in, so it is only told when it changes. */
+  private pushedDisplayMode: number = -1;
+  /**
+   * The peer's displays, and which one is being shown.
+   *
+   * Arrives with the peer info rather than being asked for: the core is told the layout when the
+   * session starts and passes it on as an event, and a peer can gain or lose a monitor mid-session.
+   */
+  @State private displays: PeerDisplay[] = [];
+  /**
+   * The sizes the peer says its display can take.
+   *
+   * More than one is what makes the chooser worth showing: a peer that reports a single size has
+   * nothing to choose between, and the official client hides it in exactly that case.
+   */
+  @State private resolutions: PeerResolution[] = [];
+  @State private currentDisplay: number = 0;
+  /** The peer's platform, which decides whether its own navigation keys are offered. */
+  @State private peerPlatform: string = '';
+  /**
+   * The codecs the peer can also be asked for, as the core names them.
+   *
+   * Read from the core rather than hard-coded: which ones a peer supports depends on it and on the
+   * build of the core, and offering one it cannot decode would fail the session rather than the
+   * choice.
+   */
+  @State private codecs: string[] = [];
+  /** The codec preference in force. "auto" is the core's own default. */
+  @State private codec: string = 'auto';
+  /** Whether a drag moves the pointer relatively rather than pointing at a spot. */
+  @State private trackpad: boolean = false;
+  /** What is being typed into the note sheet. */
+  @State private noteText: string = '';
+  /**
+   * The peer's certificate fingerprint.
+   *
+   * Sent once when the session is established. Its only use on this side is to be copied and
+   * compared out of band, which is how a user checks they are talking to the machine they think.
+   */
+  @State private fingerprint: string = '';
+  /**
+   * Whether the session is held in landscape.
+   *
+   * On by default, because a phone held upright and a landscape desktop have nothing in common: the
+   * picture is fitted to the width and everything below it is margin, so a 2560-wide desktop is
+   * shown a sixth of its size in a band across the middle. Turned on its side the same desktop
+   * fills most of the screen, which is the difference between a picture you can read and one you
+   * cannot. It stays switchable because a portrait desktop, or a user holding the phone flat, wants
+   * the other answer.
+   */
+  @State private landspace: boolean = true;
+
+  /** Which of the renderer's three fits is in use. See setDisplayMode. */
+  @State private displayMode: number = DISPLAY_FIT;
+  /** Whether the system bars are hidden. */
+  @State private fullscreen: boolean = false;
+  /** The quality name in force, and the custom pair when it is the one in use. */
+  @State private imageQuality: string = QUALITY_BALANCED;
+  @State private customQuality: number = QUALITY_DEFAULT;
+  @State private customFps: number = FPS_DEFAULT;
+  /**
+   * The options that change what the peer does, read from the core when the sheet opens.
+   *
+   * Held as a list rather than one field each: they are all the same thing -- a name the core
+   * knows and a boolean -- and the sheet is built from the same list. The names are the original
+   * client's, from otherDefaultSettings() in flutter/lib/common/widgets/setting_widgets.dart.
+   */
+  @State private options: SessionOption[] = [];
+  @State private viewOnly: boolean = false;
+  /** Whether the pointer is drawn enlarged. Read from the core alongside viewOnly. */
+  @State private zoomCursor: boolean = false;
+  /** Whether the peer's own numbers are shown over the picture. */
+  @State private showQualityMonitor: boolean = false;
+  @State private stats: QualityStats = {
+    speed: '', fps: '', delay: '', codec: '', chroma: '', bitrate: ''
+  };
+
+  private timerId: number = -1;
+  private settingsTimerId: number = -1;
+  /** Milliseconds of no interaction left before the chrome hides itself. */
+  private chromeIdleMs: number = CHROME_IDLE_MS;
+  /** Guards against starting twice, which would leave a second connection behind. */
+  private startAttempted: boolean = false;
+  aboutToAppear(): void {
+    this.sessionId = this.newSessionId();
+    this.beginSession();
+    this.timerId = setInterval(() => {
+      this.pollEvents();
+    }, EVENT_POLL_MS);
+    this.settingsTimerId = setInterval(() => {
+      this.pollSettings();
+    }, SETTINGS_POLL_MS);
+    // A session is watched rather than typed into; the screen going to sleep ends it.
+    this.holdScreenOn(true);
+    // A session is full-screen, so this page has no layout of its own to adapt -- except the bar,
+    // which is a fixed row of controls and does not fit across a narrow window.
+    this.stopObservingBreakpoint = observeBreakpoint(this.getUIContext(), (bp: Breakpoint) => {
+      this.breakpoint = bp;
+    });
+  }
+
+  aboutToDisappear(): void {
+    if (this.timerId !== -1) {
+      clearInterval(this.timerId);
+      this.timerId = -1;
+    }
+    if (this.settingsTimerId !== -1) {
+      clearInterval(this.settingsTimerId);
+      this.settingsTimerId = -1;
+    }
+    this.stopObservingBreakpoint();
+    if (this.zoomCommitTimer !== -1) {
+      clearTimeout(this.zoomCommitTimer);
+      this.zoomCommitTimer = -1;
+    }
+    // Give the screen's normal sleep behaviour back, or the device never sleeps again.
+    this.holdScreenOn(false);
+    // Hand the orientation back.
+    //
+    // The session asks for landscape and nothing ever asked for it back, so leaving a session left
+    // the whole application lying on its side -- the device list, the settings, every page. The
+    // request is the window's, not this page's, so it has to be given up explicitly.
+    this.releaseOrientation();
+    // Stop clipboard sync before closing the session: it pushes at whatever sessions exist, so
+    // leaving it running would have it keep pushing this device's copies at a peer that is gone.
+    ClipboardSync.getInstance().stop();
+    // Release in the same order the session was built: stop the picture, then the session, then
+    // forget the id so a later connect on the same peer starts clean.
+    if (this.sessionId.length > 0) {
+      sessionClose(this.sessionId);
+      this.sessionId = '';
+    }
+  }
+
+  /**
+   * A v4 UUID, which is what the core's SessionID is.
+   *
+   * Built here rather than pulled from the core because the id has to exist before the session is
+   * registered. `crypto.randomUUID` is not available in ArkTS, so this follows the v4 layout with
+   * the platform's random source.
+   */
+  private newSessionId(): string {
+    const bytes = new Uint8Array(16);
+    for (let i = 0; i < 16; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+    // Version 4, variant 1, as the UUID specification requires.
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex: string[] = [];
+    for (let i = 0; i < 16; i++) {
+      hex.push((bytes[i] < 16 ? '0' : '') + bytes[i].toString(16));
+    }
+    const h = hex.join('');
+    return `${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}`;
+  }
+
+  /**
+   * Register and start the connection.
+   *
+   * Guarded as a whole: this runs from aboutToAppear, where a throw takes the process down, and
+   * the core reports failures as return values rather than exceptions in any case.
+   */
+  private beginSession(): void {
+    if (this.startAttempted) {
+      return;
+    }
+    this.startAttempted = true;
+    try {
+      const addErr = sessionAdd(this.sessionId, this.rawTarget(), this.password, this.passwordIsShared);
+      if (addErr.length > 0) {
+        // The bridge's own text goes to the log rather than the control: it names internal
+        // identifiers, and the log is where it can actually be read back.
+        hilog.error(DOMAIN, TAG, 'could not create the session: %{public}s', addErr);
+        this.fail($r('app.string.session_error_create'));
+        return;
+      }
+      const startErr = sessionStart(this.sessionId, this.rawTarget());
+      if (startErr.length > 0) {
+        hilog.error(DOMAIN, TAG, 'could not start the connection: %{public}s', startErr);
+        this.fail($r('app.string.session_error_start'));
+        return;
+      }
+      this.started = true;
+      this.report($r('app.string.session_connecting'), false);
+      // Clipboard sync follows the session's life: it needs a session to send to, and a sync
+      // running without one would silently do nothing.
+      ClipboardSync.getInstance().start();
+      hilog.info(DOMAIN, TAG, 'session %{public}s started', this.sessionId);
+    } catch (e) {
+      hilog.error(DOMAIN, TAG, 'could not begin the session: %{public}s', JSON.stringify(e));
+      this.fail($r('app.string.session_error_connect'));
+    }
+  }
+
+  /**
+   * Switch between pointing at a spot and moving a pointer.
+   *
+   * Local state: it changes what a drag means here, and the peer learns about it only through the
+   * events that result. Both the toolbar button and the menu entry come through here so the two
+   * cannot drift apart, and so the pointer is put somewhere sensible the moment the mode changes --
+   * in mouse mode the pointer is what the user is aiming with, and it has to be on screen.
+   */
+  private setPointerMode(mouse: boolean): void {
+    if (this.trackpad === mouse) {
+      return;
+    }
+    this.trackpad = mouse;
+    if (mouse && !this.cursorKnown && this.displayWidth > 0 && this.displayHeight > 0) {
+      this.cursorX = Math.floor(this.displayWidth / 2);
+      this.cursorY = Math.floor(this.displayHeight / 2);
+      this.cursorKnown = true;
+      this.cursorFeed.move(this.cursorX, this.cursorY);
+    }
+    this.showChrome();
+  }
+
+  /**
+   * Pick up the peer's desktop size, once, when the peer has announced it.
+   *
+   * The surface reports it while attaching, which happens as soon as the component loads -- and the
+   * peer has not announced anything by then, so that first report is nothing and there is no
+   * second one. Every consumer of the size that arrives later therefore saw zero: the pointer
+   * overlay never drew, because a desktop of no size has nowhere to put a pointer.
+   */
+  private refreshDisplaySize(): void {
+    if (this.displayWidth > 0 && this.displayHeight > 0) {
+      return;
+    }
+    if (!this.started || this.sessionId.length === 0) {
+      return;
+    }
+    const size = new RemoteInput(this.sessionId).displaySize();
+    if (size !== undefined && size.width > 0 && size.height > 0) {
+      this.displayWidth = size.width;
+      this.displayHeight = size.height;
+      // Put the pointer in the middle of the desktop until something moves it.
+      //
+      // Display only. In mouse mode this is the origin the trace accumulates from, so it is marked
+      // as a guess: the peer naming its real position bumps the revision and the trace starts over
+      // from there. Taking the guess as fact is what left the drawn pointer to one side of the
+      // real one for a whole session.
+      //
+      // The peer reports its cursor once and then stays quiet while this side is the one moving it,
+      // so before the first tap there is no position to draw at -- and the alternative to a
+      // position is no pointer at all, on a screen where the pointer is the only feedback a touch
+      // has. The middle is where a pointer on a desktop usually is, and it is certainly somewhere
+      // the user can see. Taken from the sibling port, which does the same.
+      // cursorKnown is NOT set here. It means "the peer said where its cursor is", and this is a
+      // guess made so there is something to look at -- setting it here is what told the surface its
+      // trace had a real origin when it had the middle of the screen, which is the offset that
+      // could not be corrected for the rest of the session.
+      // The peer's own answer first, if it arrived before the size did -- it is a fact, and the
+      // middle is a guess made only so there is something to look at.
+      if (this.remoteCursorKnown) {
+        this.cursorX = this.lastRemoteCursorX;
+        this.cursorY = this.lastRemoteCursorY;
+        this.cursorKnown = true;
+        this.cursorFeed.move(this.cursorX, this.cursorY);
+      } else if (!this.cursorKnown) {
+        this.cursorX = Math.floor(size.width / 2);
+        this.cursorY = Math.floor(size.height / 2);
+      }
+    }
+  }
+
+  /**
+   * Ask the peer for its pointer, once the session is up.
+   *
+   * The peer only sends its cursor when it has been asked, and it says so by staying silent: with
+   * `show-remote-cursor` off there are no cursor events at all, so the pointer is never drawn and
+   * a tap appears to do nothing while the peer applies it perfectly well. It defaults to off.
+   *
+   * Asked here rather than before the connection, where it was first tried and did nothing: the
+   * session does not exist until it is started, and a toggle for a session that does not exist is
+   * quietly dropped. Once it does exist the toggle reaches the peer as its own message, so this
+   * works on a live session rather than needing to be in the login request.
+   *
+   * Once per session, and only after the peer has answered: a second call would turn it back off,
+   * because the core exposes a toggle rather than a setter.
+   */
+  private requestRemoteCursorOnce(): void {
+    if (this.cursorRequested) {
+      return;
+    }
+    this.cursorRequested = true;
+    try {
+      ensureToggleOption(this.sessionId, OPTION_SHOW_REMOTE_CURSOR);
+    } catch (e) {
+      // A session without a visible pointer still works; failing one over a missing cursor would
+      // be worse than the missing cursor.
+      hilog.warn(DOMAIN, TAG, 'could not ask for the remote cursor: %{public}s', JSON.stringify(e));
+    }
+  }
+
+  private fail(message: ResourceStr): void {
+    this.report(message, true);
+  }
+
+  /**
+   * Show the newest thing that happened.
+   *
+   * A plain assignment. This used to animate the status line's first appearance, but the line now
+   * lives in the toolbar, which draws it without a transition of its own -- and this runs from a
+   * 200ms poll, where an animation would be restarted five times a second for text that has
+   * usually not changed.
+   */
+  private report(message: ResourceStr, isError: boolean): void {
+    this.status = message;
+    this.statusIsError = isError;
+    this.statusReported = true;
+  }
+
+  private rawTarget(): string {
+    return this.targetId.replace(/\s+/g, '');
+  }
+
+  /**
+   * Read a queued core event, or nothing if it is not something to say.
+   *
+   * The queue carries every event the core pushes, not just the ones meant for the user: measured
+   * on device it also carries `update_quality_status`, whose payload is
+   * `{"fps":"{}","delay":"98","codec_format":"",...}`. Showing the queue verbatim is what put raw
+   * JSON in this line, and marking anything without a `text` field as an error turned a routine
+   * quality report into a red failure. Only a message box is a message; the rest is state this
+   * page reads for itself.
+   *
+   * A plain string is passed through, because the core does queue some of those and they are
+   * already the text.
+   */
+  private coreMessage(event: string): CoreMessage | null {
+    try {
+      const box = JSON.parse(event) as CoreMsgbox;
+      if (box !== null && box.name !== undefined) {
+        if (box.name !== 'msgbox') {
+          return null;
+        }
+        return {
+          // The core sends this wording in English and expects the front end to translate it --
+          // that text is the key into its own language tables. Everything it produces goes through
+          // the same lookup, which is what the Flutter client does.
+          text: translateCore(box.text ?? ''),
+          isError: box.type === 'error',
+          type: box.type ?? ''
+        };
+      }
+    } catch (e) {
+      // Not JSON: fall through and show the event itself.
+    }
+    return event.length > 0 ? { text: event, isError: false, type: '' } : null;
+  }
+
+  /**
+   * Whether a core message is the peer asking for a password.
+   *
+   * The core has several of these -- no password, wrong password, a second factor, an OS account --
+   * and they differ only in their type; the text is what the user reads. All of them mean the same
+   * thing here: the session is waiting and needs an answer.
+   */
+  private isPasswordChallenge(type: string): boolean {
+    return type === 'input-password'
+      || type === 're-input-password'
+      || type === 'input-2fa'
+      || type === 'terminal-admin-login'
+      || type === 'terminal-admin-login-password';
+  }
+
+  /**
+   * Store the password that just worked, so the next connection does not ask again.
+   *
+   * Without this the peer is asked for its password on every single connection: the core remembers
+   * one, but this app supplies its own from local storage at connect time, and that copy was never
+   * updated -- so a correct password was used once and then replaced by the stale one it was meant
+   * to supersede.
+   */
+  private rememberAcceptedPassword(): void {
+    const password = this.submittedPassword;
+    if (password.length === 0) {
+      return;
+    }
+    this.submittedPassword = '';
+    const id = this.rawTarget();
+    if (id.length === 0) {
+      return;
+    }
+    ConfigManager.getInstance().savePeerPassword(id, password).catch((e: Object) => {
+      hilog.warn(DOMAIN, TAG, 'could not store the peer password: %{public}s', JSON.stringify(e));
+    });
+  }
+
+  /**
+   * Ask for a password and send it to the core.
+   *
+   * A dialog rather than an inline field because this is a modal step in connecting: the session is
+   * paused until it is answered, and it can arrive at any point after the connection is made --
+   * including long after the user typed their first password, when the peer has rotated its own.
+   *
+   * The prompt is opened from the poll, so it is guarded: an exception here would kill the poll and
+   * with it every later event.
+   */
+  private openPasswordPrompt(question: string): void {
+    this.promptQuestion = question;
+    this.passwordInput = '';
+    this.passwordPromptOpen = true;
+    // The sheet is what actually shows the prompt, and it is driven by `activeSheet`. Setting only
+    // the flag above left the challenge invisible: the peer waited for an answer, nothing asked for
+    // one, and the session sat there looking connected and doing nothing. Every other sheet is
+    // opened the same way.
+    this.activeSheet = 'password';
+  }
+
+  /**
+   * Send the typed password and close the prompt.
+   *
+   * The password is held until the session confirms it worked, and only then stored. Storing it on
+   * submission would remember a wrong one, and this app reads the password from its own store on
+   * every connect -- so a password that reached the core but never reached that store is asked for
+   * again on the next connection, however many times the user types it.
+   */
+  private submitPassword(): void {
+    const password = this.passwordInput.trim();
+    if (password.length === 0) {
+      return;
+    }
+    this.submittedPassword = password;
+    this.passwordPromptOpen = false;
+    try {
+      sessionLogin(this.sessionId, password, true);
+    } catch (e) {
+      hilog.error(DOMAIN, TAG, 'could not send the password: %{public}s', JSON.stringify(e));
+      this.fail($r('app.string.session_error_password'));
+    }
+  }
+
+  /**
+   * Drain the core's queued events.
+   *
+   * The frequent half of the poll, and the reason it is split from the other one: the peer's
+   * pointer position arrives through this queue, and it used to be drained at the same five-hertz
+   * rate as the settings reads. A pointer that only moves five times a second reads as stuck, which
+   * is what aiming in mouse mode felt like. Draining one N-API call this often is cheaper than the
+   * ten the old combined tick made five times a second.
+   *
+   * Guarded as a whole: a throw here would abort the tick and leave the rest of the queue for the
+   * next one, which is better than dying.
+   */
+  private pollEvents(): void {
+    try {
+      const events = pollUiEvents();
+      for (const e of events) {
+        if (e === 'close') {
+          this.report($r('app.string.session_status_closed'), false);
+        } else if (e.startsWith('rgba:')) {
+          // A frame is on its way into the surface, so the session is up -- which is also the only
+          // proof that the last password was accepted, and therefore the moment to remember it.
+          //
+          // Reported only while nothing has been said yet. Every frame carries one of these, and
+          // there are thirty a second: reporting each one re-assigned a fresh string resource and
+          // rebuilt the page for a line that had not changed, and it overwrote any real message
+          // that arrived in the same drain.
+          if (!this.statusReported || this.statusIsError) {
+            this.report($r('app.string.session_status_connected'), false);
+          }
+          this.rememberAcceptedPassword();
+          this.requestRemoteCursorOnce();
+          // Once, when the session is up: the system rotates on request, and asking every poll
+          // would fight a user who turned the device over.
+          if (!this.orientationApplied) {
+            this.orientationApplied = true;
+            this.applyOrientation();
+          }
+        } else if (this.handleSessionEvent(e)) {
+          // Consumed by one of the events that describe the session rather than announce
+          // something. They share this queue with the status messages, and one of them reaching
+          // the status strip would put a coordinate pair on screen as if it were news.
+          continue;
+        } else if (e.length > 0) {
+          const message = this.coreMessage(e);
+          if (message === null) {
+            continue;
+          }
+          if (this.isPasswordChallenge(message.type)) {
+            // A challenge is not a status line: the peer is waiting for a password and the
+            // connection does not go further until one arrives. Reporting it and moving on -- which
+            // is what this did -- leaves the user looking at a session that has quietly stopped,
+            // with the core's own question on screen and no way to answer it. The prompt is opened
+            // instead.
+            this.openPasswordPrompt(message.text);
+          } else {
+            this.report(message.text, message.isError);
+          }
+        }
+      }
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'core events unavailable: %{public}s', JSON.stringify(e));
+    }
+  }
+
+  /**
+   * Read the core's settings back.
+   *
+   * The slow half: none of these change without the user or the peer doing something, and each one
+   * is a synchronous N-API call. Read every time the sheet opens would miss a change made from the
+   * peer's side, so they are read on the slow tick instead.
+   */
+  private pollSettings(): void {
+    try {
+      this.refreshDisplaySize();
+
+      // Read every poll rather than only when the sheet opens: the option can also be changed from
+      // the peer's side, and a session that has become view-only has to stop sending input.
+      this.viewOnly = getToggleOption(this.sessionId, 'view-only');
+      this.zoomCursor = getToggleOption(this.sessionId, 'zoom-cursor');
+      this.showQualityMonitor = getToggleOption(this.sessionId, 'show-quality-monitor');
+      // The menu marks the quality in force and is built from this page's state, so the state has
+      // to be the core's answer rather than whatever was last chosen here.
+      const quality = getImageQuality(this.sessionId);
+      if (quality.length > 0) {
+        this.imageQuality = quality;
+      }
+      this.refreshCodecs();
+      this.tickChrome();
+      this.remoteId = getLastRemoteId();
+        if (this.rawTarget().length > 0) {
+          const raw = getConnectStatus();
+          if (raw.length > 0 && !this.statusReported) {
+            // The core's own wording, which is English and is all that is available for the
+            // states this page does not name itself.
+            this.report(raw, false);
+          }
+        }
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'core state unavailable: %{public}s', JSON.stringify(e));
+      this.fail($r('app.string.session_error_state'));
+    }
+  }
+
+  /**
+   * Count down to hiding the chrome.
+   *
+   * An error keeps it up. The strip is the only place a session says what went wrong, and hiding
+   * the message that explains a failure would be hiding the failure.
+   */
+  private tickChrome(): void {
+    if (this.statusIsError || this.keyboardOpen) {
+      // An error, or a keyboard in use: both mean the user is looking at the chrome, so hiding it
+      // would be hiding the thing they are working with.
+      this.chromeIdleMs = CHROME_IDLE_MS;
+      return;
+    }
+    if (!this.chromeVisible) {
+      return;
+    }
+    // A bar the user asked for does not time out; one that appeared on its own still does.
+    if (this.chromePinned) {
+      return;
+    }
+    this.chromeIdleMs -= SETTINGS_POLL_MS;
+    if (this.chromeIdleMs <= 0) {
+      this.setChromeVisible(false);
+    }
+  }
+
+  /**
+   * Show or hide the chrome, with the platform's own motion.
+   *
+   * Friction, and asymmetric: coming up is quick because the user has just touched the screen and
+   * is waiting, and going away is slower because it is the interface taking itself out of the way
+   * and should not look like it was snatched. Both numbers and the curve are the ones a sibling
+   * HarmonyOS client settled on against this same system.
+   *
+   * animateTo rather than an .animation() attribute: the attribute form animates whatever changed
+   * around it, including things that were not meant to move, and the call form says exactly which
+   * state change is the animated one.
+   */
+  private setChromeVisible(visible: boolean): void {
+    if (this.chromeVisible === visible) {
+      return;
+    }
+    // Animated rather than assigned: the bar appearing over the desktop was described as a flash.
+    // It was left as a plain assignment while the animated form was under suspicion, because it used
+    // to be called from the first line of the touch handler, where a throw costs every gesture. It is
+    // no longer on that path -- a touch does not raise the bar any more -- so the transition is back.
+    animateTo({ duration: visible ? 180 : 260, curve: Curve.FastOutSlowIn }, () => {
+      this.chromeVisible = visible;
+    });
+  }
+
+  /**
+   * Handle the peer's own description of itself, if that is what this is.
+   *
+   * The display list is the part that matters here: without it there is nothing to offer when a
+   * peer has more than one monitor, and the original client shows a numbered button per display.
+   */
+  /**
+   * Handle the events that describe the session rather than announce something.
+   *
+   * Parsed once and dispatched by name. Each of these used to parse the whole string itself and
+   * return whether it was the one, so every event was parsed three times to find out which handler
+   * wanted it -- and the cursor bitmap is the largest thing on this queue.
+   *
+   * Returns whether the event was one of them, so the caller knows not to treat it as a message.
+   */
+  private handleSessionEvent(event: string): boolean {
+    let parsed: SessionEvent;
+    try {
+      parsed = JSON.parse(event) as SessionEvent;
+    } catch (e) {
+      // Not JSON, so not one of these: the status events are plain strings.
+      return false;
+    }
+    // JSON.parse succeeds on "null", on numbers and on bare strings, and reading a field off null
+    // throws. That throw would leave the poll's loop and abandon every remaining event in the
+    // batch -- one malformed line on the queue costing a batch of real ones.
+    if (parsed === null || typeof parsed !== 'object') {
+      return false;
+    }
+    switch (parsed.name) {
+      case 'peer_info':
+        this.applyPeerInfo(parsed);
+        return true;
+      case 'fingerprint':
+        this.fingerprint = parsed.fingerprint ?? '';
+        return true;
+      case 'update_quality_status':
+        this.applyQualityStatus(parsed);
+        return true;
+      case 'cursor_position':
+        this.applyCursorPosition(parsed);
+        return true;
+      case 'cursor_data':
+        this.applyCursorData(parsed);
+        return true;
+      case 'cursor_id':
+        this.applyCursorId(parsed);
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  /**
+   * Take what the peer says about itself.
+   *
+   * The display list is the part that matters: without it there is nothing to offer when a peer has
+   * more than one monitor.
+   */
+  private applyPeerInfo(parsed: SessionEvent): void {
+    this.peerPlatform = parsed.platform ?? '';
+    const raw = parsed.displays ?? '';
+    if (raw.length > 0) {
+      try {
+        const list = JSON.parse(raw) as PeerDisplay[];
+        if (Array.isArray(list)) {
+          this.displays = list;
+        }
+      } catch (e) {
+        // A layout that could not be read leaves the previous one; offering a display that does not
+        // exist would be worse than offering none.
+      }
+    }
+    const current = Number(parsed.current_display ?? '0');
+    if (Number.isFinite(current) && current >= 0) {
+      this.currentDisplay = current;
+    }
+    // The sizes this peer's display can be asked for, largest first -- the order the official
+    // client shows them in, and the order that puts the native size at the top of the list.
+    const sizes = parsed.resolutions ?? '';
+    if (sizes.length > 0) {
+      try {
+        const list = JSON.parse(sizes) as PeerResolution[];
+        if (Array.isArray(list)) {
+          const usable = list.filter((r: PeerResolution) =>
+            Number.isFinite(r.width) && Number.isFinite(r.height) && r.width > 0 && r.height > 0);
+          usable.sort((a: PeerResolution, b: PeerResolution) =>
+            b.width !== a.width ? b.width - a.width : b.height - a.height);
+          this.resolutions = usable;
+        }
+      } catch (e) {
+        // As above: a list that could not be read leaves the previous one. Offering a size the
+        // peer did not name would be a request it cannot honour.
+      }
+    }
+  }
+
+  /**
+   * Handle the peer's stream numbers, if that is what this is.
+   *
+   * The frame rate arrives as a JSON object keyed by display, because a peer with several displays
+   * reports each one; this shows the display it is actually drawing.
+   */
+  private applyQualityStatus(parsed: SessionEvent): void {
+    let fps = '';
+    const raw = parsed.fps ?? '';
+    if (raw.length > 0) {
+      try {
+        const perDisplay = JSON.parse(raw) as Record<string, number>;
+        const mine = perDisplay[this.currentDisplay.toString()];
+        if (mine !== undefined) {
+          fps = mine.toString();
+        }
+      } catch (e) {
+        // A frame rate that could not be read is left blank rather than shown as a wrong number.
+      }
+    }
+    this.stats = {
+      speed: parsed.speed ?? '',
+      fps: fps,
+      delay: parsed.delay ?? '',
+      codec: parsed.codec_format ?? '',
+      chroma: parsed.chroma ?? '',
+      bitrate: parsed.target_bitrate ?? ''
+    };
+  }
+
+  /** Where the peer's pointer is, in the peer's own coordinates. */
+  /**
+   * Type this device's clipboard into the peer.
+   *
+   * As keystrokes rather than as a clipboard transfer: the peer types what it receives, so it works
+   * into whatever has focus there and needs nothing of the peer's clipboard machinery. That is also
+   * why the core offers it separately from clipboard sync -- the two are for different situations,
+   * and this one is for when the peer will not take a pasted value at all.
+   */
+  private sendClipboardAsKeystrokes(): void {
+    ClipboardBridge.getInstance().getText().then((text: string) => {
+      if (text.length === 0) {
+        return;
+      }
+      const input = new RemoteInput(this.sessionId);
+      input.text(text);
+      this.showChrome();
+    }).catch((e: Object) => {
+      hilog.warn(DOMAIN, TAG, 'could not read the clipboard: %{public}s', JSON.stringify(e));
+    });
+  }
+
+  private applyCursorPosition(parsed: SessionEvent): void {
+    const x = Number(parsed.x ?? '0');
+    const y = Number(parsed.y ?? '0');
+    if (Number.isFinite(x) && Number.isFinite(y)) {
+      // Already in the peer's pixels, which is the space the overlay draws in: the touch paths hand
+      // it toRemotePoint's answer and the trackpad accumulates in the same units.
+      //
+      // Kept even when the display size is not known yet, because it is: the event arrives once, at
+      // session start, before the size has been read from the core -- and dropping it there left the
+      // pointer at the middle of the screen, which is the guess, for the rest of the session. The
+      // position is remembered and applied the moment there is a desktop to draw it on.
+      this.lastRemoteCursorX = x;
+      this.lastRemoteCursorY = y;
+      this.remoteCursorKnown = true;
+      // Drawn straight away -- that is what the overlay is for. Only the trackpad trace needs it in
+      // the page's own fields, and that trace is corrected now and then rather than on every report:
+      // a peer reports a position per pointer move, and each one used to rebuild this page.
+      if (this.displayWidth > 0 && this.displayHeight > 0) {
+        this.cursorX = x;
+        this.cursorY = y;
+        this.cursorKnown = true;
+        // Two sources want to draw this pointer: the gesture that is driving it, and the peer saying
+        // where it ended up. While a gesture is driving it, the gesture wins -- the peer's report is
+        // a round trip behind, so drawing both makes the pointer flicker between two places, which
+        // is what "there are two cursors" looked like. The report still lands here, as the position
+        // the next gesture starts from.
+        if (Date.now() - this.lastLocalPointerAtMs >= POINTER_LOCAL_HOLD_MS) {
+          this.cursorFeed.move(x, y);
+        }
+        // The peer has said where its cursor is, which is the one thing that can correct a trace
+        // that has been accumulating from a guess. See VideoSurface's pointerRevision.
+        const now = Date.now();
+        if (this.trackpad && now - this.pointerSeedAtMs >= POINTER_SEED_MS) {
+          this.pointerSeedAtMs = now;
+          this.pointerRevision += 1;
+        }
+      }
+    }
+  }
+
+  /** The peer is switching to a pointer it has already sent, so there is nothing to decode. */
+  private applyCursorId(parsed: SessionEvent): void {
+    const cached = parsed.id !== undefined ? this.cursorCache.get(parsed.id) : undefined;
+    if (cached !== undefined) {
+      this.applyCursor(cached);
+    }
+  }
+
+  /** A pointer bitmap: decoded once per shape, then referred to by id. */
+  private applyCursorData(parsed: SessionEvent): void {
+    const id = parsed.id ?? '';
+    const existing = this.cursorCache.get(id);
+    if (existing !== undefined) {
+      this.applyCursor(existing);
+      return;
+    }
+    this.decodeCursor(id, parsed);
+  }
+
+  /**
+   * Turn one cursor bitmap into a PixelMap.
+   *
+   * The colours arrive as a plain RGBA8888 byte array already decompressed by the core, which is
+   * the format a PixelMap takes, so this is a decode by construction rather than by conversion.
+   * Nothing is created until the peer actually sends one, which for a desktop session is
+   * immediately.
+   */
+  private decodeCursor(id: string, evt: SessionEvent): void {
+    const width = Number(evt.width ?? '0');
+    const height = Number(evt.height ?? '0');
+    if (width <= 0 || height <= 0 || evt.colors === undefined) {
+      return;
+    }
+    let colors: number[];
+    try {
+      colors = JSON.parse(evt.colors) as number[];
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'cursor colours were not readable');
+      return;
+    }
+    if (colors.length < width * height * 4) {
+      return;
+    }
+    // Counted while copying: a bitmap whose pixels are all transparent cannot be drawn by anything,
+    // and that is worth knowing in the log rather than inferring from an invisible pointer.
+    let opaque = 0;
+    try {
+      const buffer = new ArrayBuffer(width * height * 4);
+      const bytes = new Uint8Array(buffer);
+      for (let i = 0; i < width * height; i++) {
+        const at = i * 4;
+        bytes[at] = colors[at];
+        bytes[at + 1] = colors[at + 1];
+        bytes[at + 2] = colors[at + 2];
+        bytes[at + 3] = colors[at + 3];
+        if (colors[at + 3] > 0) {
+          opaque += 1;
+        }
+      }
+      if (opaque === 0) {
+        hilog.warn(DOMAIN, TAG, 'cursor %{public}s has no opaque pixels', id);
+      }
+      // The alpha is stated rather than left to a default: the peer sends straight (not
+      // premultiplied) RGBA, and a bitmap read as premultiplied renders as a dark smear.
+      const opts: image.InitializationOptions = {
+        srcPixelFormat: image.PixelMapFormat.RGBA_8888,
+        pixelFormat: image.PixelMapFormat.RGBA_8888,
+        alphaType: image.AlphaType.UNPREMUL,
+        editable: false,
+        size: { width: width, height: height }
+      };
+      image.createPixelMap(buffer, opts).then((bitmap: image.PixelMap) => {
+        const entry: CursorBitmap = {
+          bitmap: bitmap,
+          hotX: Number(evt.hotx ?? '0'),
+          hotY: Number(evt.hoty ?? '0'),
+          width: width,
+          height: height
+        };
+        this.cursorCache.set(id, entry);
+        this.applyCursor(entry);
+        // On the core's log rather than hilog, which is not readable from the build machine. One
+        // line per pointer shape, which the peer sends a handful of per session.
+        debugLog('cursor ' + id + ' ' + width + 'x' + height + ' opaque ' + opaque);
+      }).catch((e: Object) => {
+        debugLog('cursor failed ' + id + ' ' + JSON.stringify(e));
+      });
+    } catch (e) {
+      debugLog('cursor unreadable ' + id + ' ' + JSON.stringify(e));
+    }
+  }
+
+  /**
+   * Show one of the peer's pointers.
+   *
+   * Nothing is released here. This used to release the bitmap it was replacing, on the reasoning
+   * that the peer had moved on from it -- but the peer does not move on, it alternates: an arrow
+   * over the desktop, a beam over text, and back, for the whole session. The cache still holds
+   * every bitmap it has decoded, so releasing one here left the cache pointing at a released
+   * bitmap, and the next switch back drew nothing at all. Measured on device: the pointer node was
+   * in the layout with the right bounds and the right size, and not one pixel of it was rendered.
+   *
+   * The cache owns the bitmaps. They are released when it is, which is when the session ends.
+   */
+  private applyCursor(entry: CursorBitmap): void {
+    const shape: CursorShape = {
+      bitmap: entry.bitmap,
+      hotX: entry.hotX,
+      hotY: entry.hotY,
+      width: entry.width,
+      height: entry.height
+    };
+    // Nothing has said where the pointer is yet.
+    //
+    // The peer only reports a position when its cursor *moves*, and a desktop can sit untouched for
+    // a long time -- so a session could hold the bitmap and still have nothing to draw with, which
+    // is what "the mouse is gone" looked like on device: the shapes were arriving, the position was
+    // not. The middle of the peer's desktop is where the pointer goes until one does; it is a guess,
+    // and the first real position replaces it.
+    if (!this.cursorKnown && this.displayWidth > 0 && this.displayHeight > 0) {
+      this.cursorX = Math.floor(this.displayWidth / 2);
+      this.cursorY = Math.floor(this.displayHeight / 2);
+      this.cursorKnown = true;
+      this.cursorFeed.move(this.cursorX, this.cursorY);
+    }
+    this.cursorFeed.setShape(shape);
+  }
+
+  /** The input channel for this session, or null before it starts. */
+  private input(): RemoteInput | null {
+    return this.sessionId.length > 0 ? new RemoteInput(this.sessionId) : null;
+  }
+
+  /** The modifiers currently held, in the shape the bridge takes. */
+  private mods(): Modifiers {
+    const m: Modifiers = noModifiers();
+    m.ctrl = this.modCtrl;
+    m.alt = this.modAlt;
+    m.shift = this.modShift;
+    return m;
+  }
+
+  /**
+   * Send one of the keys a soft keyboard cannot produce.
+   *
+   * Modifiers are applied and then released: holding Ctrl across an unrelated tap is how a user
+   * ends up with a modifier stuck down on the far side, and there is no local indication of it.
+   */
+  private sendSpecialKey(name: string): void {
+    const input = this.input();
+    if (input === null) {
+      return;
+    }
+    input.key(name, true, this.mods());
+    this.clearMods();
+    this.showChrome();
+  }
+
+  private clearMods(): void {
+    this.modCtrl = false;
+    this.modAlt = false;
+    this.modShift = false;
+  }
+
+  /**
+   * Send what was just typed, and only that.
+   *
+   * The field is compared with its previous contents rather than cleared on every change: a soft
+   * keyboard reports a whole new value each time, and an input method composing Chinese reports
+   * the composition as it goes. Sending the difference means the peer receives the characters the
+   * user added and the backspaces they removed, which is what the text field shows.
+   */
+  private onTypedChange(value: string): void {
+    const input = this.input();
+    const previous = this.typed;
+    this.typed = value;
+    if (input === null) {
+      return;
+    }
+    if (value.length > previous.length && value.startsWith(previous)) {
+      input.text(value.substring(previous.length));
+      return;
+    }
+    if (value.length < previous.length) {
+      // However much was deleted, the peer is told the same number of backspaces.
+      for (let i = 0; i < previous.length - value.length; i++) {
+        input.key('VK_BACK', true, noModifiers());
+      }
+      return;
+    }
+    // A replacement of the same length, or an edit in the middle: not worth guessing at, so the
+    // field is left as the user typed it and nothing is sent.
+  }
+
+  /** Bring the chrome back and restart its countdown. Called for every touch of the desktop. */
+  /**
+   * Bring the chrome up, or take it away.
+   *
+   * What the handle does. Showing it pins it for the usual idle period; hiding it is immediate and
+   * clears the countdown so the next poll does not put it straight back.
+   */
+  private toggleChrome(): void {
+    if (this.chromeVisible) {
+      this.chromePinned = false;
+      this.chromeIdleMs = 0;
+      this.setChromeVisible(false);
+    } else {
+      // Pinned: shown on purpose, and stays until asked again.
+      //
+      // Measured on the device, the bar came up on a tap and was gone again a second later, well
+      // inside the four-second idle -- so the countdown is not what was hiding it, and the user's
+      // report of it never coming back was this. A control the user has just asked for should not
+      // start a race with a timer it may lose. The auto-hide still applies to a bar that appeared
+      // on its own.
+      this.chromePinned = true;
+      this.chromeIdleMs = CHROME_IDLE_MS;
+      this.setChromeVisible(true);
+    }
+  }
+
+  /** Whether the bar was asked for by hand, and so must not time out. */
+  @State private chromePinned: boolean = false;
+
+  /**
+   * Bring the chrome up, or take it away.
+   *
+   * What the handle does. Showing it pins it for the usual idle period; hiding it is immediate and
+   * clears the countdown so the next poll does not put it straight back.
+   */
+  /**
+   * Where the two floating controls sit, which depends on whether the bar is up.
+   *
+   * Clear of the bar when it is showing, and tucked into the corner when it is not: pinned at the
+   * bar's height they would float in the middle of nothing most of the time, and pinned to the
+   * corner they would be underneath the bar the moment it appeared.
+   */
+  /**
+   * Where the handle sits while it has not been dragged: the top-right corner.
+   *
+   * It used to sit above the bar and move up and down with it, which made it a moving target, and
+   * it sat in the corner a thumb reaches for while dragging the picture -- in the way of exactly the
+   * gestures the bar is meant to stay clear of. The top corner is out of the way of both, and it is
+   * cleared past the status bar when the window is drawn edge to edge.
+   */
+  private handleX(): number {
+    if (this.handlePlaceX >= 0) {
+      return this.handlePlaceX;
+    }
+    return Math.max(this.surfaceW - HANDLE_VP - 8, 0);
+  }
+
+  private handleY(): number {
+    if (this.handlePlaceY >= 0) {
+      return this.handlePlaceY;
+    }
+    return this.topInset();
+  }
+
+  /** How far the page's own controls start below the top edge, in vp. */
+  private topInset(): number {
+    if (!this.fullscreen || this.statusBarInsetPx <= 0) {
+      return 8;
+    }
+    return this.getUIContext().px2vp(this.statusBarInsetPx) + 8;
+  }
+
+  /** How far the page's own controls stop above the bottom edge, in vp. */
+  private bottomInset(): number {
+    if (!this.fullscreen || this.navIndicatorInsetPx <= 0) {
+      return 0;
+    }
+    return this.getUIContext().px2vp(this.navIndicatorInsetPx);
+  }
+
+  private clampHandle(value: number, limit: number): number {
+    return Math.min(Math.max(value, 0), Math.max(limit, 0));
+  }
+
+  /**
+   * A pinch, as a multiplier on the canvas scale.
+   *
+   * The renderer has a fit of its own -- fit, fill, original -- and a custom one, which is a
+   * percentage. A pinch lands on the custom fit: zooming by hand is asking for exactly that, and
+   * leaving the mode on "fit" while the scale changed would draw the new scale and ignore it.
+   *
+   * ### The picture follows the fingers by being *transformed*, not re-rendered
+   *
+   * Asking the renderer for every new scale means converting and scaling the whole frame on the
+   * CPU each time -- tens of milliseconds for a 2560x1440 desktop on a phone -- so the picture
+   * cannot keep up with a gesture that reports sixty to a hundred and twenty times a second. That
+   * was the "pinch is laggy" complaint, twice, and throttling the requests only made it
+   * intermittently smooth.
+   *
+   * So during the gesture the renderer is not touched at all: the surface is scaled by the
+   * compositor with a plain `.scale()`, which costs nothing, and the picture stretched by it is
+   * discarded on release, when one crisp render at the final scale replaces it. The page's own state
+   * is written once, at the same moment -- see `commitZoom`.
+   */
+  private applyZoom(scale: number): void {
+    if (scale <= 0 || this.sessionId.length === 0) {
+      return;
+    }
+    // Against the scale the gesture started from, not against the last frame's.
+    //
+    // event.scale is the pinch measured from where the fingers landed, and it is reported again on
+    // every move -- 1.1, then 1.2, then 1.3. Multiplying the running scale by each of those in turn
+    // compounds them, so a gesture that meant "a tenth bigger" ends up several times bigger: the
+    // pinch jumped from a little to enormous with nothing in between.
+    //
+    // The base is what is on screen, not the custom scale's own value: that one defaults to one to
+    // one, so a first pinch from a fitted desktop jumped straight to 100% -- six times the size on a
+    // phone -- before the fingers had moved anywhere.
+    if (this.zoomBaseScale <= 0) {
+      this.zoomBaseScale = this.currentScalePercent();
+    }
+    const next = Math.round(this.zoomBaseScale * scale);
+    this.zoomLivePercent = Math.min(Math.max(next, SCALE_MIN), SCALE_MAX);
+    // Relative to what is on screen right now, which is what the transform multiplies.
+    this.pinchPreview = Math.max(this.zoomLivePercent / this.zoomBaseScale, PINCH_PREVIEW_MIN);
+    this.armZoomCommit();
+  }
+
+  /**
+   * Finish the pinch shortly after the last report.
+   *
+   * `onActionEnd` is the normal way in, but a gesture that is taken away -- by the system, or by
+   * another recogniser -- never reports an end, and the zoom would stay a stretched preview: the
+   * picture would keep the size the fingers left it at while the page went on mapping touches at the
+   * old scale. Which is one way "the pointer is in the wrong place" happens. This arms a commit for
+   * the gesture that has stopped reporting, and `onActionEnd` fires it sooner.
+   */
+  private armZoomCommit(): void {
+    if (this.zoomCommitTimer !== -1) {
+      clearTimeout(this.zoomCommitTimer);
+    }
+    this.zoomCommitTimer = setTimeout(() => {
+      this.zoomCommitTimer = -1;
+      this.commitZoom();
+    }, ZOOM_COMMIT_MS);
+  }
+
+  /**
+   * Write the scale the pinch ended on into the page's state.
+   *
+   * Once per gesture, and only if it changed: this is what the touch mapping, the pointer overlay
+   * and the display panel read, and none of them can see the renderer's copy.
+   */
+  private commitZoom(): void {
+    if (this.zoomCommitTimer !== -1) {
+      clearTimeout(this.zoomCommitTimer);
+      this.zoomCommitTimer = -1;
+    }
+    const percent = this.zoomLivePercent;
+    if (percent <= 0) {
+      return;
+    }
+    // The stretched picture is not the picture: hand the scale over and drop the transform in the
+    // same frame, so what is left on screen is the crisp render at the scale the fingers left.
+    const changed = percent !== this.customScale || this.displayMode !== DISPLAY_CUSTOM;
+    this.pinchPreview = 1;
+    this.zoomBaseScale = 0;
+    if (!changed) {
+      return;
+    }
+    this.customScale = percent;
+    this.displayMode = DISPLAY_CUSTOM;
+    this.pushDisplayScale(percent);
+  }
+
+  /** Hand the renderer a scale, and put it in the custom mode the first time. */
+  private pushDisplayScale(percent: number): void {
+    if (this.pushedDisplayMode !== DISPLAY_CUSTOM) {
+      this.pushedDisplayMode = DISPLAY_CUSTOM;
+      setDisplayMode(DISPLAY_CUSTOM);
+    }
+    setDisplayScale(percent);
+  }
+
+  private showChrome(): void {
+    this.chromeIdleMs = CHROME_IDLE_MS;
+    this.setChromeVisible(true);
+  }
+
+  /**
+   * The scale the picture is drawn at, as a percentage of one to one.
+   *
+   * What a pinch starts from. The renderer's fit, fill and original modes all have a scale of their
+   * own and only the custom one is a percentage, so it is worked out from the same choice the
+   * renderer makes rather than read off one of the page's own fields.
+   */
+  private currentScalePercent(): number {
+    const display: DisplaySize = { width: this.displayWidth, height: this.displayHeight };
+    const scale = desktopScale(this.surfaceW, this.surfaceH, display, this.displayMode,
+      this.customScale);
+    return scale > 0 ? Math.round(scale * 100) : this.customScale;
+  }
+
+  /**
+   * The handle that brings the bar and takes it away.
+   *
+   * Called from the end of the stack rather than the middle. As a plain child before the bar it sat
+   * underneath the bar's strip -- which reaches this corner -- and never received a press: measured
+   * on the device, a plain click with no gesture attached did not reach it either, while the buttons
+   * inside the bar worked. Being last is what makes it hittable.
+   */
+  @Builder
+  private buildHandle() {
+    if (this.surfaceW > 0 && this.surfaceH > 0) {
+      Button({ type: ButtonType.Normal, stateEffect: true }) {
+          SymbolGlyph(this.chromeVisible ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_up'))
+            .fontSize($r('app.float.font_body'))
+            .fontColor([$r('app.color.text_title')])
+        }
+        .width(HANDLE_VP)
+        .height(HANDLE_VP)
+        .borderRadius(HANDLE_VP / 2)
+        .backgroundColor($r('app.color.bg_card'))
+        .opacity(0.85)
+        .visualEffect(SessionEffects.control(false, $r('app.color.brand')))
+        .position({
+          x: this.handleX(),
+          y: this.handleY()
+        })
+        .accessibilityText($r('app.string.session_toggle_bar'))
+        // Over the bar, which is the last child of the stack and reaches this corner.
+        //
+        // Kept because being above the bar is right whether or not it is the whole story. It is
+        // not: raising it did not make the handle respond, so the bar's overlap is not what stops
+        // it. See DEVICE_TESTS.md -- the handle does not receive taps, and a plain click with no
+        // gesture attached does not either, while the buttons inside the bar do.
+        .zIndex(2)
+        // A tap works the bar; a drag moves the handle out of the way.
+        //
+        // Exclusive, as a group, rather than a click alongside a pan. With the pan attached on its
+        // own it claimed the touch sequence and the click never arrived -- the handle could be
+        // dragged and never tapped, which is the opposite of what a control is for. Exclusive lets
+        // the recognisers decide between themselves: no travel is a tap, travel is a drag.
+        .gesture(
+          GestureGroup(GestureMode.Exclusive,
+            TapGesture({ count: 1 })
+              .onAction(() => {
+                this.toggleChrome();
+              }),
+            PanGesture({ fingers: 1, distance: 8 })
+              .onActionStart(() => {
+                this.handleFromX = this.handleX();
+                this.handleFromY = this.handleY();
+              })
+              .onActionUpdate((event: GestureEvent) => {
+                // Clamped so it cannot be pushed off an edge and lost: it is the only way back to
+                // the bar, and a control that can be thrown away is worse than one in the way.
+                this.handlePlaceX = this.clampHandle(this.handleFromX + event.offsetX,
+                  this.surfaceW - HANDLE_VP);
+                this.handlePlaceY = this.clampHandle(this.handleFromY + event.offsetY,
+                  this.surfaceH - HANDLE_VP);
+              })
+          )
+        )
+    }
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.Bottom }) {
+      // The surface fills the page; the action bar floats over it.
+      VideoSurface({
+        sessionId: this.started ? this.sessionId : '',
+        // Only the starting value: the render loop reads the display from the core every frame, so
+        // that a switch takes effect without the surface being rebuilt.
+        display: this.currentDisplay,
+        onError: (message: string) => {
+          this.fail(message);
+        },
+        // Touching the picture does not raise the bar. It used to, and the bar then covered the
+        // bottom of the desktop on every touch -- the same complaint the bar exists to avoid. The
+        // handle in the corner is how it comes back.
+        // The pointer is moved through the feed rather than through state: this fires on every touch
+        // event, and a state write here rebuilt the whole page -- surface, bar, sheets -- for each
+        // one. That rebuild, not the input path, is what made a drag feel heavy.
+        onPointerMoved: (x: number, y: number) => {
+          // The pointer the gesture itself is driving: it moves under the finger, immediately.
+          this.lastLocalPointerAtMs = Date.now();
+          this.cursorFeed.move(x, y);
+        },
+        pointerX: this.cursorX,
+        pointerY: this.cursorY,
+        pointerRevision: this.pointerRevision,
+        // The fact, not the placeholder: this one decides where a trace may start.
+        pointerKnown: this.cursorKnown,
+        // The page's size, which is the same rectangle as the surface's and the one that keeps up
+        // with a rotation.
+        areaWidth: this.surfaceW,
+        areaHeight: this.surfaceH,
+        inputAllowed: !this.viewOnly,
+        trackpad: this.trackpad,
+        // How the picture is fitted, so the touch mapping undoes exactly that fit rather than
+        // assuming the default one.
+        displayMode: this.displayMode,
+        displayScale: this.customScale,
+        onAreaSize: (width: number, height: number) => {
+          this.surfaceW = width;
+          this.surfaceH = height;
+        },
+        // The base is taken when the pinch starts and dropped when it ends, so a gesture that
+        // reports 1.1 then 1.2 then 1.3 is applied as one decision rather than three.
+        onZoomStart: () => {
+          this.zoomBaseScale = 0;
+        },
+        onZoom: (scale: number) => {
+          this.applyZoom(scale);
+        },
+        onZoomEnd: () => {
+          this.zoomBaseScale = 0;
+          this.commitZoom();
+        },
+        onThreeFingerTap: () => {
+          this.toggleKeyboard();
+        },
+        onDisplaySize: (width: number, height: number) => {
+          this.displayWidth = width;
+          this.displayHeight = height;
+        }
+      })
+        .width('100%')
+        .height('100%')
+        // The surface is one thing to a screen reader, not an empty box with gestures inside it.
+        .accessibilityText($r('app.string.a11y_session_surface'))
+        .accessibilityGroup(true)
+        // The pinch preview. A transform, so the compositor does the work and the picture follows
+        // the fingers instead of waiting for a renderer that converts a whole frame per event. The
+        // pointer overlay carries the same transform, so the two stay registered while it is on.
+        .scale({ x: this.pinchPreview, y: this.pinchPreview })
+
+      if (this.showQualityMonitor && this.started) {
+        Column() {
+          this.buildQualityMonitor()
+        }
+        .width('100%')
+        .height('100%')
+        .alignItems(HorizontalAlign.Start)
+        .hitTestBehavior(HitTestMode.None)
+      }
+
+      // The peer's pointer, over the picture and under the chrome.
+      //
+      // It must not take the touches meant for the desktop underneath. HitTestMode.None does not
+      // do that -- measured on device: with the overlay in place the surface's touch handler was
+      // never entered at all, and with it removed every tap arrived. Transparent is the mode that
+      // lets the sibling below respond as well, which is what a decoration wants.
+      //
+      // The position and the shape are pushed through `cursorFeed` rather than passed as props: both
+      // change on events far more often than the geometry does, and props would rebuild this page
+      // for each one.
+      RemoteCursor({
+        feed: this.cursorFeed,
+        displayWidth: this.displayWidth,
+        displayHeight: this.displayHeight,
+        areaWidth: this.surfaceW,
+        areaHeight: this.surfaceH,
+        // The pointer is drawn at the picture's scale, so it follows the same fit.
+        displayMode: this.displayMode,
+        displayScale: this.customScale,
+        zoom: this.zoomCursor,
+        // Mouse mode only: in touch mode the finger is the pointer, and a second one drawn under it
+        // sits on top of what the user is aiming at.
+        visible: this.trackpad
+      })
+        .width('100%')
+        .height('100%')
+        // Disabled as well as non-hit-testable. Measured on device: with a full-size sibling above
+        // the surface, the surface's touch handler is never entered -- whatever hit test mode that
+        // sibling carries. A disabled node is not a candidate at all.
+        .enabled(false)
+        // Stretched with the picture it sits on; see the surface's own scale.
+        .scale({ x: this.pinchPreview, y: this.pinchPreview })
+
+
+
+      // The keyboard, the status and the bar stack upward from the bottom edge, and fade out
+      // together -- but never while the keyboard is open, see tickChrome.
+      //
+      // Hidden rather than removed: the strip keeps its measured size and its transition, and the
+      // action bar is not rebuilt every time the chrome returns.
+      Column({ space: 12 }) {
+        if (this.keyboardOpen) {
+          this.buildKeyboardPanel()
+        }
+        SessionToolbar({
+          compact: !atLeast(this.breakpoint, Breakpoint.Md),
+          peerId: this.remoteId.length > 0 ? this.remoteId : this.targetId,
+          status: this.status,
+          statusIsError: this.statusIsError,
+          connected: this.started,
+          keyboardOpen: this.keyboardOpen,
+          quality: this.imageQuality,
+          displayMode: this.displayMode,
+          fullscreen: this.fullscreen,
+          onKeyboard: () => {
+            this.toggleKeyboard();
+          },
+          trackpad: this.trackpad,
+          onPointerMode: () => {
+            this.setPointerMode(!this.trackpad);
+          },
+          onDisconnect: () => {
+            // Asked first. The power button is the last control in the bar, next to the quality
+            // one, and a session is not cheap to get back: a one-tap disconnect on a mis-tap throws
+            // away the connection, the framing and whatever was being done on the far end.
+            AlertDialog.show({
+              title: $r('app.string.session_disconnect'),
+              message: $r('app.string.session_disconnect_confirm'),
+              primaryButton: {
+                value: $r('app.string.cancel'),
+                action: () => {}
+              },
+              secondaryButton: {
+                value: $r('app.string.confirm'),
+                action: () => {
+                  if (this.onDisconnect) {
+                    this.onDisconnect();
+                  }
+                }
+              },
+              cancel: () => {}
+            });
+          },
+          onQuality: (value: string) => {
+            this.chooseQuality(value);
+          },
+          onQualitySheet: () => {
+            this.activeSheet = 'quality';
+          },
+          onDisplaySheet: () => {
+            this.activeSheet = 'display';
+          },
+          onDisplayMode: (mode: number) => {
+            this.chooseDisplayMode(mode);
+          },
+          onDisplayScale: () => {
+            this.activeSheet = 'scale';
+          },
+          onOptions: () => {
+            this.openOptionsSheet();
+          },
+          onActions: () => {
+            this.activeSheet = 'actions';
+          },
+          codecs: this.codecs,
+          codec: this.codec,
+          onCodec: (value: string) => {
+            this.codec = value;
+            setCodecPreference(this.sessionId, value);
+          }
+        })
+        .width('100%')
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Center)
+      .margin({ bottom: $r('app.float.space_lg') })
+      // Clear of the gesture indicator when the window is drawn edge to edge, where the framework
+      // no longer insets anything and the bottom row of buttons would otherwise sit on top of it.
+      .padding({ bottom: this.bottomInset() })
+      .opacity(this.chromeVisible ? 1 : 0)
+      // Disabled while it is not being drawn, not merely non-hit-testable.
+      //
+      // This strip is the last child of the stack, so it is on top of everything, and it is wide
+      // enough to cover the two floating controls. HitTestMode.None does not let a sibling through
+      // -- measured twice now, once for the pointer overlay and once here, where it swallowed every
+      // touch meant for the mode switch and the bar handle. Disabled is the mode that takes a node
+      // out of hit testing altogether, and an invisible strip has nothing to interact with anyway.
+      .enabled(this.chromeVisible)
+      .hitTestBehavior(this.chromeVisible ? HitTestMode.Default : HitTestMode.None)
+
+      // The handle, last so that nothing is over it -- see buildHandle.
+      this.buildHandle()
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor($r('app.color.bg_video'))
+    // The area is taken from the surface's own callbacks rather than from here. This one has been
+    // measured not to follow a rotation -- it went on reporting the portrait width after the screen
+    // had turned -- and the surface's own is both current and in the unit the touch mapping wants.
+    // The peer's password challenge. A sheet rather than a custom dialog because it is raised from
+    // the event poll, where a manager-owned dialog would have to be created and torn down across
+    // frames; this is a value change like every other piece of state on the page.
+    .bindSheet(this.activeSheet !== 'none', this.buildActiveSheet(), {
+      height: this.sheetHeight(),
+      dragBar: this.activeSheet !== 'password',
+      showClose: true,
+      onDisappear: () => {
+        const closing = this.activeSheet;
+        this.activeSheet = 'none';
+        // The password prompt is the core waiting for an answer; the flag is what the event poll
+        // reads, so dismissing it has to clear that too.
+        if (closing === 'password') {
+          this.passwordPromptOpen = false;
+        }
+      }
+    })
+  }
+
+  /**
+   * The password prompt.
+   *
+   * Shown with whatever the core asked -- it distinguishes a wrong password from a second factor --
+   * because a user who typed the right password and is being asked again needs to know why.
+   */
+  @Builder
+  private buildPasswordPrompt() {
+    Column({ space: $r('app.float.space_lg') }) {
+      Text($r('app.string.dialog_password_title'))
+        .fontSize($r('app.float.font_title'))
+        .fontWeight(FontWeight.Bold)
+        .fontColor($r('app.color.text_title'))
+        .width('100%')
+        // Clears the sheet's own close control.
+        .padding({ top: $r('app.float.sheet_top_inset') })
+
+      if (this.promptQuestion.length > 0) {
+        Text(this.promptQuestion)
+          .fontSize($r('app.float.font_body'))
+          .fontColor($r('app.color.text_secondary'))
+          .width('100%')
+      }
+
+      TextInput({ placeholder: $r('app.string.dialog_password_placeholder'), text: this.passwordInput })
+        .type(InputType.Password)
+        .height(48)
+        .fontSize($r('app.float.font_subtitle'))
+        .borderRadius($r('app.float.radius_control'))
+        .backgroundColor($r('app.color.input_bg'))
+        .placeholderColor($r('app.color.input_placeholder'))
+        .onChange((value: string) => {
+          this.passwordInput = value;
+        })
+        .onSubmit(() => {
+          this.submitPassword();
+        })
+
+      Row({ space: 12 }) {
+        Button($r('app.string.common_cancel'))
+          .layoutWeight(1)
+          .height(44)
+          .backgroundColor($r('app.color.bg_subtle'))
+          .fontColor($r('app.color.text_body'))
+          .borderRadius($r('app.float.radius_control'))
+          .onClick(() => {
+            this.passwordPromptOpen = false;
+          })
+
+        Button($r('app.string.common_confirm'))
+          .layoutWeight(1.4)
+          .height(44)
+          .fontWeight(FontWeight.Medium)
+          .backgroundColor($r('app.color.brand'))
+          .fontColor($r('app.color.on_brand'))
+          .borderRadius($r('app.float.radius_control'))
+          .enabled(this.passwordInput.trim().length > 0)
+          .onClick(() => {
+            this.submitPassword();
+          })
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .height('100%')
+    .padding({ left: $r('app.float.space_lg'), right: $r('app.float.space_lg'), top: $r('app.float.space_md'), bottom: $r('app.float.space_lg') })
+  }
+
+  private toggleKeyboard(): void {
+    this.keyboardOpen = !this.keyboardOpen;
+    if (!this.keyboardOpen) {
+      this.clearMods();
+    }
+    this.showChrome();
+  }
+
+  /**
+   * Read the session's options from the core.
+   *
+   * Read when a sheet opens rather than tracked locally: the core is the one that acts on them, and
+   * several can change without this page being involved -- a peer refusing privacy mode, or a
+   * reconnection resetting them. Reading back is also what keeps a toggle from drifting, since the
+   * core's is a toggle and asking for something already set turns it off.
+   */
+  private openOptionsSheet(): void {
+    const list: SessionOption[] = [];
+    for (const name of SESSION_OPTIONS) {
+      list.push({ name: name, label: this.optionLabel(name) });
+    }
+    this.options = list;
+    // Kept apart from the list: it is a property of the session rather than an option the core
+    // toggles, and turning it on has to reach every input path at once.
+    this.viewOnly = getToggleOption(this.sessionId, 'view-only');
+    this.activeSheet = 'options';
+    this.showChrome();
+  }
+
+  /**
+   * Whether one of the peer's options is on.
+   *
+   * The core's reader knows thirteen options by name and answers the rest with "is the stored value
+   * non-empty". That is right for the rest: the toggle for a name outside its list removes the key
+   * when turning it off rather than storing an N, so absent and off are the same thing. Reading the
+   * raw option instead would be wrong for the thirteen, whose state lives in typed fields and not
+   * in the options map at all -- view-only among them.
+   */
+
+  /**
+   * The state of one option, read the way that particular option is stored.
+   *
+   * Almost all of them are session toggles. The wheel is not: the core keeps it in a field of its
+   * own with a getter and a setter, and reading it through the toggle reported off no matter what
+   * the peer had been told.
+   */
+  private optionState(name: string): boolean {
+    if (name === 'reverse-mouse-wheel') {
+      return getReverseMouseWheel(this.sessionId);
+    }
+    return getToggleOption(this.sessionId, name);
+  }
+
+  /** The label for an option, by the core's own name for it. */
+  private optionLabel(name: string): Resource {
+    switch (name) {
+      case 'view-only': return $r('app.string.option_view_only');
+      case OPTION_SHOW_REMOTE_CURSOR: return $r('app.string.option_show_remote_cursor');
+      case 'zoom-cursor': return $r('app.string.option_zoom_cursor');
+      case 'show-quality-monitor': return $r('app.string.option_show_quality_monitor');
+      case 'disable-audio': return $r('app.string.option_disable_audio');
+      case 'disable-clipboard': return $r('app.string.option_disable_clipboard');
+      case 'lock-after-session-end': return $r('app.string.option_lock_after_session');
+      case 'privacy-mode': return $r('app.string.option_privacy_mode');
+      case 'i444': return $r('app.string.option_i444');
+      case 'follow-remote-cursor': return $r('app.string.option_follow_cursor');
+      case 'follow-remote-window': return $r('app.string.option_follow_window');
+      case 'enable-file-copy-paste': return $r('app.string.option_file_copy_paste');
+      case 'reverse-mouse-wheel': return $r('app.string.option_reverse_wheel');
+      case 'swap-left-right-mouse': return $r('app.string.option_swap_mouse');
+      default: return $r('app.string.session_options');
+    }
+  }
+
+  private sheetHeight(): SheetSize {
+    // The display list and the scale slider are short; a medium sheet would be mostly empty.
+    if (this.activeSheet === 'display' || this.activeSheet === 'scale'
+        || this.activeSheet === 'actions' || this.activeSheet === 'note') {
+      return SheetSize.FIT_CONTENT;
+    }
+    // A dozen sizes scroll; a fitted sheet would cut them off.
+    if (this.activeSheet === 'resolution') {
+      return SheetSize.MEDIUM;
+    }
+    return SheetSize.MEDIUM;
+  }
+
+  /**
+   * A short message to whoever is sitting at the peer.
+   *
+   * The peer shows it in its own window, which is the only way to say something to that person
+   * without taking the screen over.
+   */
+  @Builder
+  private buildNoteSheet() {
+    Column({ space: 12 }) {
+      Text($r('app.string.action_note'))
+        .fontSize($r('app.float.font_title'))
+        .fontWeight(FontWeight.Bold)
+        .fontColor($r('app.color.text_title'))
+        .width('100%')
+        .padding({ top: $r('app.float.sheet_top_inset') })
+
+      TextArea({ text: this.noteText, placeholder: $r('app.string.action_note_hint') })
+        .width('100%')
+        .height(96)
+        .fontSize($r('app.float.font_body'))
+        .borderRadius($r('app.float.radius_control'))
+        .backgroundColor($r('app.color.input_bg'))
+        .placeholderColor($r('app.color.input_placeholder'))
+        .onChange((value: string) => {
+          this.noteText = value;
+        })
+
+      Button($r('app.string.action_note_send'))
+        .width('100%')
+        .height(44)
+        .fontSize($r('app.float.font_body'))
+        .backgroundColor($r('app.color.brand'))
+        .fontColor($r('app.color.on_brand'))
+        .borderRadius($r('app.float.radius_control'))
+        .enabled(this.noteText.trim().length > 0)
+        .onClick(() => {
+          sendNote(this.sessionId, this.noteText);
+          this.activeSheet = 'none';
+        })
+    }
+    .width('100%')
+    .padding(16)
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  /** The contents of whichever sheet is up. */
+  @Builder
+  private buildActiveSheet() {
+    if (this.activeSheet === 'quality') {
+      this.buildQualitySheet()
+    } else if (this.activeSheet === 'display') {
+      this.buildDisplaySheet()
+    } else if (this.activeSheet === 'scale') {
+      this.buildScaleSheet()
+    } else if (this.activeSheet === 'resolution') {
+      this.buildResolutionSheet()
+    } else if (this.activeSheet === 'actions') {
+      this.buildActionSheet()
+    } else if (this.activeSheet === 'note') {
+      this.buildNoteSheet()
+    } else if (this.activeSheet === 'options') {
+      this.buildOptionsSheet()
+    } else if (this.activeSheet === 'password') {
+      this.buildPasswordPrompt()
+    }
+  }
+
+  /**
+   * The custom fit's scale.
+   *
+   * Applied as the slider moves rather than on release: the picture is the only way to judge a
+   * scale, so waiting for the finger to lift means judging it blind and then being shown the
+   * answer.
+   */
+  @Builder
+  private buildScaleSheet() {
+    Column({ space: 12 }) {
+      Text($r('app.string.display_custom'))
+        .fontSize($r('app.float.font_title'))
+        .fontWeight(FontWeight.Bold)
+        .fontColor($r('app.color.text_title'))
+        .width('100%')
+        .padding({ top: $r('app.float.sheet_top_inset') })
+
+      Slider({ value: this.customScale, min: SCALE_MIN, max: SCALE_MAX, step: 5 })
+        .width('100%')
+        .onChange((value: number, mode: SliderChangeMode) => {
+          this.customScale = Math.round(value);
+          this.zoomLivePercent = this.customScale;
+          setDisplayScale(this.customScale);
+          // Dragging this slider is asking for the custom fit; without the mode change the renderer
+          // keeps whichever fit it had and the slider moves nothing. This sheet can be reached from
+          // the display panel's own "scale" entry, which does not change the mode.
+          if (this.displayMode !== DISPLAY_CUSTOM) {
+            this.displayMode = DISPLAY_CUSTOM;
+            this.pushedDisplayMode = DISPLAY_CUSTOM;
+            setDisplayMode(DISPLAY_CUSTOM);
+          }
+        })
+
+      Text(this.customScale.toString() + '%')
+        .fontSize($r('app.float.font_caption'))
+        .fontColor($r('app.color.text_secondary'))
+    }
+    .width('100%')
+    .padding(16)
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  /**
+   * Pick up which codecs the peer can be asked for, once.
+   *
+   * The answer only arrives after the session has negotiated, so it is asked for from the poll and
+   * stops being asked once it has one.
+   */
+  private refreshCodecs(): void {
+    if (this.codecsAsked || this.codecs.length > 0 || this.sessionId.length === 0) {
+      return;
+    }
+    this.codecsAsked = true;
+    const raw = getAlternativeCodecs(this.sessionId);
+    if (raw.length === 0) {
+      return;
+    }
+    try {
+      const parsed = JSON.parse(raw) as Record<string, boolean>;
+      const list: string[] = [];
+      // Ordered by how likely each is to be wanted rather than alphabetically: the hardware
+      // decoders first, since those are the ones that make a difference.
+      for (const name of ['h264', 'h265', 'vp8', 'av1']) {
+        if (parsed[name] === true) {
+          list.push(name);
+        }
+      }
+      this.codecs = list;
+      this.codec = getSessionOption(this.sessionId, 'codec-preference') || 'auto';
+    } catch (e) {
+      // A list that could not be read leaves the menu without a codec group, which is what an
+      // unsupported peer looks like anyway.
+    }
+  }
+
+  private openQualitySheet(): void {
+    this.imageQuality = getImageQuality(this.sessionId);
+    const custom = getCustomQuality(this.sessionId);
+    if (custom[0] > 0) {
+      this.customQuality = custom[0];
+    }
+    if (custom[1] > 0) {
+      this.customFps = custom[1];
+    }
+    this.activeSheet = 'quality';
+    this.showChrome();
+  }
+
+  private openDisplaySheet(): void {
+    this.activeSheet = 'display';
+    this.showChrome();
+  }
+
+  private chooseQuality(value: string): void {
+    this.imageQuality = value;
+    setImageQuality(this.sessionId, value);
+    if (value === QUALITY_CUSTOM) {
+      // The dialog that follows edits the pair; the sheet stays open behind it.
+      this.customQuality = getCustomQuality(this.sessionId)[0] || QUALITY_DEFAULT;
+    }
+  }
+
+  private applyCustomQuality(): void {
+    setCustomQuality(this.sessionId, this.customQuality);
+    setCustomFps(this.sessionId, this.customFps);
+  }
+
+  private chooseDisplayMode(mode: number): void {
+    this.displayMode = mode;
+    this.pushedDisplayMode = mode;
+    if (mode === DISPLAY_CUSTOM) {
+      // The slider and a pinch share this scale, so the live value has to start from what is in
+      // force rather than from whatever the last gesture left behind.
+      this.zoomLivePercent = this.customScale;
+    }
+    setDisplayMode(mode);
+    setDisplayScale(this.customScale);
+  }
+
+  /**
+   * Hide or show the system bars.
+   *
+   * Separate from the chrome this page hides itself: that is this app's own controls, and this is
+   * the status and navigation bars belonging to the system. A remote desktop wants both gone, and
+   * they are restored on leaving the page either way.
+   */
+  /**
+   * Hold the session in landscape, or let the device decide.
+   *
+   * Asked of the window rather than forced by rotating anything: the system owns the orientation
+   * and does the rotating, so the picture follows without this page knowing anything about it.
+   */
+  /**
+   * Give the orientation back to whatever was deciding it before.
+   *
+   * UNSPECIFIED rather than a portrait request: this page never owned the orientation, it only
+   * asked for one, and asking for a different fixed one would be the same mistake in the other
+   * direction -- on a tablet, or a phone held sideways at the device list, portrait is wrong too.
+   */
+  private releaseOrientation(): void {
+    try {
+      const context = getContext(this) as Context;
+      window.getLastWindow(context).then((w: window.Window) => {
+        w.setPreferredOrientation(window.Orientation.UNSPECIFIED);
+      }).catch((e: Object) => {
+        hilog.warn(DOMAIN, TAG, 'could not release the orientation: %{public}s', JSON.stringify(e));
+      });
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'could not reach the window: %{public}s', JSON.stringify(e));
+    }
+  }
+
+  /**
+   * Keep the screen awake while this page is up.
+   *
+   * A session is watched rather than typed into: the phone lies on a desk while a desktop is being
+   * driven, and the screen dimming and then locking in the middle of that is the session ending.
+   * The flag belongs to the window, so it is given back when the page goes.
+   */
+  private holdScreenOn(keep: boolean): void {
+    try {
+      const context = getContext(this) as Context;
+      window.getLastWindow(context).then((w: window.Window) => {
+        w.setWindowKeepScreenOn(keep).catch((e: Object) => {
+          hilog.warn(DOMAIN, TAG, 'could not set keep-screen-on: %{public}s', JSON.stringify(e));
+        });
+      }).catch((e: Object) => {
+        hilog.warn(DOMAIN, TAG, 'could not reach the window: %{public}s', JSON.stringify(e));
+      });
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'could not reach the window: %{public}s', JSON.stringify(e));
+    }
+  }
+
+  private applyOrientation(): void {
+    try {
+      const context = getContext(this) as Context;
+      window.getLastWindow(context).then((w: window.Window) => {
+        w.setPreferredOrientation(this.landspace
+          ? window.Orientation.LANDSCAPE
+          : window.Orientation.PORTRAIT);
+      }).catch((e: Object) => {
+        hilog.warn(DOMAIN, TAG, 'could not set the orientation: %{public}s', JSON.stringify(e));
+      });
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'could not reach the window: %{public}s', JSON.stringify(e));
+    }
+  }
+
+  private applyFullscreen(): void {
+    try {
+      const context = getContext(this) as Context;
+      const win = window.getLastWindow(context);
+      win.then((w: window.Window) => {
+        w.setWindowLayoutFullScreen(this.fullscreen);
+        w.setSpecificSystemBarEnabled('status', !this.fullscreen);
+        w.setSpecificSystemBarEnabled('navigationIndicator', !this.fullscreen);
+      }).catch((e: Object) => {
+        hilog.warn(DOMAIN, TAG, 'could not change the system bars: %{public}s', JSON.stringify(e));
+      });
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'could not reach the window: %{public}s', JSON.stringify(e));
+    }
+  }
+
+  /**
+   * The peer's own numbers, over the picture.
+   *
+   * Top-left and translucent: it is an instrument, not a message, and it sits over a desktop the
+   * user is trying to read. Blank values are left out rather than shown as empty rows -- the peer
+   * sends only what it has.
+   */
+  @Builder
+  private buildQualityMonitor() {
+    Column({ space: 2 }) {
+      ForEach(this.statRows(), (row: StatRow) => {
+        Text(row.label + ' ' + row.value)
+          .fontSize($r('app.float.font_caption'))
+          .fontColor($r('app.color.on_brand'))
+      }, (row: StatRow) => row.label)
+    }
+    .alignItems(HorizontalAlign.Start)
+    .padding({ left: 8, right: 8, top: 6, bottom: 6 })
+    .backgroundColor($r('app.color.overlay_scrim'))
+    .borderRadius($r('app.float.radius_control'))
+    .margin({ left: 12, top: 12 })
+  }
+
+  /** The rows worth showing: the ones the peer has actually sent something for. */
+  private statRows(): StatRow[] {
+    const rows: StatRow[] = [];
+    if (this.stats.fps.length > 0) {
+      rows.push({ label: 'FPS', value: this.stats.fps });
+    }
+    if (this.stats.speed.length > 0) {
+      rows.push({ label: 'Speed', value: this.stats.speed });
+    }
+    if (this.stats.delay.length > 0) {
+      rows.push({ label: 'Delay', value: this.stats.delay + ' ms' });
+    }
+    if (this.stats.codec.length > 0) {
+      rows.push({ label: 'Codec', value: this.stats.codec });
+    }
+    if (this.stats.chroma.length > 0) {
+      rows.push({ label: 'Chroma', value: this.stats.chroma });
+    }
+    if (this.stats.bitrate.length > 0) {
+      rows.push({ label: 'Bitrate', value: this.stats.bitrate });
+    }
+    return rows;
+  }
+
+  /**
+   * A sheet that chooses one of a few named things.
+   *
+   * A List for the same reason the options sheet is one: a Column does not scroll, and the display
+   * sheet is already at the height where that starts to matter.
+   */
+  @Builder
+  private buildChoiceSheet(title: Resource, rows: ChoiceRow[]) {
+    List() {
+      ListItem() {
+        Text(title)
+          .fontSize($r('app.float.font_title'))
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.text_title'))
+          .width('100%')
+          // Starts below the sheet's own close control. Every sheet here draws one, and content at
+          // the top edge sits under it -- which is what the display sheet did while the settings
+          // sheet, inset the same way, did not.
+          .padding({
+            left: 16, right: 16,
+            top: $r('app.float.sheet_top_inset'), bottom: 8
+          })
+      }
+
+      ForEach(rows, (row: ChoiceRow) => {
+        ListItem() {
+          Row() {
+            Text(row.label)
+              .fontSize($r('app.float.font_body'))
+              .fontColor($r('app.color.text_body'))
+              .layoutWeight(1)
+            if (row.chosen) {
+              // The platform's own checkmark rather than a character that looks like one.
+              SymbolGlyph($r('sys.symbol.checkmark'))
+                .fontSize($r('app.float.font_body'))
+                .fontColor([$r('app.color.brand')])
+            }
+          }
+          .width('100%')
+          .height(48)
+          .padding({ left: 16, right: 16 })
+          .onClick(() => {
+            row.action();
+          })
+        }
+      }, (row: ChoiceRow) => row.key)
+    }
+    .width('100%')
+    .scrollBar(BarState.Auto)
+  }
+
+  /** The picture quality, including the custom pair. */
+  @Builder
+  private buildQualitySheet() {
+    Column({ space: 4 }) {
+      this.buildChoiceSheet($r('app.string.session_quality'), [
+        { key: QUALITY_BEST, label: $r('app.string.quality_best'),
+          chosen: this.imageQuality === QUALITY_BEST,
+          action: () => { this.chooseQuality(QUALITY_BEST); } },
+        { key: QUALITY_BALANCED, label: $r('app.string.quality_balanced'),
+          chosen: this.imageQuality === QUALITY_BALANCED,
+          action: () => { this.chooseQuality(QUALITY_BALANCED); } },
+        { key: QUALITY_LOW, label: $r('app.string.quality_low'),
+          chosen: this.imageQuality === QUALITY_LOW,
+          action: () => { this.chooseQuality(QUALITY_LOW); } },
+        { key: QUALITY_CUSTOM, label: $r('app.string.quality_custom'),
+          chosen: this.imageQuality === QUALITY_CUSTOM,
+          action: () => { this.chooseQuality(QUALITY_CUSTOM); } }
+      ])
+
+      // The custom pair, shown only when custom is the one in use: two sliders that do nothing are
+      // worse than no sliders.
+      if (this.imageQuality === QUALITY_CUSTOM) {
+        Column({ space: $r('app.float.space_md') }) {
+          Text($r('app.string.quality_custom_quality'))
+            .fontSize($r('app.float.font_caption'))
+            .fontColor($r('app.color.text_secondary'))
+            .width('100%')
+          Slider({ value: this.customQuality, min: QUALITY_MIN, max: QUALITY_MAX, step: 1 })
+            .width('100%')
+            .onChange((value: number, mode: SliderChangeMode) => {
+              this.customQuality = Math.round(value);
+              if (mode === SliderChangeMode.End) {
+                this.applyCustomQuality();
+              }
+            })
+          Text(this.customQuality.toString() + '%')
+            .fontSize($r('app.float.font_caption'))
+            .fontColor($r('app.color.text_secondary'))
+
+          Text($r('app.string.quality_custom_fps'))
+            .fontSize($r('app.float.font_caption'))
+            .fontColor($r('app.color.text_secondary'))
+            .width('100%')
+          Slider({ value: this.customFps, min: FPS_MIN, max: FPS_MAX, step: 1 })
+            .width('100%')
+            .onChange((value: number, mode: SliderChangeMode) => {
+              this.customFps = Math.round(value);
+              if (mode === SliderChangeMode.End) {
+                this.applyCustomQuality();
+              }
+            })
+          Text(this.customFps.toString() + ' fps')
+            .fontSize($r('app.float.font_caption'))
+            .fontColor($r('app.color.text_secondary'))
+        }
+        .width('100%')
+        .padding({ top: 8 })
+      }
+    }
+    .width('100%')
+    .padding({ bottom: 16 })
+  }
+
+  /**
+   * The peer's monitors, numbered.
+   *
+   * Shown only when there is more than one: a single display needs no chooser, and a row that can
+   * only ever select the one thing already shown is noise. The numbers follow the original client,
+   * which numbers them from one.
+   */
+  @Builder
+  private buildDisplayChooser() {
+    Column({ space: 8 }) {
+      Text($r('app.string.session_monitor'))
+        .fontSize($r('app.float.font_caption'))
+        .fontColor($r('app.color.text_secondary'))
+        .width('100%')
+
+      Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {
+        ForEach(this.displays, (item: PeerDisplay, index: number) => {
+          Button((index + 1).toString())
+            .width(48)
+            .height(48)
+            .margin(4)
+            .fontSize($r('app.float.font_body'))
+            .backgroundColor(index === this.currentDisplay
+              ? $r('app.color.brand') : $r('app.color.bg_subtle'))
+            .fontColor(index === this.currentDisplay
+              ? $r('app.color.on_brand') : $r('app.color.text_body'))
+            .borderRadius($r('app.float.radius_control'))
+            .accessibilityText($r('app.string.session_monitor') + ' ' + (index + 1).toString())
+            .onClick(() => {
+              this.currentDisplay = index;
+              switchDisplay(this.sessionId, [index]);
+            })
+        }, (item: PeerDisplay, index: number) => index.toString())
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .padding({ bottom: 8 })
+  }
+
+  /** How the desktop is fitted, and whether the system bars are hidden. */
+  @Builder
+  private buildDisplaySheet() {
+    Column({ space: 4 }) {
+      if (this.displays.length > 1) {
+        this.buildDisplayChooser()
+      }
+
+      // Offered only when the peer named more than one size: a peer that reports a single one has
+      // nothing to choose between, and the official client hides the entry in exactly that case.
+      if (this.resolutions.length > 1) {
+        this.buildChoiceSheet($r('app.string.session_resolution'), [
+          { key: 'resolution', label: this.resolutionLabel(),
+            chosen: false,
+            action: () => { this.activeSheet = 'resolution'; } }
+        ])
+      }
+
+      this.buildChoiceSheet($r('app.string.session_display'), [
+        { key: 'original', label: $r('app.string.display_original'),
+          chosen: this.displayMode === DISPLAY_ORIGINAL,
+          action: () => { this.chooseDisplayMode(DISPLAY_ORIGINAL); } },
+        { key: 'fit', label: $r('app.string.display_fit'),
+          chosen: this.displayMode === DISPLAY_FIT,
+          action: () => { this.chooseDisplayMode(DISPLAY_FIT); } },
+        { key: 'custom', label: $r('app.string.display_custom'),
+          chosen: this.displayMode === DISPLAY_CUSTOM,
+          action: () => {
+            this.chooseDisplayMode(DISPLAY_CUSTOM);
+            this.activeSheet = 'scale';
+          } },
+        { key: 'fill', label: $r('app.string.display_fill'),
+          chosen: this.displayMode === DISPLAY_FILL,
+          action: () => { this.chooseDisplayMode(DISPLAY_FILL); } },
+        { key: 'landscape', label: $r('app.string.display_landscape'),
+          chosen: this.landspace,
+          action: () => {
+            this.landspace = !this.landspace;
+            this.applyOrientation();
+          } },
+        { key: 'fullscreen', label: $r('app.string.display_fullscreen'),
+          chosen: this.fullscreen,
+          action: () => {
+            this.fullscreen = !this.fullscreen;
+            this.applyFullscreen();
+          } }
+      ])
+    }
+    .width('100%')
+  }
+
+  /**
+   * The sizes the peer's display can be asked for.
+   *
+   * A request to the peer's display service, not something this side renders: the desktop is
+   * re-captured at the new size and the picture changes shape. That is what makes text legible
+   * on a phone -- a 2560-wide desktop on a 360pt screen is a sixth of a pixel per point.
+   *
+   * A List rather than a column of rows, because a peer can offer a dozen of them and the sheet
+   * is shorter than its contents.
+   */
+  @Builder
+  private buildResolutionSheet() {
+    List() {
+      ListItem() {
+        Text($r('app.string.session_resolution'))
+          .fontSize($r('app.float.font_title'))
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.text_title'))
+          .width('100%')
+          .padding({
+            left: 16, right: 16,
+            top: $r('app.float.sheet_top_inset'), bottom: 8
+          })
+      }
+
+      ForEach(this.resolutions, (size: PeerResolution) => {
+        ListItem() {
+          Row({ space: $r('app.float.space_md') }) {
+            Text(size.width.toString() + ' x ' + size.height.toString())
+              .fontSize($r('app.float.font_body'))
+              .fontColor($r('app.color.text_body'))
+              .layoutWeight(1)
+            if (this.isCurrentResolution(size)) {
+              SymbolGlyph($r('sys.symbol.checkmark'))
+                .fontSize($r('app.float.font_body'))
+                .fontColor([$r('app.color.brand')])
+            }
+          }
+          .width('100%')
+          .height($r('app.float.row_height'))
+          .padding({ left: 16, right: 16 })
+          .onClick(() => {
+            this.chooseResolution(size);
+          })
+        }
+      }, (size: PeerResolution) => size.width.toString() + 'x' + size.height.toString())
+    }
+    .width('100%')
+    .height('100%')
+    .scrollBar(BarState.Off)
+  }
+
+  /** The size the display is at, as the row that opens the chooser reads it. */
+  private resolutionLabel(): ResourceStr {
+    const display = this.currentDisplaySize();
+    return display === undefined
+      ? $r('app.string.session_resolution')
+      : display.width.toString() + ' x ' + display.height.toString();
+  }
+
+  /** Whether this is the size the display being shown is already at. */
+  private isCurrentResolution(size: PeerResolution): boolean {
+    const display = this.currentDisplaySize();
+    return display !== undefined && display.width === size.width
+      && display.height === size.height;
+  }
+
+  /** The size the display being shown is at, if the peer named one. */
+  private currentDisplaySize(): PeerDisplay | undefined {
+    return this.displays.length > this.currentDisplay ? this.displays[this.currentDisplay] : undefined;
+  }
+
+  /**
+   * Ask the peer to change the size of the display being shown.
+   *
+   * The sheet closes first: the peer re-captures and the picture goes black for a moment, and a
+   * sheet sitting over that reads as the request having failed.
+   */
+  private chooseResolution(size: PeerResolution): void {
+    changeResolution(this.sessionId, this.currentDisplay, size.width, size.height);
+    this.activeSheet = 'none';
+    this.showChrome();
+  }
+
+  /**
+   * The actions that do one thing when pressed.
+   *
+   * Refresh and restart are here rather than as options: they are not states. Restart asks first,
+   * because it takes the peer away from whoever is sitting at it.
+   */
+  @Builder
+  private buildActionSheet() {
+    Column({ space: 4 }) {
+      this.buildChoiceSheet($r('app.string.session_actions'), [
+        { key: 'trackpad', label: $r('app.string.action_trackpad'),
+          chosen: this.trackpad,
+          action: () => {
+            this.setPointerMode(!this.trackpad);
+          } },
+        { key: 'refresh', label: $r('app.string.action_refresh'),
+          chosen: false,
+          action: () => {
+            refreshVideo(this.sessionId, this.currentDisplay);
+            this.activeSheet = 'none';
+          } },
+        { key: 'fit-again', label: $r('app.string.action_reset_view'),
+          chosen: false,
+          action: () => {
+            this.chooseDisplayMode(DISPLAY_FIT);
+            this.activeSheet = 'none';
+          } },
+        { key: 'restart', label: $r('app.string.action_restart_peer'),
+          chosen: false,
+          action: () => {
+            // The native confirmation, because restarting a peer takes it away from whoever is
+            // sitting at it and nothing on this side can undo that.
+            AlertDialog.show({
+              title: $r('app.string.action_restart_peer'),
+              message: $r('app.string.action_restart_confirm'),
+              primaryButton: {
+                value: $r('app.string.cancel'),
+                action: () => {}
+              },
+              secondaryButton: {
+                value: $r('app.string.confirm'),
+                action: () => {
+                  restartRemoteDevice(this.sessionId);
+                }
+              },
+              cancel: () => {}
+            });
+            this.activeSheet = 'none';
+          } },
+        // The seven the bar's menu used to carry.
+        //
+        // They were rows in that menu until it grew too tall to draw and its last group became
+        // unreachable. When the menu was trimmed to one entry, these moved here -- and here is
+        // the only place they are, so they have to stay.
+        { key: 'lock', label: $r('app.string.action_lock_screen'),
+          chosen: false,
+          action: () => {
+            lockRemoteScreen(this.sessionId);
+            this.activeSheet = 'none';
+          } },
+        { key: 'shot', label: $r('app.string.action_screenshot'),
+          chosen: false,
+          action: () => {
+            takeScreenshot(this.sessionId, this.currentDisplay);
+            this.activeSheet = 'none';
+          } },
+        { key: 'sides', label: $r('app.string.action_switch_sides'),
+          chosen: false,
+          action: () => {
+            // Confirmed first: it hands control of this device to the peer, which is not
+            // something to do by mistaking a row for another one.
+            AlertDialog.show({
+              title: $r('app.string.action_switch_sides'),
+              message: $r('app.string.action_switch_sides_confirm'),
+              primaryButton: {
+                value: $r('app.string.cancel'),
+                action: () => {}
+              },
+              secondaryButton: {
+                value: $r('app.string.confirm'),
+                action: () => {
+                  switchSides(this.sessionId);
+                }
+              },
+              cancel: () => {}
+            });
+            this.activeSheet = 'none';
+          } },
+        { key: 'note', label: $r('app.string.action_note'),
+          chosen: false,
+          action: () => {
+            this.noteText = '';
+            this.activeSheet = 'note';
+          } },
+        { key: 'paste-keys', label: $r('app.string.action_paste_keystrokes'),
+          chosen: false,
+          action: () => {
+            this.sendClipboardAsKeystrokes();
+            this.activeSheet = 'none';
+          } },
+        { key: 'files', label: $r('app.string.files_title'),
+          chosen: false,
+          action: () => {
+            this.activeSheet = 'none';
+            if (this.onFileTransfer) {
+              this.onFileTransfer();
+            }
+          } },
+        { key: 'fingerprint', label: $r('app.string.action_copy_fingerprint'),
+          chosen: false,
+          action: () => {
+            ClipboardBridge.getInstance().setText(this.fingerprint).then((ok: boolean) => {
+              if (!ok) {
+                hilog.warn(DOMAIN, TAG, 'could not copy the fingerprint');
+              }
+            });
+            this.activeSheet = 'none';
+          } }
+      ])
+    }
+    .width('100%')
+  }
+
+  /**
+   * The peer-side options, read from the core when this opens.
+   *
+   * A List rather than a Column of rows. There are fourteen of them, and a Column does not scroll:
+   * on a phone the sheet is shorter than its contents, so the options below the fold were simply
+   * unreachable. The platform's list scrolls and recycles, and it is what a settings list is built
+   * from anyway.
+   */
+  @Builder
+  private buildOptionsSheet() {
+    List() {
+      ListItem() {
+        Text($r('app.string.session_options'))
+          .fontSize($r('app.float.font_title'))
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.text_title'))
+          .width('100%')
+          .padding({
+            left: 16, right: 16,
+            top: $r('app.float.sheet_top_inset'), bottom: 8
+          })
+      }
+
+      ForEach(this.options, (option: SessionOption) => {
+        ListItem() {
+          Row() {
+            Text(option.label)
+              .fontSize($r('app.float.font_body'))
+              .fontColor($r('app.color.text_body'))
+              .layoutWeight(1)
+            Toggle({ type: ToggleType.Switch, isOn: this.optionState(option.name) })
+              .onChange((isOn: boolean) => {
+                // The wheel is the one option here that is not a session toggle; it has a setter of
+                // its own, and the toggle would have changed only this side's config.
+                if (option.name === 'reverse-mouse-wheel') {
+                  setReverseMouseWheel(this.sessionId, isOn);
+                  return;
+                }
+                // The core's is a toggle, so it is flipped only when it is not already what the
+                // switch now shows; flipping it unconditionally would invert it on every rebuild.
+                if (this.optionState(option.name) !== isOn) {
+                  toggleOption(this.sessionId, option.name);
+                }
+                if (option.name === 'view-only') {
+                  this.viewOnly = isOn;
+                }
+              })
+          }
+          .width('100%')
+          .height(48)
+          .padding({ left: 16, right: 16 })
+        }
+      }, (option: SessionOption) => option.name)
+    }
+    .width('100%')
+    .height('100%')
+    .scrollBar(BarState.Auto)
+  }
+
+  /**
+   * The on-screen keyboard.
+   *
+   * A soft keyboard covers the bottom half of the screen, so the panel sits above it and keeps to
+   * the keys that a soft keyboard has no way to send.
+   */
+  @Builder
+  private buildKeyboardPanel() {
+    Column({ space: $r('app.float.space_md') }) {
+      TextInput({ text: this.typed, placeholder: $r('app.string.session_keyboard_hint') })
+        .height(44)
+        .fontSize($r('app.float.font_body'))
+        .borderRadius($r('app.float.radius_control'))
+        .backgroundColor($r('app.color.input_bg'))
+        .placeholderColor($r('app.color.input_placeholder'))
+        .enterKeyType(EnterKeyType.Send)
+        .onChange((value: string) => {
+          this.onTypedChange(value);
+        })
+        .onSubmit(() => {
+          this.sendSpecialKey('VK_RETURN');
+        })
+
+      // Modifiers latch for one key, which is how a phone can express Ctrl+C at all.
+      Row({ space: 8 }) {
+        ForEach(['Ctrl', 'Alt', 'Shift'], (label: string) => {
+          Button(label)
+            .layoutWeight(1)
+            .height(40)
+            .fontSize($r('app.float.font_caption'))
+            .backgroundColor(this.modifierOn(label) ? $r('app.color.brand') : $r('app.color.bg_subtle'))
+            .fontColor(this.modifierOn(label) ? $r('app.color.on_brand') : $r('app.color.text_body'))
+            .borderRadius($r('app.float.radius_control'))
+            .onClick(() => {
+              this.toggleModifier(label);
+            })
+        }, (label: string) => label)
+      }
+      .width('100%')
+
+      Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Center }) {
+        ForEach(SPECIAL_KEYS, (name: string) => {
+          Button(this.keyLabel(name))
+            .height(38)
+            .margin(3)
+            .fontSize($r('app.float.font_caption'))
+            .backgroundColor($r('app.color.bg_subtle'))
+            .fontColor($r('app.color.text_body'))
+            .borderRadius($r('app.float.radius_control'))
+            .onClick(() => {
+              this.sendSpecialKey(name);
+            })
+        }, (name: string) => name)
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .padding(12)
+    .backgroundColor($r('app.color.bg_card'))
+    .borderRadius({ topLeft: $r('app.float.radius_sheet'), topRight: $r('app.float.radius_sheet') })
+  }
+
+  private modifierOn(label: string): boolean {
+    if (label === 'Ctrl') {
+      return this.modCtrl;
+    }
+    if (label === 'Alt') {
+      return this.modAlt;
+    }
+    return this.modShift;
+  }
+
+  private toggleModifier(label: string): void {
+    if (label === 'Ctrl') {
+      this.modCtrl = !this.modCtrl;
+    } else if (label === 'Alt') {
+      this.modAlt = !this.modAlt;
+    } else {
+      this.modShift = !this.modShift;
+    }
+    this.showChrome();
+  }
+
+  /** The key's name as a user reads it, rather than the core's identifier. */
+  private keyLabel(name: string): string {
+    switch (name) {
+      case 'VK_ESCAPE': return 'Esc';
+      case 'VK_TAB': return 'Tab';
+      case 'VK_LEFT': return '←';
+      case 'VK_RIGHT': return '→';
+      case 'VK_UP': return '↑';
+      case 'VK_DOWN': return '↓';
+      case 'VK_HOME': return 'Home';
+      case 'VK_END': return 'End';
+      case 'VK_DELETE': return 'Del';
+      case 'VK_RETURN': return 'Enter';
+      case 'VK_BACK': return '⌫';
+      default: return name;
+    }
+  }
+
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
