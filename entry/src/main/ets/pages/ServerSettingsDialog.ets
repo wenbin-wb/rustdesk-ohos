@@ -40,7 +40,8 @@ export struct ServerSettingsDialog {
   @State statusMsg: ResourceStr = '';
   /** Whether there is anything to show: a resource has no emptiness of its own. */
   @State hasStatus: boolean = false;
-  onSaved?: () => void;
+  /** Handed the configuration that was just written, so the page need not read it back. */
+  onSaved?: (cfg: ServerConfig) => void;
 
   /**
    * Save and close.
@@ -62,7 +63,7 @@ export struct ServerSettingsDialog {
       await ConfigManager.getInstance().saveServerConfig(cfg);
       this.serverCfg = cfg;
       if (this.onSaved) {
-        this.onSaved();
+        this.onSaved(cfg);
       }
       this.controller.close();
     } catch (e) {
@@ -201,3 +202,4 @@ export struct ServerSettingsDialog {
     .borderRadius($r('app.float.radius_card'))
   }
 }
+

@@ -90,7 +90,22 @@ interface ViewChoice {
 @Component
 struct Index {
   @State private breakpoint: Breakpoint = Breakpoint.Sm;
-  @State private serverLabel: ResourceStr = $r('app.string.home_public_relay');
+  /**
+   * The server shown under the page title; empty means the built-in public servers.
+   *
+   * A plain string rather than a ResourceStr: the empty case is what makes the resource fallback
+   * unambiguous, and a union-typed state is a poor thing to compare against.
+   */
+  @State private serverLabelText: string = '';
+  /**
+   * Bumped when the title's subtitle changes.
+   *
+   * HdsNavigation.titleBar takes a plain options object, which ArkUI applies when the container is
+   * created and never re-evaluates -- so a subtitle computed from state went stale the moment the
+   * user saved new server settings, and only a restart (which rebuilt the container) showed it.
+   * Changing this key rebuilds the shell, and with it the title.
+   */
+  @State private titleBarEpoch: number = 0;
   @State private userProfile: UserProfile = {
     username: '',
     email: '',
@@ -254,7 +269,11 @@ struct Index {
   private serverSettingsDialogController: CustomDialogController = new CustomDialogController({
     builder: ServerSettingsDialog({
       serverCfg: $serverCfg,
-      onSaved: () => {
+      onSaved: (cfg: ServerConfig) => {
+        // Applied from what was just saved rather than re-read: the value is right here, and a
+        // read that lands before the core has taken it is what left the title saying "official".
+        this.serverCfg = cfg;
+        this.applyServerLabel(cfg.idServer, cfg.relayServer);
         this.loadServerConfig();
       }
     }),
@@ -419,10 +438,37 @@ struct Index {
     // not; the label was looking at the wrong key.
     const idServer = this.coreOption('custom-rendezvous-server', cfg.idServer);
     const relayServer = this.coreOption('relay-server', cfg.relayServer);
-    const effective = idServer.length > 0 ? idServer : relayServer;
-    this.serverLabel = effective.length > 0
-      ? effective
-      : $r('app.string.home_public_relay');
+    this.applyServerLabel(idServer, relayServer);
+  }
+
+  /**
+   * The line under the page title: the ID server, else the relay server, else the public one.
+   *
+   * A function rather than state so the resource is resolved at the point of display, and so the
+   * empty case has one meaning: no custom server.
+   */
+  private serverLabelValue(): ResourceStr {
+    return this.serverLabelText.length > 0 ? this.serverLabelText : $r('app.string.home_public_relay');
+  }
+
+  /**
+   * Write the label, and rebuild the title bar when it actually changes.
+   *
+   * Rebuilding is the only way to refresh it: see titleBarEpoch.
+   */
+  private applyServerLabel(idServer: string, relayServer: string): void {
+    const id = idServer.trim();
+    const next = id.length > 0 ? id : relayServer.trim();
+    if (next === this.serverLabelText) {
+      return;
+    }
+    this.serverLabelText = next;
+    // Rebuilt on the next tick rather than inside this call: this runs from the settings dialog's
+    // save handler, just before it closes, and tearing the shell down under a closing dialog is how
+    // flicker and lost focus happen.
+    setTimeout(() => {
+      this.titleBarEpoch += 1;
+    }, 0);
   }
 
   /**
@@ -661,7 +707,10 @@ struct Index {
           .height('100%')
           .transition(this.sessionTransition())
       } else {
-        this.buildShell()
+        // Keyed by the title's subtitle so a change to it rebuilds the container; see titleBarEpoch.
+        ForEach([this.titleBarEpoch], (epoch: number) => {
+          this.buildShell()
+        }, (epoch: number) => epoch.toString())
       }
     }
     .width('100%')
@@ -715,7 +764,7 @@ struct Index {
         // and the title itself is what changes which book that is.
         title: {
           mainTitle: this.pageTitle(),
-          subTitle: this.serverLabel
+          subTitle: this.serverLabelValue()
         },
         menu: { value: this.titleBarMenu() },
         // No bottomBuilder: the search field lives in the address book's own page instead.
@@ -903,7 +952,7 @@ struct Index {
           HdsListItemCard({
             textItem: {
               primaryText: { text: $r('app.string.settings_server_configure') },
-              secondaryText: { text: this.serverLabel }
+              secondaryText: { text: this.serverLabelValue() }
             },
             onClick: () => {
               this.sheetOpen = false;
@@ -1129,7 +1178,7 @@ struct Index {
             } else {
               SettingsTab({
                 userProfile: this.userProfile,
-                serverLabel: this.serverLabel,
+                serverLabel: this.serverLabelValue(),
                 onLogin: () => {
                   this.loginDialogController.open();
                 },
@@ -1176,3 +1225,7 @@ struct Index {
     })
   }
 }
+
+
+
+
