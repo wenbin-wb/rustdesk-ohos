@@ -135,6 +135,8 @@ export struct FileTransferPage {
   @State selected: string[] = [];
   @State progress: TransferProgress | null = null;
   @State status: ResourceStr = '';
+  /** Whether the line above is a failure, which is coloured and which a routine update must not hide. */
+  @State statusIsError: boolean = false;
   @State busy: boolean = false;
   /** The name sheet: what it is for, and what it starts with. */
   @State private nameSheetOpen: boolean = false;
@@ -256,7 +258,16 @@ export struct FileTransferPage {
 
   private fail(message: ResourceStr): void {
     this.status = message;
+    this.statusIsError = true;
     this.busy = false;
+  }
+
+  /** A routine status update. It does not paint over a failure the user has not acted on yet. */
+  private setStatus(message: ResourceStr): void {
+    if (this.statusIsError) {
+      return;
+    }
+    this.status = message;
   }
 
   /** Drain the core's queue: the listings and the transfer's progress both arrive here. */
@@ -316,7 +327,7 @@ export struct FileTransferPage {
       this.entries = listing.entries;
     }
     this.busy = false;
-    this.status = $r('app.string.files_status_ready');
+    this.setStatus($r('app.string.files_status_ready'));
   }
 
   private parseListing(json: string): DirListing | null {
@@ -356,7 +367,7 @@ export struct FileTransferPage {
         ? (event.err as ResourceStr)
         : $r('app.string.files_error_transfer'));
     } else {
-      this.status = $r('app.string.files_status_done');
+      this.setStatus($r('app.string.files_status_done'));
       this.selected = [];
       this.reload();
     }
@@ -406,10 +417,11 @@ export struct FileTransferPage {
     this.localPath = listing.path;
     this.path = listing.path;
     this.entries = listing.entries;
-    this.status = $r('app.string.files_status_ready');
+    this.setStatus($r('app.string.files_status_ready'));
   }
 
   private reload(): void {
+    this.statusIsError = false;
     if (this.side === SIDE_REMOTE) {
       this.askRemote(this.remotePath);
     } else {
@@ -863,12 +875,14 @@ export struct FileTransferPage {
       }
       .width('100%')
 
-      if (typeof this.status === 'string' && (this.status as string).length > 0) {
-        Text(this.status)
-          .fontSize($r('app.float.font_caption'))
-          .fontColor($r('app.color.text_secondary'))
-          .maxLines(1)
-      }
+      // Drawn whatever the status is. It used to require a string, and every status this page sets
+      // is a $r(...) resource -- so the whole line, failures included, was never on screen.
+      Text(this.status)
+        .fontSize($r('app.float.font_caption'))
+        .fontColor(this.statusIsError ? $r('app.color.status_offline') : $r('app.color.text_secondary'))
+        .maxLines(2)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width('100%')
     }
     .width('100%')
     .padding({ left: 12, right: 12, top: 10, bottom: 14 })

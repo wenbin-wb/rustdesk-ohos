@@ -15,7 +15,7 @@ import { ClipboardSync } from '../platform/ClipboardSync';
 import { ClipboardBridge } from '../platform/ClipboardBridge';
 import { ConfigManager } from '../platform/ConfigStorage';
 import {
-  sessionAdd, sessionStart, sessionClose, sessionLogin, pollUiEvents,
+  sessionAdd, sessionStart, sessionClose, sessionLogin, pollUiEvents, drawnScalePercent,
   pushEventOwner, popEventOwner,
   getConnectStatus, getLastRemoteId, translateCore, DisplaySize
 } from '../platform/RustDeskBridge';
@@ -308,6 +308,8 @@ export struct RemoteSessionPage {
    * A ResourceStr rather than a string because the page's own messages are resource strings and
    * the core's are plain text. The two flags below exist because a Resource has no length to test.
    */
+  /** Whether the renderer has put a picture on screen yet. */
+  @State private firstFrame: boolean = false;
   @State private status: ResourceStr = $r('app.string.status_ready');
   /** Whether `status` is a failure, so it is shown in the warning colour. */
   @State private statusIsError: boolean = false;
@@ -572,6 +574,13 @@ export struct RemoteSessionPage {
     }
     // Give the screen's normal sleep behaviour back, or the device never sleeps again.
     this.holdScreenOn(false);
+    // And the system bars, for the same reason: fullscreen is a window property, not a page one.
+    // Leaving a session that had it on left every later page without a status bar or a navigation
+    // indicator, because nothing ever asked for them back.
+    if (this.fullscreen) {
+      this.fullscreen = false;
+      this.applyFullscreen();
+    }
     // Hand the orientation back.
     //
     // The session asks for landscape and nothing ever asked for it back, so leaving a session left
@@ -906,6 +915,12 @@ export struct RemoteSessionPage {
    * next one, which is better than dying.
    */
   private pollEvents(): void {
+    // The picture is on screen when the renderer says it converted a frame. Until then the surface
+    // is a black rectangle that says nothing about whether the connection is still coming or has
+    // already failed -- which is what a first connection looked like.
+    if (!this.firstFrame && drawnScalePercent() > 0) {
+      this.firstFrame = true;
+    }
     try {
       const events = pollUiEvents();
       for (const e of events) {
@@ -1777,6 +1792,31 @@ export struct RemoteSessionPage {
         // The surface is one thing to a screen reader, not an empty box with gestures inside it.
         .accessibilityText($r('app.string.a11y_session_surface'))
         .accessibilityGroup(true)
+
+      // Until a picture reaches the surface it is a black rectangle, which says nothing about
+      // whether the connection is still coming or has already failed. This says which.
+      if (!this.firstFrame) {
+        Column({ space: 16 }) {
+          LoadingProgress()
+            .width(48)
+            .height(48)
+            .color($r('app.color.on_brand'))
+          Text(this.status)
+            .fontSize($r('app.float.font_body'))
+            .fontColor($r('app.color.on_brand'))
+            .textAlign(TextAlign.Center)
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .alignItems(HorizontalAlign.Center)
+        .justifyContent(FlexAlign.Center)
+        .width('100%')
+        .height('100%')
+        // A hint, not a target: touches belong to the surface underneath, which is how a session is
+        // driven from the first frame.
+        .hitTestBehavior(HitTestMode.None)
+        .accessibilityGroup(true)
+      }
 
       if (this.showQualityMonitor && this.started) {
         Column() {
