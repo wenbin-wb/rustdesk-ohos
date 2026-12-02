@@ -202,6 +202,43 @@ pub fn drawn_scale_percent() -> usize {
     DRAWN_PERCENT.load(Ordering::SeqCst)
 }
 
+/// The last picture handed to the surface, kept so a scale change can be drawn again at once.
+///
+/// Without it a new scale only appears when the peer sends its next frame, and a desktop that is
+/// sitting still sends none: the pinch would be shown stretched for a round trip and then snap
+/// sharp. Keeping one frame means the renderer can convert the picture it already has, which costs
+/// one blit and no network at all.
+struct CachedFrame {
+    data: Vec<u8>,
+    width: usize,
+    height: usize,
+}
+
+lazy_static::lazy_static! {
+    static ref LAST_FRAME: Mutex<Option<CachedFrame>> = Mutex::new(None);
+}
+
+/// Draw the cached picture again, if there is one. Used when the scale or the fit changed.
+fn redraw_cached() -> bool {
+    let guard = match LAST_FRAME.lock() {
+        Ok(g) => g,
+        Err(_) => return false,
+    };
+    match guard.as_ref() {
+        Some(frame) => match draw(&frame.data, frame.width, frame.height) {
+            Ok(()) => {
+                DRAWN_PERCENT.store(DISPLAY_SCALE_PERCENT.load(Ordering::SeqCst), Ordering::SeqCst);
+                true
+            }
+            Err(e) => {
+                log::warn!("video redraw failed: {}", e);
+                false
+            }
+        },
+        None => false,
+    }
+}
+
 /// Set the scale used by `DisplayMode::Custom`, as a percentage.
 pub fn set_display_scale(percent: usize) {
     // Clamped rather than trusted: a zero or a wild value would divide the picture away, and the
@@ -328,6 +365,9 @@ fn render_loop(session_id: uuid::Uuid, mut display: usize) {
     let mut skipped_for_size = 0usize;
     let mut drawn = 0usize;
     let mut next_display_check = std::time::Instant::now();
+    // The (mode, scale) the picture on screen was converted with. A change can be drawn from the
+    // cached frame alone, which is what makes a pinch appear at once and stay sharp.
+    let mut drawn_with: (usize, usize) = (usize::MAX, usize::MAX);
     while RENDERING.load(Ordering::SeqCst) {
         // Follow the display the core is actually filling. Switching displays rewrites which index
         // the peer's frames arrive under, and nothing tells this loop: it would go on asking for
@@ -345,6 +385,16 @@ fn render_loop(session_id: uuid::Uuid, mut display: usize) {
                 }
             }
         }
+        let scale_now = (
+            DISPLAY_MODE.load(Ordering::SeqCst),
+            DISPLAY_SCALE_PERCENT.load(Ordering::SeqCst),
+        );
+        // A new scale or fit with no new picture: convert the one that is already here. This is the
+        // whole point of caching a frame -- a pinch no longer has to wait for the peer to send
+        // anything, so it does not go stretched-and-blurred and then snap sharp.
+        if scale_now != drawn_with && redraw_cached() {
+            drawn_with = scale_now;
+        }
         let frame = librustdesk::flutter::ohos_take_rgba(&session_id, display);
         match frame {
             Some(frame) if !frame.data.is_empty() && frame.width > 0 && frame.height > 0 => {
@@ -358,8 +408,17 @@ fn render_loop(session_id: uuid::Uuid, mut display: usize) {
                         frame.data.len()
                     );
                 }
+                // Keep a copy: the core recycles its buffer, and a scale change has to be drawable
+                // without waiting for the peer's next frame.
+                if let Ok(mut cache) = LAST_FRAME.lock() {
+                    *cache = Some(CachedFrame {
+                        data: frame.data.clone(),
+                        width: frame.width,
+                        height: frame.height,
+                    });
+                }
                 let started = std::time::Instant::now();
-                let just_drawn = draw(&frame);
+                let just_drawn = draw(&frame.data, frame.width, frame.height);
                 if let Err(e) = &just_drawn {
                     // A draw failure is usually a transient surface problem (a resize, or the
                     // window going away). Drop the frame and keep going rather than tearing the
@@ -374,6 +433,7 @@ fn render_loop(session_id: uuid::Uuid, mut display: usize) {
                         DISPLAY_SCALE_PERCENT.load(Ordering::SeqCst),
                         Ordering::SeqCst,
                     );
+                    drawn_with = scale_now;
                 }
                 // How long one frame costs on this device. It is the ceiling on how fast the picture
                 // can follow a pinch, since every new scale is a full conversion -- so it is the
@@ -415,7 +475,7 @@ fn render_loop(session_id: uuid::Uuid, mut display: usize) {
 }
 
 /// Write one frame into the surface.
-fn draw(frame: &librustdesk::flutter::OhosFrame) -> Result<(), String> {
+fn draw(data: &[u8], width: usize, height: usize) -> Result<(), String> {
     let mut guard = TARGET.lock().map_err(|_| "lock poisoned".to_owned())?;
     let target = guard.as_mut().ok_or_else(|| "no surface".to_owned())?;
     if target.window.is_null() {
@@ -444,7 +504,7 @@ fn draw(frame: &librustdesk::flutter::OhosFrame) -> Result<(), String> {
 
     // From here the buffer is outstanding and MUST be released on every path.
     let acquired = acquire(target.window)?;
-    let copied = write_frame(&acquired, frame);
+    let copied = write_frame(&acquired, data, width, height);
     let released = acquired.release(target.window);
     copied?;
     released
@@ -588,11 +648,11 @@ fn acquire(window: *mut c_void) -> Result<Acquired, String> {
 ///
 /// The touch mapping in the ArkTS front end has to apply the same rectangle -- see
 /// `desktopRect` in platform/RemoteInput.ets, which computes it from the same numbers.
-fn write_frame(acq: &Acquired, frame: &librustdesk::flutter::OhosFrame) -> Result<(), String> {
-    if frame.width == 0 || frame.height == 0 || acq.width == 0 || acq.height == 0 {
+fn write_frame(acq: &Acquired, data: &[u8], width: usize, height: usize) -> Result<(), String> {
+    if width == 0 || height == 0 || acq.width == 0 || acq.height == 0 {
         return Err(format!(
             "degenerate sizes: picture {}x{}, buffer {}x{}",
-            frame.width, frame.height, acq.width, acq.height
+            width, height, acq.width, acq.height
         ));
     }
     // Never write past what the buffer holds. The stride is the graphics stack's choice, so the
@@ -611,20 +671,20 @@ fn write_frame(acq: &Acquired, frame: &librustdesk::flutter::OhosFrame) -> Resul
         ));
     }
 
-    let scale = display_scale(frame.width, frame.height, acq.width, acq.height)
+    let scale = display_scale(width, height, acq.width, acq.height)
         .ok_or("the surface has no usable size")?;
-    let view = ViewRect::new(frame.width, frame.height, acq.width, acq.height, scale)
+    let view = ViewRect::new(width, height, acq.width, acq.height, scale)
         .ok_or_else(|| {
             format!(
                 "cannot place a {}x{} picture at scale {}",
-                frame.width, frame.height, scale
+                width, height, scale
             )
         })?;
     let dst: &mut [u8] = unsafe { std::slice::from_raw_parts_mut(acq.addr, need) };
     blit::render(
-        &frame.data,
-        frame.width,
-        frame.height,
+        data,
+        width,
+        height,
         dst,
         acq.stride,
         acq.width,

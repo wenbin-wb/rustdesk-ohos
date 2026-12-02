@@ -252,10 +252,14 @@ export struct RemoteCursor {
     if (width <= 0 || height <= 0) {
       return;
     }
-    // Only what was drawn last is erased. Clearing the whole overlay first is a full-surface fill --
-    // more than a million pixels at phone size -- and the pointer moves a hundred times a second
-    // while a finger is down; the old position's box is the only thing on this canvas.
-    this.eraseLast();
+    // The whole overlay is cleared, not just the box the pointer was last drawn in.
+    //
+    // The box is cheaper -- a million and a half pixels instead of a few hundred -- and it was what
+    // this did until a pointer was seen twice on screen at once: one at the current position and a
+    // ghost at an older one. Any path that drew without a matching erase leaves that ghost, and a
+    // ghost is indistinguishable from "the remote has two cursors". A canvas fill is a GPU
+    // operation; correctness first, and it is not the cost that makes a drag feel heavy.
+    this.ctx.clearRect(0, 0, width, height);
     if (!this.visible || !this.placed || this.displayWidth <= 0 || this.displayHeight <= 0) {
       return;
     }
@@ -296,16 +300,6 @@ export struct RemoteCursor {
       return;
     }
     this.drawArrow(x, y, drawWidth, drawHeight);
-  }
-
-  /** Clear the box the pointer was drawn in, and forget it. */
-  private eraseLast(): void {
-    if (this.drawnW <= 0 || this.drawnH <= 0) {
-      return;
-    }
-    this.ctx.clearRect(this.drawnX, this.drawnY, this.drawnW, this.drawnH);
-    this.drawnW = 0;
-    this.drawnH = 0;
   }
 
   /**

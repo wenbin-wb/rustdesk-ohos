@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: AGPL-3.0
  */
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { videoAttachAndStart, videoDetach, DisplaySize, debugLog, drawnScalePercent,
+import { videoAttachAndStart, videoDetach, DisplaySize, debugLog,
   DISPLAY_FIT } from '../platform/RustDeskBridge';
 import { RemoteInput, RemoteButton, Modifiers, noModifiers, DesktopRect, desktopRect, desktopScale,
   toRemotePoint, toRemoteDelta } from '../platform/RemoteInput';
@@ -14,22 +14,6 @@ const DOMAIN = 0x0000;
 /** The largest a pinch may grow the picture, in percent of one to one. */
 const MAX_SCALE_PERCENT = 400;
 
-/**
- * How often the preview wait asks whether the renderer has caught up.
- *
- * Short, because the cost is one atomic load and the interval is the window in which a frame drawn
- * at the new scale is shown *stretched* -- too large -- before the stretch comes off. At 8 ms that
- * window is well under one display frame.
- */
-const PINCH_WAIT_POLL_MS = 8;
-
-/**
- * How long to wait for that before giving up.
- *
- * A stale stretch would leave the picture slightly blurry, so the wait cannot be endless; a desktop
- * that is not changing may genuinely take a moment to send the frame that was asked for.
- */
-const PINCH_WAIT_MAX_MS = 900;
 const TAG = 'RustDeskVideo';
 
 /** A tap moves the pointer less than this, in vp; more is treated as a drag. */
@@ -148,6 +132,8 @@ export struct VideoSurface {
   /** The scale the pinch has reached, in percent of one to one. */
   onZoom: (percent: number) => void = () => {};
   onZoomEnd: () => void = () => {};
+  /** Called once per gesture when the pinch is already at its smallest. */
+  onZoomLimit: () => void = () => {};
   /** Three fingers tapped without travelling. */
   onThreeFingerTap: () => void = () => {};
   /** Reported back so the page can show why there is no picture. */
@@ -222,16 +208,15 @@ export struct VideoSurface {
    * stretches it, which costs nothing and follows the fingers. The real render happens once, when
    * the scale is committed (see onCommittedScale).
    */
-  @State private zoomPreview: number = 1;
   /** Whether a pinch owns the touch stream; the raw handler keeps off it while one does. */
   private pinching: boolean = false;
   /** The scale a pinch started from, and the smallest it may leave the picture at, both in percent. */
   private pinchBase: number = 0;
   private pinchFloor: number = 0;
-  /** The scale the current pinch has reached, kept so the preview knows what to wait for. */
+  /** The scale the current pinch has reached. */
   private pinchPercent: number = 0;
-  /** The pending frame wait, or -1. */
-  private pinchWaitTimer: number = -1;
+  /** Whether this gesture has already said it is at the limit, so it says it once. */
+  private zoomLimitTold: boolean = false;
   /** The peer's display size, cached for the scale arithmetic below. */
   private peerDisplay: DisplaySize | undefined = undefined;
   /** Fractions of a remote pixel not yet sent, so rounding cannot lose them. */
@@ -325,7 +310,6 @@ export struct VideoSurface {
     this.controller.onDestroyed = () => {
       // The surface is gone. Anything still holding it -- the render loop, the frame buffer --
       // has to let go, or the loop writes into a surface nothing is showing.
-      this.cancelPinchWait();
       this.input = null;
       this.peerDisplay = undefined;
       videoDetach();
@@ -341,9 +325,6 @@ export struct VideoSurface {
     })
       .width('100%')
       .height('100%')
-      // The pinch preview: the compositor stretches the frame that is already there, so the picture
-      // follows the fingers without a conversion per event. See zoomPreview.
-      .scale({ x: this.zoomPreview, y: this.zoomPreview })
       .onLoad(() => {
         // A second road to the same place as the surface's own onSurfaceCreated. Kept because the
         // two have not both been seen to fire on every path, and attaching twice costs nothing:
@@ -387,7 +368,6 @@ export struct VideoSurface {
               // and a pinch scrolled the desktop while it zoomed it -- which is most of what made
               // zooming feel like it was jumping around.
               this.pinching = true;
-              this.cancelPinchWait();
               const input = this.input;
               if (input) {
                 this.resetGestureState(input);
@@ -399,6 +379,7 @@ export struct VideoSurface {
               this.pinchBase = this.scalePercentNow(this.displayScale);
               this.pinchFloor = Math.min(this.fitPercentNow(), this.pinchBase);
               this.pinchPercent = this.pinchBase;
+              this.zoomLimitTold = false;
               this.onZoomStart();
             })
             .onActionUpdate((event: GestureEvent) => {
@@ -409,17 +390,17 @@ export struct VideoSurface {
               const floor = Math.min(this.pinchFloor, base);
               const percent = Math.round(Math.min(Math.max(base * event.scale, floor), MAX_SCALE_PERCENT));
               this.pinchPercent = percent;
-              this.zoomPreview = percent / base;
+              // The fingers asked for less than the screen can usefully show. Stopping silently
+              // reads as a broken gesture, so say why it stopped -- once, not on every event.
+              if (base * event.scale < floor && !this.zoomLimitTold) {
+                this.zoomLimitTold = true;
+                this.onZoomLimit();
+              }
               this.onZoom(percent);
             })
             .onActionEnd(() => {
               this.pinching = false;
               this.onZoomEnd();
-              // The preview is NOT dropped here. The frame on screen is still the one rendered at
-              // the old scale, so dropping the stretch now would snap the picture back to the old
-              // size and then jump to the new one when the frame arrives -- the bounce on release.
-              // It comes off when a frame drawn at the new scale has reached the surface.
-              this.holdPreviewUntilDrawn();
             })
             .onActionCancel(() => {
               // The gesture was taken away instead of ending -- by the system, or by another
@@ -427,7 +408,6 @@ export struct VideoSurface {
               // one-finger gesture would be ignored and the picture would keep the stretch.
               this.pinching = false;
               this.onZoomEnd();
-              this.holdPreviewUntilDrawn();
             })
         )
       )
@@ -727,11 +707,21 @@ export struct VideoSurface {
     return this.peerDisplay;
   }
 
-  /** The scale the picture is drawn at now, in percent of one to one. */
+  /**
+   * The scale the picture is drawn at now, in percent of one to one -- the renderer's own unit.
+   *
+   * Pixels on BOTH sides. An earlier version measured the surface in vp and the desktop in pixels,
+   * mixed the two, and handed the result to a renderer that reads a percentage of the picture's own
+   * pixels: on this tablet fit came out as 36% where the renderer meant 118%, so every pinch landed
+   * in a desktop a third of its proper size. The touch mapping may work in vp, because a vp and a
+   * remote pixel are both "logical"; a scale handed to the renderer may not.
+   */
   private scalePercentNow(fallback: number): number {
     const size = this.peerSize();
-    if (size && this.surfaceW > 0 && this.surfaceH > 0) {
-      const scale = desktopScale(this.surfaceW, this.surfaceH, size, this.displayMode, fallback);
+    const w = this.surfacePxWidth;
+    const h = this.surfacePxHeight;
+    if (size && size.width > 0 && size.height > 0 && w > 0 && h > 0) {
+      const scale = desktopScale(w, h, size, this.displayMode, fallback);
       if (scale > 0) {
         return Math.round(scale * 100);
       }
@@ -747,51 +737,16 @@ export struct VideoSurface {
    */
   private fitPercentNow(): number {
     const size = this.peerSize();
-    if (size && this.surfaceW > 0 && this.surfaceH > 0) {
-      const scale = desktopScale(this.surfaceW, this.surfaceH, size, DISPLAY_FIT, this.displayScale);
+    const w = this.surfacePxWidth;
+    const h = this.surfacePxHeight;
+    if (size && size.width > 0 && size.height > 0 && w > 0 && h > 0) {
+      const scale = desktopScale(w, h, size, DISPLAY_FIT, this.displayScale);
       if (scale > 0) {
         return Math.round(scale * 100);
       }
     }
     // Nothing to compute with: refuse to shrink rather than let a guess through.
     return this.pinchBase > 0 ? this.pinchBase : 100;
-  }
-
-  /**
-   * Take the stretch off once a frame drawn at the committed scale has reached the surface.
-   *
-   * The renderer converts on its own thread and the surface keeps showing the previous frame until
-   * it does, so the order matters: dropping the stretch first shows the old size for a moment and
-   * then jumps -- a bounce on release. Asked frame by frame rather than timed, because how long a
-   * conversion takes is the renderer's business, not this file's.
-   */
-  private holdPreviewUntilDrawn(): void {
-    this.cancelPinchWait();
-    const target = this.pinchPercent;
-    const started = Date.now();
-    const step = () => {
-      const drawn = drawnScalePercent();
-      const settled = target <= 0 || Math.abs(drawn - target) <= 1;
-      if (settled || Date.now() - started >= PINCH_WAIT_MAX_MS) {
-        this.pinchWaitTimer = -1;
-        if (!settled) {
-          debugLog('pinch: no frame at ' + target + '% after ' + PINCH_WAIT_MAX_MS + 'ms, last was '
-            + drawn + '%');
-        }
-        this.zoomPreview = 1;
-        return;
-      }
-      this.pinchWaitTimer = setTimeout(step, PINCH_WAIT_POLL_MS);
-    };
-    this.pinchWaitTimer = setTimeout(step, PINCH_WAIT_POLL_MS);
-  }
-
-  /** Abandon a pending frame wait, leaving the preview as it is. */
-  private cancelPinchWait(): void {
-    if (this.pinchWaitTimer !== -1) {
-      clearTimeout(this.pinchWaitTimer);
-      this.pinchWaitTimer = -1;
-    }
   }
 
   /**

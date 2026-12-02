@@ -59,6 +59,9 @@ const CHROME_IDLE_MS = 4000;
  */
 const ZOOM_COMMIT_MS = 150;
 
+/** How long the "already at fit-to-screen" note stays on screen. */
+const ZOOM_HINT_MS = 1400;
+
 /**
  * How long after a gesture last moved the pointer the peer's own report is ignored.
  *
@@ -444,6 +447,10 @@ export struct RemoteSessionPage {
   private zoomLivePercent: number = 100;
   /** The pending write-down of a pinch that has stopped reporting, or -1. */
   private zoomCommitTimer: number = -1;
+  /** Whether a pinch has just been told it is already at its smallest. */
+  @State private zoomHint: boolean = false;
+  /** The pending hide of that note, or -1. */
+  private zoomHintTimer: number = -1;
   /** The display mode the renderer is known to be in, so it is only told when it changes. */
   private pushedDisplayMode: number = -1;
   /**
@@ -1513,6 +1520,10 @@ export struct RemoteSessionPage {
       return;
     }
     this.zoomLivePercent = percent;
+    // Handed to the renderer straight away. It converts the picture it already holds at the new
+    // scale, so the cost of a pinch is one blit on the render thread -- no round trip to the peer,
+    // nothing drawn twice, and nothing for this page to rebuild.
+    this.pushDisplayScale(percent);
     this.armZoomCommit();
   }
 
@@ -1563,6 +1574,24 @@ export struct RemoteSessionPage {
   }
 
   /**
+   * Say that the pinch has reached the smallest useful size, and take the note back shortly after.
+   *
+   * A gesture that silently stops moving looks like a gesture that is broken. The reason it stops --
+   * the desktop already fills the screen -- is not something the picture itself can show, so it is
+   * said in words, once per gesture.
+   */
+  private showZoomLimit(): void {
+    this.zoomHint = true;
+    if (this.zoomHintTimer !== -1) {
+      clearTimeout(this.zoomHintTimer);
+    }
+    this.zoomHintTimer = setTimeout(() => {
+      this.zoomHintTimer = -1;
+      this.zoomHint = false;
+    }, ZOOM_HINT_MS);
+  }
+
+  /**
    * Hand the renderer a scale, put it in the custom mode the first time, and ask for a frame.
    *
    * The scale is applied by the renderer when it next converts a picture, and a desktop that is
@@ -1577,9 +1606,6 @@ export struct RemoteSessionPage {
       setDisplayMode(DISPLAY_CUSTOM);
     }
     setDisplayScale(percent);
-    if (this.sessionId.length > 0) {
-      refreshVideo(this.sessionId, this.currentDisplay);
-    }
   }
 
   private showChrome(): void {
@@ -1588,32 +1614,26 @@ export struct RemoteSessionPage {
   }
 
   /**
-   * The scale the picture is drawn at, as a percentage of one to one.
+   * The smallest scale the picture may be left at: the fit-to-screen one, in percent.
    *
-   * What a pinch starts from. The renderer's fit, fill and original modes all have a scale of their
-   * own and only the custom one is a percentage, so it is worked out from the same choice the
-   * renderer makes rather than read off one of the page's own fields.
-   */
-  private currentScalePercent(): number {
-    const display: DisplaySize = { width: this.displayWidth, height: this.displayHeight };
-    const scale = desktopScale(this.surfaceW, this.surfaceH, display, this.displayMode,
-      this.customScale);
-    return scale > 0 ? Math.round(scale * 100) : this.customScale;
-  }
-
-  /**
-   * The smallest scale a pinch may leave the picture at: the fit-to-screen one.
-   *
-   * Zooming out past the point where the whole desktop is visible is not useful -- what is left is
-   * a smaller picture with more black around it, and it makes it easy to lose the picture entirely
-   * with a pinch that went too far. The fit is recomputed here rather than remembered, so it follows
-   * a rotation or a display switch.
+   * Pixels on both sides, because this number is handed to the renderer and the renderer reads a
+   * percentage of the picture's own pixels. Measured in vp -- which is what the touch mapping works
+   * in -- fit came out about a third of the right value on this tablet, so the slider and a pinch
+   * could both shrink the desktop to a stamp in the middle of the screen. Recomputed rather than
+   * remembered, so it follows a rotation and a display switch.
    */
   private fitScalePercent(): number {
     const display: DisplaySize = { width: this.displayWidth, height: this.displayHeight };
-    const scale = desktopScale(this.surfaceW, this.surfaceH, display, DISPLAY_FIT,
-      this.customScale);
-    return scale > 0 ? Math.max(Math.round(scale * 100), SCALE_MIN) : SCALE_MIN;
+    const ctx = this.getUIContext();
+    const w = ctx.vp2px(this.surfaceW);
+    const h = ctx.vp2px(this.surfaceH);
+    if (display.width > 0 && display.height > 0 && w > 0 && h > 0) {
+      const scale = desktopScale(w, h, display, DISPLAY_FIT, this.customScale);
+      if (scale > 0) {
+        return Math.max(Math.round(scale * 100), SCALE_MIN);
+      }
+    }
+    return SCALE_MIN;
   }
 
   /**
@@ -1732,6 +1752,9 @@ export struct RemoteSessionPage {
         onZoomEnd: () => {
           this.commitZoom();
         },
+        onZoomLimit: () => {
+          this.showZoomLimit();
+        },
         onThreeFingerTap: () => {
           this.toggleKeyboard();
         },
@@ -1782,12 +1805,25 @@ export struct RemoteSessionPage {
       })
         .width('100%')
         .height('100%')
+        .height('100%')
         // Disabled as well as non-hit-testable. Measured on device: with a full-size sibling above
         // the surface, the surface's touch handler is never entered -- whatever hit test mode that
         // sibling carries. A disabled node is not a candidate at all.
         .enabled(false)
 
-
+      // Why a pinch has stopped shrinking. It answers a gesture, so it lives on the picture rather
+      // than in the bar -- the bar is hidden while a gesture is in progress anyway.
+      if (this.zoomHint) {
+        Text($r('app.string.session_zoom_limit'))
+          .fontSize($r('app.float.font_caption'))
+          .fontColor($r('app.color.text_on_brand'))
+          .backgroundColor($r('app.color.mask'))
+          .borderRadius(16)
+          .padding({ left: 14, right: 14, top: 7, bottom: 7 })
+          .hitTestBehavior(HitTestMode.None)
+          .align(Alignment.Bottom)
+          .margin({ bottom: this.bottomInset() + 72 })
+      }
 
       // The keyboard, the status and the bar stack upward from the bottom edge, and fade out
       // together -- but never while the keyboard is open, see tickChrome.

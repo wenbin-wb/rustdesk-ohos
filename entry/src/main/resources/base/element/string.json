@@ -1,5 +1,6 @@
 {
   "string": [
+    { "name": "session_zoom_limit", "value": "已缩小到适应屏幕" },
     { "name": "entry_desc", "value": "RD远控：兼容 RustDesk 的鸿蒙远程桌面" },
     { "name": "EntryAbility_desc", "value": "RD远控 远程桌面入口" },
     { "name": "EntryAbility_label", "value": "RD远控" },
