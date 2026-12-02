@@ -188,6 +188,20 @@ pub fn set_display_mode(mode: usize) {
     DISPLAY_MODE.store(mode.min(3), Ordering::SeqCst);
 }
 
+/// The scale, as a percentage of one to one, that the last drawn frame was converted at.
+///
+/// The front end needs one fact it cannot see otherwise: whether what is on screen was drawn with
+/// the scale it just asked for. A pinch is previewed by stretching the frame that is already there
+/// -- a compositor transform, which costs nothing -- and the stretch has to come off when a frame at
+/// the new scale arrives. One update earlier and the picture snaps back to the old size for a
+/// moment before jumping to the new one, which is the "it bounces when I let go" report.
+static DRAWN_PERCENT: AtomicUsize = AtomicUsize::new(0);
+
+/// The scale the last drawn frame used, as a percentage.
+pub fn drawn_scale_percent() -> usize {
+    DRAWN_PERCENT.load(Ordering::SeqCst)
+}
+
 /// Set the scale used by `DisplayMode::Custom`, as a percentage.
 pub fn set_display_scale(percent: usize) {
     // Clamped rather than trusted: a zero or a wild value would divide the picture away, and the
@@ -345,11 +359,21 @@ fn render_loop(session_id: uuid::Uuid, mut display: usize) {
                     );
                 }
                 let started = std::time::Instant::now();
-                if let Err(e) = draw(&frame) {
+                let just_drawn = draw(&frame);
+                if let Err(e) = &just_drawn {
                     // A draw failure is usually a transient surface problem (a resize, or the
                     // window going away). Drop the frame and keep going rather than tearing the
                     // loop down; the next frame will tell us if the surface is really gone.
                     log::warn!("video draw failed: {}", e);
+                }
+                if just_drawn.is_ok() {
+                    // Only a frame that reached the surface counts, and what matters is the scale
+                    // it was converted at: the front end waits for this value to become the scale
+                    // it asked for before dropping a pinch preview.
+                    DRAWN_PERCENT.store(
+                        DISPLAY_SCALE_PERCENT.load(Ordering::SeqCst),
+                        Ordering::SeqCst,
+                    );
                 }
                 // How long one frame costs on this device. It is the ceiling on how fast the picture
                 // can follow a pinch, since every new scale is a full conversion -- so it is the

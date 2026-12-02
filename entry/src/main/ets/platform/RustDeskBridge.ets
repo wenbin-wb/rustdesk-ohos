@@ -120,6 +120,7 @@ interface RustDeskNative {
   videoStart(sessionId: string, display: number): string;
   videoSetDisplayMode(mode: number): void;
   videoSetDisplayScale(percent: number): void;
+  videoDrawnScalePercent(): number;
   videoStop(): void;
   videoSurfaceDetach(): void;
   videoIsAttached(): boolean;
@@ -666,6 +667,22 @@ export function setDisplayScale(percent: number): void {
     native.videoSetDisplayScale(percent);
   } catch (e) {
     // As above.
+  }
+}
+
+/**
+ * The scale, in percent, that the frame currently on screen was converted at.
+ *
+ * The front end stretches that frame to preview a pinch, and the stretch must come off when a frame
+ * at the new scale arrives -- otherwise the picture snaps back to the old size for a moment. This
+ * is the only signal that says it has. Returns 0 when the renderer is unreachable, which reads as
+ * "not yet" rather than as a wrong answer.
+ */
+export function drawnScalePercent(): number {
+  try {
+    return native.videoDrawnScalePercent();
+  } catch (e) {
+    return 0;
   }
 }
 

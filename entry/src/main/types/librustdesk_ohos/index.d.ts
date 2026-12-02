@@ -120,6 +120,9 @@ export const videoStart: (sessionId: string, display: number) => string;
 export const videoSetDisplayMode: (mode: number) => void;
 /// The scale for mode 3, as a percentage. Clamped to 10..400 by the renderer.
 export const videoSetDisplayScale: (percent: number) => void;
+/// The scale the last drawn frame was converted at, as a percentage of one to one. The front end
+/// waits for this to become the scale it asked for before taking a pinch preview off.
+export const videoDrawnScalePercent: () => number;
 export const videoStop: () => void;
 export const videoSurfaceDetach: () => void;
 export const videoIsAttached: () => boolean;

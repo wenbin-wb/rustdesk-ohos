@@ -1721,12 +1721,9 @@ export struct RemoteSessionPage {
           this.surfaceW = width;
           this.surfaceH = height;
         },
-        // The scale a pinch starts from, and the range it may not leave. The floor is the
-        // fit-to-screen size: shrinking past it leaves the desktop in a postage stamp surrounded by
-        // black, which is not a view anybody asked for.
-        baseScalePercent: this.currentScalePercent(),
-        minScalePercent: this.fitScalePercent(),
-        maxScalePercent: SCALE_MAX,
+        // The scale the pinch starts from and the floor it may not cross are measured by the
+        // surface itself, at the moment the gesture starts. Passed from here they were a rebuild
+        // behind, and a floor that is one rebuild behind is a floor that is not there.
         onZoomStart: () => {
         },
         onZoom: (percent: number) => {
