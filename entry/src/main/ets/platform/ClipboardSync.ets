@@ -56,6 +56,20 @@ export class ClipboardSync {
   }
 
   /** Start syncing. Idempotent: a second call while running does nothing. */
+  /**
+   * Whether this device's copies are sent to the peer.
+   *
+   * What the session's `disable-clipboard` switch turns off. Only the push half: pulling the peer's
+   * clipboard is the direction a user asks for by copying something here, and turning both off
+   * would make the switch read as "clipboard sync is broken" rather than "my copies stay mine".
+   */
+  private localPushEnabled: boolean = true;
+
+  /** Follow the session's `disable-clipboard` switch. */
+  public setLocalPushEnabled(enabled: boolean): void {
+    this.localPushEnabled = enabled;
+  }
+
   public start(): void {
     if (this.running) {
       return;
@@ -164,6 +178,9 @@ export class ClipboardSync {
    * the following read are not otherwise ordered.
    */
   private pushToPeer(): void {
+    if (!this.localPushEnabled) {
+      return;
+    }
     if (!this.seeded) {
       // The first read has not landed yet, so anything seen now would be pre-existing content.
       return;

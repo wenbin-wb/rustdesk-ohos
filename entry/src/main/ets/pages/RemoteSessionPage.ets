@@ -122,7 +122,10 @@ const SESSION_OPTIONS: string[] = [
   'show-quality-monitor',
   'disable-audio',
   'disable-clipboard',
-  'enable-file-copy-paste',
+  // 'enable-file-copy-paste' is deliberately absent: this client syncs text only, so the switch
+  // had nothing behind it -- it moved and nothing happened. A control that reports a state the app
+  // cannot honour is worse than a missing one. Add it back together with file/image clipboard
+  // support, not before.
   'lock-after-session-end',
   'privacy-mode',
   'i444',
@@ -1039,6 +1042,10 @@ export struct RemoteSessionPage {
       // Read every poll rather than only when the sheet opens: the option can also be changed from
       // the peer's side, and a session that has become view-only has to stop sending input.
       this.viewOnly = getToggleOption(this.sessionId, 'view-only');
+      // The switch is offered in this session's options, so it has to mean something: it stops
+      // this device's copies from being sent to the peer.
+      ClipboardSync.getInstance().setLocalPushEnabled(
+        !getToggleOption(this.sessionId, 'disable-clipboard'));
       this.zoomCursor = getToggleOption(this.sessionId, 'zoom-cursor');
       this.showQualityMonitor = getToggleOption(this.sessionId, 'show-quality-monitor');
       // The menu marks the quality in force and is built from this page's state, so the state has
