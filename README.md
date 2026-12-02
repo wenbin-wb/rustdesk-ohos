@@ -23,6 +23,7 @@ UI 是**原生 ArkTS**（不是 Flutter），核心是 Rust 实现，经 N-API �
 | `patches/hbb_common/` | 上游 `hbb_common` 的四个鸿蒙改动，以 patch 形式留档（核心树里已应用） |
 | `*.ps1` | 构建脚本，见下 |
 | `HANDOFF.md` | 交接文档：做过什么、为什么、踩过哪些坑（**第一次读这个**） |
+| `RELEASE_READINESS.md` | 上架就绪度评估：阻塞项、路线图、验收清单（明细见 `readiness/`） |
 | `DEVICE_TESTS.md` | 真机验证清单与实测结论 |
 | `GESTURES.md` | 手势设计（触摸/鼠标两种模式） |
 | `DESIGN.md` / `PLAN.md` / `FEATURE_PARITY.md` | 架构、计划、与 RustDesk 客户端的差距表 |
