@@ -56,6 +56,7 @@ export struct SettingsTab {
   /** The theme in force, as a {@link ThemeChoice}. */
   @State private themeChoice: number = ThemeChoice.System;
   @State private themePickerOpen: boolean = false;
+  @State private licenceOpen: boolean = false;
 
   aboutToAppear(): void {
     // The row has to show what was chosen, not this component's default: the theme is applied to
@@ -136,6 +137,19 @@ export struct SettingsTab {
       .divider(this.rowDivider())
 
       ListItem() {
+        this.sectionHeader($r('app.string.settings_about'))
+      }
+      ListItemGroup({ style: ListItemGroupStyle.CARD }) {
+        ListItem() {
+          this.infoRow($r('app.string.settings_licence'),
+            $r('app.string.settings_licence_hint'),
+            () => { this.licenceOpen = true; })
+        }
+      }
+      .margin({ left: 0, right: 0 })
+      .divider(this.rowDivider())
+
+      ListItem() {
         this.sectionHeader($r('app.string.settings_system'))
       }
       ListItemGroup({ style: ListItemGroupStyle.CARD }) {
@@ -175,6 +189,14 @@ export struct SettingsTab {
       bottom: $r('app.float.space_xl')
     })
     .scrollBar(BarState.Off)
+    .bindSheet(this.licenceOpen, this.buildLicenceSheet(), {
+      height: SheetSize.LARGE,
+      dragBar: false,
+      showClose: true,
+      onDisappear: () => {
+        this.licenceOpen = false;
+      }
+    })
     .bindSheet(this.themePickerOpen, this.buildThemePicker(), {
       height: SheetSize.MEDIUM,
       dragBar: false,
@@ -183,6 +205,44 @@ export struct SettingsTab {
         this.themePickerOpen = false;
       }
     })
+  }
+
+  /**
+   * The licences, and the fact that this is not the official client.
+   *
+   * The app is redistributed under AGPL-3.0, which obliges it to carry the licence and to say where
+   * the corresponding source is. Saying so inside the app rather than only in the repository is the
+   * difference between meeting that and looking like it does: a user who installs the package never
+   * sees the repository.
+   */
+  @Builder
+  private buildLicenceSheet() {
+    Column({ space: 12 }) {
+      Text($r('app.string.licence_title'))
+        .fontSize($r('app.float.font_title'))
+        .fontWeight(FontWeight.Bold)
+        .fontColor($r('app.color.text_title'))
+        .width('100%')
+        .padding({ top: $r('app.float.sheet_top_inset') })
+
+      Scroll() {
+        Text($r('app.string.licence_body'))
+          .fontSize($r('app.float.font_body_small'))
+          .fontColor($r('app.color.text_body'))
+          .lineHeight(22)
+          .width('100%')
+          .textAlign(TextAlign.Start)
+          // Selectable, so the source URL can be copied out of the sheet without a second handler.
+          .copyOption(CopyOptions.LocalDevice)
+      }
+      .layoutWeight(1)
+      .align(Alignment.Top)
+      .scrollBar(BarState.Auto)
+      .width('100%')
+    }
+    .width('100%')
+    .padding(16)
+    .alignItems(HorizontalAlign.Start)
   }
 
   /**

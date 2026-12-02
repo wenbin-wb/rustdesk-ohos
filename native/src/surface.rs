@@ -278,10 +278,10 @@ pub fn attach(surface_id: &str) -> String {
         Ok(g) => g,
         Err(_) => return "render target lock poisoned".to_owned(),
     };
-    // A second attach without a detach would leak the first window.
-    if let Some(old) = guard.take() {
-        unsafe { OH_NativeWindow_DestroyNativeWindow(old.window) };
-    }
+    // A second attach without a detach would leak the first window. Taken out here but destroyed
+    // after the lock is released: the destroy is a graphics call, and the render thread is waiting
+    // for this same lock to draw.
+    let replaced = guard.take();
     let mut window: *mut c_void = std::ptr::null_mut();
     let rc = unsafe { OH_NativeWindow_CreateNativeWindowFromSurfaceId(id, &mut window) };
     if rc != 0 || window.is_null() {
@@ -293,15 +293,66 @@ pub fn attach(surface_id: &str) -> String {
         session_id: String::new(),
         display: 0,
     });
+    drop(guard);
+    if let Some(old) = replaced {
+        destroy_window(old.window);
+    }
+    // Whatever a deferred detach was waiting to destroy is the window just taken above; leaving the
+    // flag raised would make the render thread destroy this new one on its next pass.
+    DESTROY_PENDING.store(false, Ordering::SeqCst);
     String::new()
+}
+
+/// Whether a window is waiting to be destroyed because the render thread had the lock.
+///
+/// `detach` runs on the UI thread and the render thread holds the same lock for the length of a
+/// frame -- which includes a call into the graphics stack that can wait for a buffer to come back.
+/// Waiting for that on the UI thread is how a rotation or a page exit turns into a freeze, so the
+/// destroy is handed to whoever holds the lock when it is free. Losing one window for a moment is
+/// survivable; blocking the UI thread is not.
+static DESTROY_PENDING: AtomicBool = AtomicBool::new(false);
+
+/// Destroy a window's native handle. Never called with the target lock held.
+fn destroy_window(window: *mut c_void) {
+    if !window.is_null() {
+        unsafe { OH_NativeWindow_DestroyNativeWindow(window) };
+    }
+}
+
+/// Take the current target out, if the lock is free right now.
+fn try_take_target() -> Option<RenderTarget> {
+    match TARGET.try_lock() {
+        Ok(mut guard) => guard.take(),
+        Err(_) => None,
+    }
+}
+
+/// Do a deferred destroy if one is outstanding and the lock happens to be free.
+fn service_pending_destroy() {
+    if !DESTROY_PENDING.swap(false, Ordering::SeqCst) {
+        return;
+    }
+    match try_take_target() {
+        Some(target) => destroy_window(target.window),
+        // Still busy: leave it for the next call. The render thread calls this once more on its way
+        // out, which is the last moment anybody can.
+        None => DESTROY_PENDING.store(true, Ordering::SeqCst),
+    }
 }
 
 /// Release the surface. Safe to call when nothing is attached.
 pub fn detach() {
     stop();
-    let taken = TARGET.lock().ok().and_then(|mut g| g.take());
-    if let Some(t) = taken {
-        unsafe { OH_NativeWindow_DestroyNativeWindow(t.window) };
+    // Raised before the attempt, so a render thread that is finishing right now still sees it.
+    DESTROY_PENDING.store(true, Ordering::SeqCst);
+    match try_take_target() {
+        Some(target) => {
+            DESTROY_PENDING.store(false, Ordering::SeqCst);
+            destroy_window(target.window);
+        }
+        None => {
+            log::info!("video: surface release deferred to the render thread");
+        }
     }
 }
 
@@ -369,6 +420,7 @@ fn render_loop(session_id: uuid::Uuid, mut display: usize) {
     // cached frame alone, which is what makes a pinch appear at once and stay sharp.
     let mut drawn_with: (usize, usize) = (usize::MAX, usize::MAX);
     while RENDERING.load(Ordering::SeqCst) {
+        service_pending_destroy();
         // Follow the display the core is actually filling. Switching displays rewrites which index
         // the peer's frames arrive under, and nothing tells this loop: it would go on asking for
         // the display it started on, get nothing, and leave the picture frozen on the last frame
@@ -471,6 +523,9 @@ fn render_loop(session_id: uuid::Uuid, mut display: usize) {
             _ => std::thread::sleep(POLL_INTERVAL),
         }
     }
+    // Last chance to release a window that detach could not take: from here on this thread is the
+    // only one that will ever hold the lock again.
+    service_pending_destroy();
     log::info!("video render loop stopped for session {}", session_id);
 }
 

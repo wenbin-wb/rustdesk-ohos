@@ -51,19 +51,12 @@
       {
         "name": "ohos.permission.GET_NETWORK_INFO"
       },
-      {
-        "name": "ohos.permission.KEEP_BACKGROUND_RUNNING",
-        "reason": "$string:entry_desc",
-        "usedScene": {
-          "abilities": [
-            "EntryAbility"
-          ],
-          "when": "inuse"
-        }
-      },
+      // KEEP_BACKGROUND_RUNNING is deliberately absent: nothing in this build asks for a
+      // continuous task yet (see the background-lifecycle work in the tracker), and a permission
+      // that grants a capability the app never uses is a review finding, not a placeholder.
       {
         "name": "ohos.permission.READ_PASTEBOARD",
-        "reason": "$string:entry_desc",
+        "reason": "$string:permission_reason_pasteboard",
         "usedScene": {
           "abilities": [
             "EntryAbility"
