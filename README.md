@@ -34,6 +34,10 @@ UI 是**原生 ArkTS**（不是 Flutter），核心是 Rust 实现，经 N-API �
 
 ---
 
+## 验证
+
+改完代码、装到真机之后，按 [VERIFY.md](VERIFY.md) 逐条验收；清单里每条都写了"不符合说明什么"，可以直接回报成 issue。
+
 ## 构建
 
 先决条件：Windows + PowerShell 7、DevEco Studio（含 OHOS NDK）、Rust（`stable-x86_64-pc-windows-gnu`
