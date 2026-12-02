@@ -265,8 +265,12 @@ export struct RemoteCursor {
     }
 
     const display: DisplaySize = { width: this.displayWidth, height: this.displayHeight };
-    const desktop = desktopRect(width, height, display, this.displayMode, this.displayScale);
-    const scale = desktopScale(width, height, display, this.displayMode, this.displayScale);
+    // One frame pixel is this many vp. The custom scale is stated in frame pixels, everything this
+    // canvas draws is in vp, and the pointer is only in the right place at the right size when the
+    // two are reconciled here.
+    const pxToVp = this.getUIContext().px2vp(1);
+    const desktop = desktopRect(width, height, display, this.displayMode, this.displayScale, pxToVp);
+    const scale = desktopScale(width, height, display, this.displayMode, this.displayScale, pxToVp);
     if (scale <= 0 || desktop.w <= 0 || desktop.h <= 0) {
       return;
     }

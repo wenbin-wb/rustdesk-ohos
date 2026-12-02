@@ -95,7 +95,7 @@ export interface DesktopRect {
  * to one is 1, and custom is the percentage the user asked for.
  */
 export function desktopScale(surfaceWidth: number, surfaceHeight: number, display: DisplaySize,
-                             mode: number, customScale: number): number {
+                             mode: number, customScale: number, pxToVp: number = 1): number {
   if (display.width <= 0 || display.height <= 0 || surfaceWidth <= 0 || surfaceHeight <= 0) {
     return 0;
   }
@@ -108,14 +108,19 @@ export function desktopScale(surfaceWidth: number, surfaceHeight: number, displa
     return 1;
   }
   if (mode === DISPLAY_CUSTOM) {
-    return customScale / 100;
+    // The custom scale is a percentage of the picture's own pixels -- the renderer converts each
+    // frame pixel into that many of its own. This function answers in the local coordinate space,
+    // which is vp, so the two are not the same number: on this tablet one frame pixel is 0.31 vp.
+    // Returning the percentage unconverted drew the picture at a third of its size and put the
+    // pointer in the wrong place by the same factor, after any pinch.
+    return (customScale / 100) * pxToVp;
   }
   return Math.min(width, height);
 }
 
 export function desktopRect(surfaceWidth: number, surfaceHeight: number, display: DisplaySize,
-                            mode: number, customScale: number): DesktopRect {
-  const scale = desktopScale(surfaceWidth, surfaceHeight, display, mode, customScale);
+                            mode: number, customScale: number, pxToVp: number = 1): DesktopRect {
+  const scale = desktopScale(surfaceWidth, surfaceHeight, display, mode, customScale, pxToVp);
   const w = display.width * scale;
   const h = display.height * scale;
   return { x: (surfaceWidth - w) / 2, y: (surfaceHeight - h) / 2, w: w, h: h };

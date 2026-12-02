@@ -846,7 +846,9 @@ export struct VideoSurface {
         + this.surfaceH.toString());
       return;
     }
-    const rect: DesktopRect = desktopRect(width, height, size, this.displayMode, this.displayScale);
+    // The area is vp and the custom scale is stated in frame pixels -- see desktopScale.
+    const rect: DesktopRect = desktopRect(width, height, size, this.displayMode, this.displayScale,
+      this.getUIContext().px2vp(1));
 
     // Which finger to read depends on the event.
     //
