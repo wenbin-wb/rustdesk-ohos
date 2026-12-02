@@ -59,9 +59,6 @@ const CHROME_IDLE_MS = 4000;
  */
 const ZOOM_COMMIT_MS = 150;
 
-/** The smallest factor a pinch may shrink the on-screen picture to while previewing. */
-const PINCH_PREVIEW_MIN = 0.2;
-
 /**
  * How long after a gesture last moved the pointer the peer's own report is ignored.
  *
@@ -443,18 +440,8 @@ export struct RemoteSessionPage {
   @State private activeSheet: string = 'none';
   /** The scale for the custom fit, as a percentage. */
   @State private customScale: number = 100;
-  /** The scale a pinch started from, so its reported scale is applied once rather than compounded. */
-  private zoomBaseScale: number = 0;
   /** The scale a pinch has reached, before it is written into `customScale` when the fingers leave. */
   private zoomLivePercent: number = 100;
-  /**
-   * How far the picture is stretched on screen while a pinch is in progress.
-   *
-   * One is the picture as the renderer drew it. Anything else is a compositor transform applied to
-   * the surface and the pointer overlay together, which is what lets the pinch follow the fingers
-   * without re-rendering anything; it is dropped the moment the gesture ends.
-   */
-  @State private pinchPreview: number = 1;
   /** The pending write-down of a pinch that has stopped reporting, or -1. */
   private zoomCommitTimer: number = -1;
   /** The display mode the renderer is known to be in, so it is only told when it changes. */
@@ -1513,46 +1500,19 @@ export struct RemoteSessionPage {
   }
 
   /**
-   * A pinch, as a multiplier on the canvas scale.
+   * A pinch, already clamped by the surface that read it.
    *
-   * The renderer has a fit of its own -- fit, fill, original -- and a custom one, which is a
-   * percentage. A pinch lands on the custom fit: zooming by hand is asking for exactly that, and
-   * leaving the mode on "fit" while the scale changed would draw the new scale and ignore it.
-   *
-   * ### The picture follows the fingers by being *transformed*, not re-rendered
-   *
-   * Asking the renderer for every new scale means converting and scaling the whole frame on the
-   * CPU each time -- tens of milliseconds for a 2560x1440 desktop on a phone -- so the picture
-   * cannot keep up with a gesture that reports sixty to a hundred and twenty times a second. That
-   * was the "pinch is laggy" complaint, twice, and throttling the requests only made it
-   * intermittently smooth.
-   *
-   * So during the gesture the renderer is not touched at all: the surface is scaled by the
-   * compositor with a plain `.scale()`, which costs nothing, and the picture stretched by it is
-   * discarded on release, when one crisp render at the final scale replaces it. The page's own state
-   * is written once, at the same moment -- see `commitZoom`.
+   * The renderer is not touched from here. The surface stretches the picture it already has while
+   * the fingers are down (see VideoSurface's zoomPreview) and the scale is written down once, when
+   * the gesture ends. Asking the renderer for a conversion per event -- a whole frame on the CPU --
+   * is what made a pinch lag; writing this page's state per event rebuilt the page, which is what
+   * made it feel like it was jumping.
    */
-  private applyZoom(scale: number): void {
-    if (scale <= 0 || this.sessionId.length === 0) {
+  private applyZoom(percent: number): void {
+    if (percent <= 0 || this.sessionId.length === 0) {
       return;
     }
-    // Against the scale the gesture started from, not against the last frame's.
-    //
-    // event.scale is the pinch measured from where the fingers landed, and it is reported again on
-    // every move -- 1.1, then 1.2, then 1.3. Multiplying the running scale by each of those in turn
-    // compounds them, so a gesture that meant "a tenth bigger" ends up several times bigger: the
-    // pinch jumped from a little to enormous with nothing in between.
-    //
-    // The base is what is on screen, not the custom scale's own value: that one defaults to one to
-    // one, so a first pinch from a fitted desktop jumped straight to 100% -- six times the size on a
-    // phone -- before the fingers had moved anywhere.
-    if (this.zoomBaseScale <= 0) {
-      this.zoomBaseScale = this.currentScalePercent();
-    }
-    const next = Math.round(this.zoomBaseScale * scale);
-    this.zoomLivePercent = Math.min(Math.max(next, SCALE_MIN), SCALE_MAX);
-    // Relative to what is on screen right now, which is what the transform multiplies.
-    this.pinchPreview = Math.max(this.zoomLivePercent / this.zoomBaseScale, PINCH_PREVIEW_MIN);
+    this.zoomLivePercent = percent;
     this.armZoomCommit();
   }
 
@@ -1590,11 +1550,10 @@ export struct RemoteSessionPage {
     if (percent <= 0) {
       return;
     }
-    // The stretched picture is not the picture: hand the scale over and drop the transform in the
-    // same frame, so what is left on screen is the crisp render at the scale the fingers left.
+    // Written once, and only if it actually changed. The surface drops its stretched preview on
+    // this same state change, so what is left on screen is the crisp render at the scale the
+    // fingers left rather than a stretched copy of the previous one.
     const changed = percent !== this.customScale || this.displayMode !== DISPLAY_CUSTOM;
-    this.pinchPreview = 1;
-    this.zoomBaseScale = 0;
     if (!changed) {
       return;
     }
@@ -1603,13 +1562,24 @@ export struct RemoteSessionPage {
     this.pushDisplayScale(percent);
   }
 
-  /** Hand the renderer a scale, and put it in the custom mode the first time. */
+  /**
+   * Hand the renderer a scale, put it in the custom mode the first time, and ask for a frame.
+   *
+   * The scale is applied by the renderer when it next converts a picture, and a desktop that is
+   * sitting still sends none -- so without the refresh the new scale would not be drawn until
+   * something on the far screen changed, which reads as a pinch that does nothing and then jumps
+   * much later. Asking the peer for a frame is what makes the new size appear at once, and it is
+   * what the official client does for the same reason.
+   */
   private pushDisplayScale(percent: number): void {
     if (this.pushedDisplayMode !== DISPLAY_CUSTOM) {
       this.pushedDisplayMode = DISPLAY_CUSTOM;
       setDisplayMode(DISPLAY_CUSTOM);
     }
     setDisplayScale(percent);
+    if (this.sessionId.length > 0) {
+      refreshVideo(this.sessionId, this.currentDisplay);
+    }
   }
 
   private showChrome(): void {
@@ -1629,6 +1599,21 @@ export struct RemoteSessionPage {
     const scale = desktopScale(this.surfaceW, this.surfaceH, display, this.displayMode,
       this.customScale);
     return scale > 0 ? Math.round(scale * 100) : this.customScale;
+  }
+
+  /**
+   * The smallest scale a pinch may leave the picture at: the fit-to-screen one.
+   *
+   * Zooming out past the point where the whole desktop is visible is not useful -- what is left is
+   * a smaller picture with more black around it, and it makes it easy to lose the picture entirely
+   * with a pinch that went too far. The fit is recomputed here rather than remembered, so it follows
+   * a rotation or a display switch.
+   */
+  private fitScalePercent(): number {
+    const display: DisplaySize = { width: this.displayWidth, height: this.displayHeight };
+    const scale = desktopScale(this.surfaceW, this.surfaceH, display, DISPLAY_FIT,
+      this.customScale);
+    return scale > 0 ? Math.max(Math.round(scale * 100), SCALE_MIN) : SCALE_MIN;
   }
 
   /**
@@ -1736,16 +1721,18 @@ export struct RemoteSessionPage {
           this.surfaceW = width;
           this.surfaceH = height;
         },
-        // The base is taken when the pinch starts and dropped when it ends, so a gesture that
-        // reports 1.1 then 1.2 then 1.3 is applied as one decision rather than three.
+        // The scale a pinch starts from, and the range it may not leave. The floor is the
+        // fit-to-screen size: shrinking past it leaves the desktop in a postage stamp surrounded by
+        // black, which is not a view anybody asked for.
+        baseScalePercent: this.currentScalePercent(),
+        minScalePercent: this.fitScalePercent(),
+        maxScalePercent: SCALE_MAX,
         onZoomStart: () => {
-          this.zoomBaseScale = 0;
         },
-        onZoom: (scale: number) => {
-          this.applyZoom(scale);
+        onZoom: (percent: number) => {
+          this.applyZoom(percent);
         },
         onZoomEnd: () => {
-          this.zoomBaseScale = 0;
           this.commitZoom();
         },
         onThreeFingerTap: () => {
@@ -1761,10 +1748,6 @@ export struct RemoteSessionPage {
         // The surface is one thing to a screen reader, not an empty box with gestures inside it.
         .accessibilityText($r('app.string.a11y_session_surface'))
         .accessibilityGroup(true)
-        // The pinch preview. A transform, so the compositor does the work and the picture follows
-        // the fingers instead of waiting for a renderer that converts a whole frame per event. The
-        // pointer overlay carries the same transform, so the two stay registered while it is on.
-        .scale({ x: this.pinchPreview, y: this.pinchPreview })
 
       if (this.showQualityMonitor && this.started) {
         Column() {
@@ -1806,8 +1789,6 @@ export struct RemoteSessionPage {
         // the surface, the surface's touch handler is never entered -- whatever hit test mode that
         // sibling carries. A disabled node is not a candidate at all.
         .enabled(false)
-        // Stretched with the picture it sits on; see the surface's own scale.
-        .scale({ x: this.pinchPreview, y: this.pinchPreview })
 
 
 
@@ -2173,7 +2154,9 @@ export struct RemoteSessionPage {
         .width('100%')
         .padding({ top: $r('app.float.sheet_top_inset') })
 
-      Slider({ value: this.customScale, min: SCALE_MIN, max: SCALE_MAX, step: 5 })
+      // The floor is the fit-to-screen size, the same limit a pinch has: below it the desktop is a
+      // stamp in the middle of black, and the slider would let the user lose the picture entirely.
+      Slider({ value: this.customScale, min: this.fitScalePercent(), max: SCALE_MAX, step: 5 })
         .width('100%')
         .onChange((value: number, mode: SliderChangeMode) => {
           this.customScale = Math.round(value);
@@ -2981,6 +2964,7 @@ export struct RemoteSessionPage {
   }
 
 }
+
 
 
 

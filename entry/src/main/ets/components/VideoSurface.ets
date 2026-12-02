@@ -112,12 +112,30 @@ export struct VideoSurface {
    * disagreed and taps landed somewhere else.
    */
   @Prop displayMode: number = 0;
-  @Prop displayScale: number = 100;
+  /**
+   * The committed scale, as a percentage.
+   *
+   * Watched because a change means the renderer has been asked to draw at a new size: the stretched
+   * preview has to come off in the same update, or the fresh render would be stretched as well.
+   */
+  @Prop @Watch('onCommittedScale') displayScale: number = 100;
   /** The surface's own size in vp, reported so the page can place something over it. */
   onAreaSize: (width: number, height: number) => void = () => {};
-  /** A pinch, as a scale relative to where it started. */
+  /**
+   * The scale the pinch started from, in percent, and the range it may not leave.
+   *
+   * The picture is stretched here rather than by the page: a pinch reports a hundred times a
+   * second, and a state write in the page rebuilt the whole session page for each one. Keeping the
+   * factor local means a pinch rebuilds one small component instead, and the renderer is not asked
+   * to convert a whole frame per event either -- it is asked once, when the fingers leave.
+   */
+  @Prop baseScalePercent: number = 0;
+  @Prop minScalePercent: number = 10;
+  @Prop maxScalePercent: number = 400;
+  /** A pinch started; the page records the scale it started from. */
   onZoomStart: () => void = () => {};
-  onZoom: (scale: number) => void = () => {};
+  /** The scale the pinch has reached, in percent of one to one. */
+  onZoom: (percent: number) => void = () => {};
   onZoomEnd: () => void = () => {};
   /** Three fingers tapped without travelling. */
   onThreeFingerTap: () => void = () => {};
@@ -186,6 +204,16 @@ export struct VideoSurface {
   private movedFar: boolean = false;
   /** Set when a gesture started before the pointer's position was known, so it is not completed. */
   private suppressGesture: boolean = false;
+  /**
+   * The compositor factor for the picture while a pinch is in progress; 1 when there is none.
+   *
+   * The content is not re-rendered for it: the surface keeps the frame it has and the compositor
+   * stretches it, which costs nothing and follows the fingers. The real render happens once, when
+   * the scale is committed (see onCommittedScale).
+   */
+  @State private zoomPreview: number = 1;
+  /** Whether a pinch owns the touch stream; the raw handler keeps off it while one does. */
+  private pinching: boolean = false;
   /** Fractions of a remote pixel not yet sent, so rounding cannot lose them. */
 
   /** Whether the trackpad has taken its starting position yet. */
@@ -291,6 +319,9 @@ export struct VideoSurface {
     })
       .width('100%')
       .height('100%')
+      // The pinch preview: the compositor stretches the frame that is already there, so the picture
+      // follows the fingers without a conversion per event. See zoomPreview.
+      .scale({ x: this.zoomPreview, y: this.zoomPreview })
       .onLoad(() => {
         // A second road to the same place as the surface's own onSurfaceCreated. Kept because the
         // two have not both been seen to fire on every path, and attaching twice costs nothing:
@@ -329,13 +360,36 @@ export struct VideoSurface {
         GestureGroup(GestureMode.Parallel,
           PinchGesture({ fingers: 2, distance: 5 })
             .onActionStart(() => {
+              // The pinch owns the stream from here: whatever one-finger gesture was in flight is
+              // over, and the raw handler must not read these two fingers as a scroll. It used to,
+              // and a pinch scrolled the desktop while it zoomed it -- which is most of what made
+              // zooming feel like it was jumping around.
+              this.pinching = true;
+              const input = this.input;
+              if (input) {
+                this.resetGestureState(input);
+              }
               this.onZoomStart();
             })
             .onActionUpdate((event: GestureEvent) => {
-              this.onZoom(event.scale);
+              const base = this.baseScalePercent > 0
+                ? this.baseScalePercent
+                : (this.displayScale > 0 ? this.displayScale : 100);
+              // One clamp, and both the preview and the value handed to the page come from it: a
+              // preview that keeps growing under a value already clamped is a picture that jumps
+              // back the moment the clamp is committed.
+              const floor = Math.min(this.minScalePercent, base);
+              const percent = Math.min(Math.max(base * event.scale, floor), this.maxScalePercent);
+              this.zoomPreview = percent / base;
+              this.onZoom(percent);
             })
             .onActionEnd(() => {
+              // Released before the commit is issued, so the watcher that drops the preview sees a
+              // gesture that is over; and dropped again here, because a commit that changes
+              // nothing raises no watcher at all and the picture would stay stretched.
+              this.pinching = false;
               this.onZoomEnd();
+              this.zoomPreview = 1;
             })
         )
       )
@@ -620,6 +674,19 @@ export struct VideoSurface {
   }
 
   /**
+   * The renderer has been asked to draw at a new scale, so the stretched preview comes off.
+   *
+   * Both happen in the same update: the surface keeps the old frame for the moment the renderer
+   * needs to convert a new one, and it is drawn at the new scale by then. Leaving the preview on
+   * would stretch the fresh frame too, which is how a pinch ends up larger than it should be.
+   */
+  private onCommittedScale(): void {
+    if (!this.pinching) {
+      this.zoomPreview = 1;
+    }
+  }
+
+  /**
    * Put the gesture state back to idle.
    *
    * Also releases the left button if one was held: the peer would otherwise keep it pressed, and
@@ -735,6 +802,12 @@ export struct VideoSurface {
     // up. Read from `touches`, because it is the count that survives that decides whether a
     // gesture is still in progress.
     const fingersDown = event.touches ? event.touches.length : 0;
+
+    // A pinch owns the stream: these two fingers are zooming, not scrolling, and reading them here
+    // as well both scrolled the desktop under the gesture and left half-finished state behind.
+    if (this.pinching) {
+      return;
+    }
 
     // A new gesture starts clean.
     //
@@ -1001,6 +1074,8 @@ export struct VideoSurface {
     }
   }
 }
+
+
 
 
 
