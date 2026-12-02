@@ -88,7 +88,16 @@ fn initialize(app_dir: &str, custom_client_config: &str) {
     // resolves correctly now that Config::path handles this platform.
     #[cfg(target_env = "ohos")]
     {
-        hbb_common::init_log(false, "flutter_ffi");
+        // Info, not debug. The desktop client logs at debug because its log is read only after
+        // something has gone wrong; a phone writes that log to flash while the user is watching a
+        // remote desktop, on the very threads that render and decode -- every debug line from a
+        // hot path is a synchronous write that costs frames. The level can still be raised with
+        // the RUST_LOG environment variable when a device needs a detailed trace.
+        hbb_common::init_log_with_filter(
+            false,
+            "flutter_ffi",
+            "info,reqwest=warn,rustls=warn,webrtc-sctp=warn,webrtc=warn,webrtc_ice::agent::agent_internal=error,webrtc::peer_connection=error",
+        );
     }
 }
 

@@ -16,6 +16,7 @@ import { ClipboardBridge } from '../platform/ClipboardBridge';
 import { ConfigManager } from '../platform/ConfigStorage';
 import {
   sessionAdd, sessionStart, sessionClose, sessionLogin, pollUiEvents,
+  pushEventOwner, popEventOwner,
   getConnectStatus, getLastRemoteId, translateCore, DisplaySize
 } from '../platform/RustDeskBridge';
 import { RemoteInput, noModifiers, Modifiers, desktopScale } from '../platform/RemoteInput';
@@ -32,6 +33,7 @@ import {
 } from '../platform/RustDeskBridge';
 
 const DOMAIN = 0x0000;
+const EVENT_OWNER = 'session';
 const TAG = 'RustDeskSession';
 
 /**
@@ -534,6 +536,8 @@ export struct RemoteSessionPage {
   /** Guards against starting twice, which would leave a second connection behind. */
   private startAttempted: boolean = false;
   aboutToAppear(): void {
+    // This screen drains the event queue while it is in front; see mayDrainEvents.
+    pushEventOwner(EVENT_OWNER);
     this.sessionId = this.newSessionId();
     this.beginSession();
     this.timerId = setInterval(() => {
@@ -552,6 +556,7 @@ export struct RemoteSessionPage {
   }
 
   aboutToDisappear(): void {
+    popEventOwner(EVENT_OWNER);
     if (this.timerId !== -1) {
       clearInterval(this.timerId);
       this.timerId = -1;

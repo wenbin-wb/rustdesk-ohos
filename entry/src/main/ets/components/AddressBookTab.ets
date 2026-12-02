@@ -7,6 +7,7 @@ import { ChipGroup, ChipGroupItemOptions, promptAction } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
   loadAddressBook, loadFavouritePeerIds, loadStoredPeers, queryOnlines, pollUiEvents,
+  mayDrainEvents,
   peerHasPassword, AddressBook, AbPeer, StoredPeerInfo
 } from '../platform/RustDeskBridge';
 import { PeerTextDialog, applyAlias, readNote, writeNote } from './PeerTextDialog';
@@ -14,6 +15,7 @@ import { PeerCard, derivedTagColor } from './PeerCard';
 import { bookDisplayName } from '../common/BookNames';
 
 const DOMAIN = 0x0000;
+const EVENT_OWNER = 'address-book';
 const TAG = 'RustDeskAddressBook';
 
 /**
@@ -303,6 +305,11 @@ export struct AddressBookTab {
    * an event the other needed.
    */
   private drainEvents(): void {
+    // Another screen is in front and owns the queue; see mayDrainEvents. Draining here would take
+    // its events and discard them, which is what made a session lose status updates.
+    if (!mayDrainEvents(EVENT_OWNER)) {
+      return;
+    }
     let events: string[] = [];
     try {
       events = pollUiEvents();

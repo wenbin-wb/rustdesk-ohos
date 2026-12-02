@@ -354,14 +354,17 @@ impl OhosDecoder {
             }
             let capacity = unsafe { OH_AVBuffer_GetCapacity(buffer) } as usize;
             if data.len() > capacity {
-                bail!(
-                    "frame of {} bytes does not fit the input buffer of {} bytes",
-                    data.len(), capacity
+                log::warn!(
+                    "ohos decoder: a frame of {} bytes does not fit the input buffer of {} bytes; dropping it",
+                    data.len(),
+                    capacity
                 );
+                return self.discard_input(buffer, index);
             }
             let addr = unsafe { OH_AVBuffer_GetAddr(buffer) };
             if addr.is_null() {
-                bail!("input buffer has no address");
+                log::warn!("ohos decoder: input buffer {} has no address; dropping the frame", index);
+                return self.discard_input(buffer, index);
             }
             unsafe { std::ptr::copy_nonoverlapping(data.as_ptr(), addr, data.len()) };
 
@@ -380,7 +383,8 @@ impl OhosDecoder {
             };
             let rc = unsafe { OH_AVBuffer_SetBufferAttr(buffer, &attr) };
             if rc != AV_ERR_OK {
-                bail!("could not describe the input buffer (rc={})", rc);
+                log::warn!("ohos decoder: could not describe the input buffer (rc={})", rc);
+                return self.discard_input(buffer, index);
             }
             let rc = unsafe { OH_VideoDecoder_PushInputBuffer(self.codec, index) };
             if rc != AV_ERR_OK {
@@ -398,6 +402,31 @@ impl OhosDecoder {
             "ohos decoder: input buffer still unavailable after {} tries; dropping a frame",
             INPUT_RETRIES
         );
+        Ok(())
+    }
+
+    /// Give an input buffer back without using it.
+    ///
+    /// The platform has no "return input buffer" call -- an input buffer leaves the pool only when
+    /// it is pushed, so a buffer that was queried and then abandoned never comes back. That is what
+    /// stalls the stream: the codec runs out of input buffers and `QueryInputBuffer` answers
+    /// TRY_AGAIN_LATER for ever, with no error anywhere to say why. Pushing it with a zero-length
+    /// description recycles it, so a frame that cannot be submitted costs that frame only.
+    fn discard_input(&mut self, buffer: *mut c_void, index: u32) -> ResultType<()> {
+        let attr = BufferAttr {
+            pts: self.pts,
+            size: 0,
+            offset: 0,
+            flags: 0,
+        };
+        let described = unsafe { OH_AVBuffer_SetBufferAttr(buffer, &attr) };
+        if described != AV_ERR_OK {
+            bail!("could not describe the input buffer for recycling (rc={})", described);
+        }
+        let rc = unsafe { OH_VideoDecoder_PushInputBuffer(self.codec, index) };
+        if rc != AV_ERR_OK {
+            bail!("PushInputBuffer failed while recycling (rc={})", rc);
+        }
         Ok(())
     }
 
@@ -540,7 +569,24 @@ impl OhosDecoder {
         if addr.is_null() {
             bail!("output buffer has no address");
         }
+        // The description is the codec's word; the capacity is the buffer's own size. A slice is
+        // built from the two below, so they are checked against each other first: a description that
+        // claims more than the buffer holds used to be trusted, and reading past the end of a mapped
+        // buffer is a fault at best and garbage pixels at worst. The caller frees the buffer either
+        // way, so refusing here costs one picture.
+        let capacity = unsafe { OH_AVBuffer_GetCapacity(buffer) } as usize;
         let start = attr.offset.max(0) as usize;
+        let end = start
+            .checked_add(attr.size as usize)
+            .ok_or_else(|| hbb_common::anyhow::anyhow!("output buffer description overflows"))?;
+        if end > capacity {
+            bail!(
+                "output buffer description overruns the buffer (offset {} + {} bytes > {} bytes)",
+                start,
+                attr.size,
+                capacity
+            );
+        }
         // The address is only valid for as long as the buffer is not freed, which is the caller's
         // frame of reference, so the slice must not outlive this call.
         let bytes = unsafe { std::slice::from_raw_parts(addr.add(start), attr.size as usize) };

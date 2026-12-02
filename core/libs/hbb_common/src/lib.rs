@@ -425,6 +425,24 @@ pub fn is_domain_port_str(id: &str) -> bool {
 }
 
 pub fn init_log(_is_async: bool, _name: &str) -> Option<flexi_logger::LoggerHandle> {
+    init_log_with_filter(
+        _is_async,
+        _name,
+        "debug,reqwest=warn,rustls=warn,webrtc-sctp=warn,webrtc=warn,webrtc_ice::agent::agent_internal=error,webrtc::peer_connection=error",
+    )
+}
+
+/// The same logger, with the level named by the caller.
+///
+/// `init_log` hard-codes debug, which is right for a desktop install whose log is only read when
+/// something went wrong, and wrong for a phone: every logged line is a write on the thread that
+/// logged it, and the render and decode threads log per frame. The env var still wins over the
+/// string, so `RUST_LOG` keeps working either way.
+pub fn init_log_with_filter(
+    _is_async: bool,
+    _name: &str,
+    _filter: &str,
+) -> Option<flexi_logger::LoggerHandle> {
     static INIT: std::sync::Once = std::sync::Once::new();
     #[allow(unused_mut)]
     let mut logger_holder: Option<flexi_logger::LoggerHandle> = None;
@@ -452,7 +470,7 @@ pub fn init_log(_is_async: bool, _name: &str) -> Option<flexi_logger::LoggerHand
                 path.push(_name);
             }
             use flexi_logger::*;
-            if let Ok(x) = Logger::try_with_env_or_str("debug,reqwest=warn,rustls=warn,webrtc-sctp=warn,webrtc=warn,webrtc_ice::agent::agent_internal=error,webrtc::peer_connection=error") {
+            if let Ok(x) = Logger::try_with_env_or_str(_filter) {
                 logger_holder = x
                     .log_to_file(FileSpec::default().directory(path))
                     .write_mode(if _is_async {

@@ -8,10 +8,12 @@ import { Breakpoint, observeBreakpoint, maxContentWidth } from '../common/Breakp
 import {
   addFileTransferSession, readRemoteDir, readLocalDir, sendFiles,
   createDir, removeFile, removeDirAll, renameFile,
-  pollUiEvents, sessionClose, sessionStart, nextTransferJobId, getHomeDir
+  pollUiEvents, sessionClose, sessionStart, nextTransferJobId, getHomeDir,
+  pushEventOwner, popEventOwner
 } from '../platform/RustDeskBridge';
 
 const DOMAIN = 0x0000;
+const EVENT_OWNER = 'file-transfer';
 const TAG = 'RustDeskFiles';
 
 /** How often the core's queue is drained. */
@@ -159,6 +161,7 @@ export struct FileTransferPage {
   private localPath: string = '';
 
   aboutToAppear(): void {
+    pushEventOwner(EVENT_OWNER);
     this.openSession();
     this.timerId = setInterval(() => {
       this.poll();
@@ -170,6 +173,7 @@ export struct FileTransferPage {
   }
 
   aboutToDisappear(): void {
+    popEventOwner(EVENT_OWNER);
     if (this.timerId !== -1) {
       clearInterval(this.timerId);
       this.timerId = -1;

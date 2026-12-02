@@ -622,6 +622,47 @@ function deviceLanguage(): string {
   return cachedLanguage;
 }
 
+/**
+ * Who is allowed to drain the core's UI events right now.
+ *
+ * `pollUiEvents` empties one queue for the whole process, and three screens poll it on their own
+ * timers -- the address book every 500 ms, the file page every 200, the session page every 20. The
+ * first of them to run takes everything, so while a session was open the address book's timer was
+ * stealing the session's events and dropping them (it keeps only `callback_query_onlines`).
+ *
+ * A screen that is not in front claims nothing: the page in front sets itself as the owner when it
+ * appears and clears it when it leaves. Empty means nobody has claimed it, and then anyone may
+ * drain -- which is what happens before the first session.
+ */
+let eventOwnerStack: string[] = [];
+
+/** Claim the right to drain, for as long as this screen is in front. */
+export function pushEventOwner(owner: string): void {
+  eventOwnerStack.push(owner);
+}
+
+/**
+ * Give the claim back.
+ *
+ * A stack rather than a single value: a file page can be opened on top of a session, and when it
+ * closes the session is still in front and still owns the queue. The last match is removed, so a
+ * screen that is opened twice does not take the claim with it the first time it closes.
+ */
+export function popEventOwner(owner: string): void {
+  const at = eventOwnerStack.lastIndexOf(owner);
+  if (at >= 0) {
+    eventOwnerStack.splice(at, 1);
+  }
+}
+
+/** Whether this screen may drain: it is in front, or nobody has claimed the queue. */
+export function mayDrainEvents(me: string): boolean {
+  if (eventOwnerStack.length === 0) {
+    return true;
+  }
+  return eventOwnerStack[eventOwnerStack.length - 1] === me;
+}
+
 /** Drain the core's UI events. They carry status only; the picture comes from the surface. */
 export function pollUiEvents(): string[] {
   const raw = native.pollUiEvents();
