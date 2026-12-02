@@ -405,23 +405,43 @@ struct Index {
     // Keep the full configuration, not just the label: the settings dialog edits these values
     // and shows them when reopened.
     this.serverCfg = cfg;
-    // Read the effective value back from the core rather than trusting the local copy, so
-    // the label shows the server the app will actually use. An empty result means the core
-    // is on its built-in default, i.e. the public servers.
+    // Read the effective values back from the core rather than trusting the local copy, so the
+    // label shows the server the app will actually use. An empty result means the core is on its
+    // built-in default, i.e. the public servers.
     //
     // Guarded locally rather than left to the caller: this is on the startup path, and if the
     // core is unreachable the label should still fall back to the stored value rather than the
     // function abandoning before it sets anything.
-    let fromCore = '';
-    try {
-      fromCore = getOption('custom-rendezvous-server').trim();
-    } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'core server option unavailable: %{public}s', JSON.stringify(e));
-    }
-    const effective = fromCore.length > 0 ? fromCore : cfg.idServer.trim();
+    //
+    // Two keys, and the relay one matters. The line under the title names the relay network, but it
+    // used to be taken from `custom-rendezvous-server` alone -- so someone who configured only a
+    // self-hosted relay kept reading "官方中继网络" and concluded their save had been ignored. It had
+    // not; the label was looking at the wrong key.
+    const idServer = this.coreOption('custom-rendezvous-server', cfg.idServer);
+    const relayServer = this.coreOption('relay-server', cfg.relayServer);
+    const effective = idServer.length > 0 ? idServer : relayServer;
     this.serverLabel = effective.length > 0
       ? effective
       : $r('app.string.home_public_relay');
+  }
+
+  /**
+   * One core option, or the stored copy when the core cannot answer.
+   *
+   * The stored copy is what the settings dialog wrote on the same save, so it is the same value;
+   * it exists so a core that is still coming up cannot blank a label that is correct on disk.
+   */
+  private coreOption(key: string, stored: string): string {
+    try {
+      const fromCore = getOption(key).trim();
+      if (fromCore.length > 0) {
+        return fromCore;
+      }
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'core option %{public}s unavailable: %{public}s', key,
+        JSON.stringify(e));
+    }
+    return (stored || '').trim();
   }
 
   /**
