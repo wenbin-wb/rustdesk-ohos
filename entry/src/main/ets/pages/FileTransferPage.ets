@@ -8,7 +8,7 @@ import { Breakpoint, observeBreakpoint, maxContentWidth } from '../common/Breakp
 import {
   addFileTransferSession, readRemoteDir, readLocalDir, sendFiles,
   createDir, removeFile, removeDirAll, renameFile,
-  pollUiEvents, sessionClose, nextTransferJobId, getHomeDir
+  pollUiEvents, sessionClose, sessionStart, nextTransferJobId, getHomeDir
 } from '../platform/RustDeskBridge';
 
 const DOMAIN = 0x0000;
@@ -194,6 +194,14 @@ export struct FileTransferPage {
       const err = addFileTransferSession(this.sessionId, this.targetId, this.password);
       if (err.length > 0) {
         hilog.error(DOMAIN, TAG, 'could not open the transfer: %{public}s', err);
+        this.fail($r('app.string.files_error_open'));
+        return;
+      }
+      // Creating a session only registers it; the connection is opened by starting it. Without this
+      // the page waited for a peer that had never been dialled -- it could never come up.
+      const startErr = sessionStart(this.sessionId, this.targetId);
+      if (startErr.length > 0) {
+        hilog.error(DOMAIN, TAG, 'could not start the transfer: %{public}s', startErr);
         this.fail($r('app.string.files_error_open'));
         return;
       }

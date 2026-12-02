@@ -1,5 +1,6 @@
 {
   "string": [
+    { "name": "session_resolution", "value": "Resolution" },
     { "name": "session_zoom_limit", "value": "Already at fit-to-screen" },
     { "name": "entry_desc", "value": "RD Remote: a HarmonyOS remote desktop compatible with RustDesk" },
     { "name": "EntryAbility_desc", "value": "RD Remote desktop entry" },
