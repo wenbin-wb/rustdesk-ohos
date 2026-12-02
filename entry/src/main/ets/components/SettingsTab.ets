@@ -21,7 +21,7 @@
  */
 
 import { ConfigManager, UserProfile, ThemeChoice } from '../platform/ConfigStorage';
-import { getCoreVersion, getBridgeVersion, getCoreBuildDate, getApiServer, getMyId } from '../platform/RustDeskBridge';
+import { getCoreVersion, getBridgeVersion, getCoreBuildDate, getApiServer } from '../platform/RustDeskBridge';
 import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { applyTheme } from '../platform/ThemeService';
@@ -52,7 +52,6 @@ export struct SettingsTab {
   @State private bridgeVersion: string = '';
   @State private buildDate: string = '';
   @State private apiServer: string = '';
-  @State private deviceId: string = '';
 
   /** The theme in force, as a {@link ThemeChoice}. */
   @State private themeChoice: number = ThemeChoice.System;
@@ -75,8 +74,7 @@ export struct SettingsTab {
       this.bridgeVersion = getBridgeVersion();
       this.buildDate = getCoreBuildDate();
       this.apiServer = getApiServer();
-      this.deviceId = getMyId();
-    } catch (e) {
+      } catch (e) {
       hilog.warn(DOMAIN, TAG, 'core versions unavailable: %{public}s', JSON.stringify(e));
     }
   }
@@ -162,13 +160,8 @@ export struct SettingsTab {
             this.infoRow($r('app.string.dialog_server_api'), this.apiServer)
           }
         }
-        // The device's own id, which the iOS client shows in About. It is the one piece of
-        // identity a user may need to read out.
-        if (this.deviceId.length > 0) {
-          ListItem() {
-            this.infoRow($r('app.string.home_my_id'), this.deviceId)
-          }
-        }
+        // This device's own id is deliberately not shown: the app is a client only, so the id
+        // would advertise a host that cannot be reached. See FEATURE_PARITY.md.
       }
       .margin({ left: 0, right: 0 })
       .divider(this.rowDivider())

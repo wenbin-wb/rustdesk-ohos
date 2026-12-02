@@ -16,7 +16,7 @@ import { PeerCard } from './PeerCard';
 import { ChipGroup, ChipGroupItemOptions } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { getMyId, getTemporaryPassword, updateTemporaryPassword, LanPeer, getLanPeerList } from '../platform/RustDeskBridge';
+import { getMyId, LanPeer, getLanPeerList } from '../platform/RustDeskBridge';
 import { ConfigManager, StoredPeer } from '../platform/ConfigStorage';
 import { loadStoredPeers, StoredPeerInfo } from '../platform/RustDeskBridge';
 
@@ -42,13 +42,11 @@ export struct RemoteTab {
 
   @State private remoteIdInput: string = '';
   @State private myId: string = '';
-  @State private oneTimePassword: string = '';
   @State private connectionStatus: ResourceStr = $r('app.string.status_ready');
   @State private subTab: number = 0;
   @State private recentDevices: StoredPeer[] = [];
 
   /** Whether the device-ID code is on screen. */
-  @State private qrOpen: boolean = false;
 
   /**
    * Peers the core has heard from on the local network.
@@ -117,12 +115,10 @@ export struct RemoteTab {
   private loadDeviceIdentity(): void {
     try {
       this.myId = getMyId();
-      this.oneTimePassword = getTemporaryPassword();
-    } catch (e) {
+      } catch (e) {
       hilog.warn(DOMAIN, TAG, 'device identity unavailable: %{public}s', JSON.stringify(e));
       this.myId = '';
-      this.oneTimePassword = '';
-    }
+      }
   }
 
   /**
@@ -254,7 +250,6 @@ export struct RemoteTab {
   build() {
     Column({ space: 12 }) {
       this.buildConnectCard()
-      this.buildThisDeviceCard()
       this.buildPeersCard()
     }
     .width('100%')
@@ -326,152 +321,6 @@ export struct RemoteTab {
     }
   }
 
-  @Builder
-  private buildThisDeviceCard() {
-    SectionCard({
-      title: $r('app.string.home_my_device_title'),
-      trailing: $r('app.string.status_service_running'),
-      statusColor: $r('app.color.status_online')
-    }) {
-      Column({ space: 12 }) {
-        Divider()
-          .color($r('app.color.divider'))
-          .accessibilityLevel('no')
-
-        Row() {
-          Column({ space: 4 }) {
-            Text($r('app.string.home_my_id'))
-              .fontSize($r('app.float.font_caption'))
-              .fontColor($r('app.color.text_secondary'))
-            Text(this.myId.length > 0 ? formatId(this.myId) : $r('app.string.home_id_generating'))
-              .fontSize($r('app.float.font_display'))
-              .fontWeight(FontWeight.Bold)
-              .fontColor($r('app.color.text_title'))
-          }
-          .alignItems(HorizontalAlign.Start)
-          // One announcement for the pair, rather than the label and the value read apart.
-          .accessibilityGroup(true)
-
-          Blank()
-
-          Column({ space: 4 }) {
-            Row({ space: 6 }) {
-              Text($r('app.string.home_one_time_password'))
-                .fontSize($r('app.float.font_caption'))
-                .fontColor($r('app.color.text_secondary'))
-              // Rotating is a core operation; without this the password could only be read.
-              // 40vp tall, the minimum touch target: this was 22, which is under half of it and
-              // sits beside the password a user is trying to read.
-              Button($r('app.string.home_refresh'))
-                .fontSize($r('app.float.font_caption'))
-                .height(40)
-                .padding({ left: 12, right: 12 })
-                .backgroundColor($r('app.color.bg_subtle'))
-                .fontColor($r('app.color.brand'))
-                .borderRadius($r('app.float.radius_pill'))
-                .accessibilityText($r('app.string.a11y_refresh_password'))
-                .onClick(() => {
-                  this.rotateOneTimePassword();
-                })
-            }
-            .alignItems(VerticalAlign.Center)
-
-            Text(this.oneTimePassword.length > 0 ? this.oneTimePassword : '------')
-              .fontSize($r('app.float.font_body_large'))
-              .fontWeight(FontWeight.Bold)
-              .fontColor($r('app.color.brand'))
-          }
-          .alignItems(HorizontalAlign.End)
-          .accessibilityGroup(true)
-        }
-        .width('100%')
-
-        // Handing the ID to the other device is what has to happen before anything can connect,
-        // so it sits in this card rather than behind a menu.
-        Button($r('app.string.session_qr_action'))
-          .width('100%')
-          .height(40)
-          .fontSize($r('app.float.font_body'))
-          .backgroundColor($r('app.color.bg_subtle'))
-          .fontColor($r('app.color.brand'))
-          .borderRadius($r('app.float.radius_control'))
-          .enabled(this.myId.length > 0)
-          .accessibilityText($r('app.string.a11y_share_id'))
-          .onClick(() => {
-            this.qrOpen = true;
-          })
-      }
-      .width('100%')
-      .bindSheet(this.qrOpen, this.buildIdCodeSheet(), {
-        height: SheetSize.MEDIUM,
-        dragBar: false,
-        showClose: true,
-        onDisappear: () => {
-          this.qrOpen = false;
-        }
-      })
-    }
-  }
-
-  /**
-   * This device's ID as a code another device can read.
-   *
-   * The payload is the bare digits: that is what a peer types by hand, and the grouping is this
-   * app's display convention, which the scanning side should not have to know about. Black on white
-   * is fixed rather than themed, because a code's polarity is part of the format -- an inverted one
-   * is not reliably readable.
-   */
-  @Builder
-  private buildIdCodeSheet() {
-    Column({ space: 16 }) {
-      Text($r('app.string.session_qr_title'))
-        .fontSize($r('app.float.font_title'))
-        .fontWeight(FontWeight.Bold)
-        .fontColor($r('app.color.text_title'))
-        .width('100%')
-
-      QRCode(this.myId.replace(/\s+/g, ''))
-        .width(220)
-        .height(220)
-        .color(Color.Black)
-        .backgroundColor(Color.White)
-
-      Text(formatId(this.myId))
-        .fontSize($r('app.float.font_body_large'))
-        .fontWeight(FontWeight.Bold)
-        .fontColor($r('app.color.text_title'))
-
-      Text($r('app.string.session_qr_hint'))
-        .fontSize($r('app.float.font_caption'))
-        .fontColor($r('app.color.text_secondary'))
-        .textAlign(TextAlign.Center)
-    }
-    .width('100%')
-    .alignItems(HorizontalAlign.Center)
-    .padding({
-      left: 24, right: 24,
-      top: $r('app.float.sheet_top_inset'), bottom: 24
-    })
-  }
-
-  /** Ask the core for a new one-time password and show it. */
-  private rotateOneTimePassword(): void {
-    try {
-      updateTemporaryPassword();
-      this.oneTimePassword = getTemporaryPassword();
-    } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not rotate the one-time password: %{public}s', JSON.stringify(e));
-    }
-  }
-
-  /**
-   * The two device lists, under their choices.
-   *
-   * Not wrapped in a card. Each row is a card of its own, and a card inside a card is the shape the
-   * app has been removing everywhere else: it reads as two surfaces where there is one, and it put
-   * a white border around white cards. The address book has always drawn its cards straight onto
-   * the page, and these lists are the same thing.
-   */
   @Builder
   private buildPeersCard() {
     Column({ space: 12 }) {
