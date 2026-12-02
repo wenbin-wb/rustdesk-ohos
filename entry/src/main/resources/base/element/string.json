@@ -1,5 +1,14 @@
 {
   "string": [
+    { "name": "session_gesture_hint_title", "value": "手势说明" },
+    { "name": "session_gesture_hint_body", "value": "单指轻点：左键单击\\n单指连点两下：双击\\n单指长按：右键\\n长按后拖动：拖拽\\n单指滑动：滚轮\\n双指捏合：缩放画面\\n三指轻点：键盘面板\\n\\n鼠标模式下滑动只移动指针，不会点击。" },
+    { "name": "session_gesture_hint_dismiss", "value": "知道了" },
+    { "name": "session_shortcut_copy", "value": "复制" },
+    { "name": "session_shortcut_paste", "value": "粘贴" },
+    { "name": "session_shortcut_cut", "value": "剪切" },
+    { "name": "session_shortcut_undo", "value": "撤销" },
+    { "name": "session_shortcut_select_all", "value": "全选" },
+    { "name": "session_shortcut_switch", "value": "切换窗口" },
     { "name": "permission_reason_pasteboard", "value": "读取剪贴板，用于与远端双向同步文本" },
     { "name": "settings_about", "value": "关于与许可" },
     { "name": "settings_licence", "value": "开源许可与第三方声明" },

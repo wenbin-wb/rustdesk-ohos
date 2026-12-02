@@ -133,6 +133,53 @@ const SESSION_OPTIONS: string[] = [
 /** The handle's own size, which is also what keeps it on screen. */
 const HANDLE_VP = 44;
 
+/**
+ * The key combinations worth one tap.
+ *
+ * Each is a key name the core knows plus its modifiers; the labels are resource keys, so the row
+ * follows the interface language like everything else.
+ */
+interface Shortcut {
+  label: ResourceStr;
+  key: string;
+  ctrl: boolean;
+  alt: boolean;
+  shift: boolean;
+}
+
+const SHORTCUTS: Shortcut[] = [
+  { label: $r('app.string.session_shortcut_copy'), key: 'VK_C', ctrl: true, alt: false, shift: false },
+  { label: $r('app.string.session_shortcut_paste'), key: 'VK_V', ctrl: true, alt: false, shift: false },
+  { label: $r('app.string.session_shortcut_cut'), key: 'VK_X', ctrl: true, alt: false, shift: false },
+  { label: $r('app.string.session_shortcut_undo'), key: 'VK_Z', ctrl: true, alt: false, shift: false },
+  { label: $r('app.string.session_shortcut_select_all'), key: 'VK_A', ctrl: true, alt: false, shift: false },
+  { label: $r('app.string.session_shortcut_switch'), key: 'VK_TAB', ctrl: false, alt: true, shift: false },
+];
+
+/**
+ * The key name the core uses for each printable character, for the length of the string.
+ *
+ * A name per character or nothing: the caller only takes this path when every character has one,
+ * because half a combination sent as keys and half as text is worse than either.
+ */
+function committedKeyNames(value: string): string[] {
+  const names: string[] = [];
+  for (let i = 0; i < value.length; i++) {
+    const ch = value.charAt(i);
+    const upper = ch.toUpperCase();
+    if (upper.length === 1 && upper >= 'A' && upper <= 'Z') {
+      names.push('VK_' + upper);
+    } else if (ch >= '0' && ch <= '9') {
+      names.push('VK_' + ch);
+    } else if (ch === ' ') {
+      names.push('VK_SPACE');
+    } else {
+      return [];
+    }
+  }
+  return names;
+}
+
 const SPECIAL_KEYS: string[] = [
   'VK_ESCAPE', 'VK_TAB', 'VK_LEFT', 'VK_UP', 'VK_DOWN', 'VK_RIGHT',
   'VK_HOME', 'VK_END', 'VK_DELETE', 'VK_RETURN', 'VK_BACK'
@@ -308,6 +355,10 @@ export struct RemoteSessionPage {
    * A ResourceStr rather than a string because the page's own messages are resource strings and
    * the core's are plain text. The two flags below exist because a Resource has no length to test.
    */
+  /** Whether the one-time gesture guide is up. */
+  @State private gestureGuide: boolean = false;
+  /** The peer's pointer is described once per install; see ConfigManager.gestureGuideShown. */
+  private gestureGuideAsked: boolean = false;
   /** Whether the renderer has put a picture on screen yet. */
   @State private firstFrame: boolean = false;
   @State private status: ResourceStr = $r('app.string.status_ready');
@@ -920,6 +971,7 @@ export struct RemoteSessionPage {
     // already failed -- which is what a first connection looked like.
     if (!this.firstFrame && drawnScalePercent() > 0) {
       this.firstFrame = true;
+      this.askGestureGuide();
     }
     try {
       const events = pollUiEvents();
@@ -1417,33 +1469,71 @@ export struct RemoteSessionPage {
   }
 
   /**
-   * Send what was just typed, and only that.
+   * Send what was committed into the field, and only what was committed.
    *
-   * The field is compared with its previous contents rather than cleared on every change: a soft
-   * keyboard reports a whole new value each time, and an input method composing Chinese reports
-   * the composition as it goes. Sending the difference means the peer receives the characters the
-   * user added and the backspaces they removed, which is what the text field shows.
+   * The field used to be diffed against its previous value on every change. That is wrong for an
+   * input method: while Chinese is being composed the field holds one provisional string after
+   * another, so every composing step was sent to the peer as text and every shrink was sent as
+   * backspaces -- picking a candidate produced a burst of backspaces on the far side, which is
+   * exactly what was reported. `onWillInsert` is documented not to fire for pre-edit or candidate
+   * operations, so it carries the committed text and nothing else.
+   *
+   * Returns whether the text should also stay in the field: it should not when a modifier is
+   * latched, because what was sent in that case is a key combination and the letters on screen
+   * would describe something else.
    */
-  private onTypedChange(value: string): void {
+  private onCommittedInsert(value: string): boolean {
     const input = this.input();
-    const previous = this.typed;
-    this.typed = value;
+    if (input === null || value.length === 0) {
+      return true;
+    }
+    if (this.modCtrl || this.modAlt || this.modShift) {
+      // A latched modifier is a request for a key combination, and text cannot carry one: the core
+      // sends plain characters for text and modifier state only for keys. So each printable
+      // character is sent as the key that produces it, with the modifiers attached.
+      const mods = this.mods();
+      const names = committedKeyNames(value);
+      if (names.length === value.length) {
+        for (const name of names) {
+          input.key(name, true, mods);
+        }
+        this.clearMods();
+        this.showChrome();
+        return false;
+      }
+      // Something in there has no key name (punctuation, an emoji, a composed word): fall back to
+      // text so the characters still arrive, and keep the modifier latched for the next try.
+      input.text(value);
+      this.showChrome();
+      return true;
+    }
+    input.text(value);
+    this.showChrome();
+    return true;
+  }
+
+  /** Send the backspaces or deletes the user just applied to the field. */
+  private onCommittedDelete(info: DeleteValue): void {
+    const input = this.input();
     if (input === null) {
       return;
     }
-    if (value.length > previous.length && value.startsWith(previous)) {
-      input.text(value.substring(previous.length));
+    const name = info.direction === TextDeleteDirection.FORWARD ? 'VK_DELETE' : 'VK_BACK';
+    // The callback reports what was removed, not how much: one backspace per code unit removed.
+    for (let i = 0; i < info.deleteValue.length; i++) {
+      input.key(name, true, noModifiers());
+    }
+    this.showChrome();
+  }
+
+  /** Send one of the common combinations a phone keyboard cannot express. */
+  private sendShortcut(key: string, ctrl: boolean, alt: boolean, shift: boolean): void {
+    const input = this.input();
+    if (input === null) {
       return;
     }
-    if (value.length < previous.length) {
-      // However much was deleted, the peer is told the same number of backspaces.
-      for (let i = 0; i < previous.length - value.length; i++) {
-        input.key('VK_BACK', true, noModifiers());
-      }
-      return;
-    }
-    // A replacement of the same length, or an edit in the middle: not worth guessing at, so the
-    // field is left as the user typed it and nothing is sent.
+    input.key(key, true, { ctrl: ctrl, alt: alt, shift: shift, command: false });
+    this.showChrome();
   }
 
   /** Bring the chrome back and restart its countdown. Called for every touch of the desktop. */
@@ -1604,6 +1694,32 @@ export struct RemoteSessionPage {
    * the desktop already fills the screen -- is not something the picture itself can show, so it is
    * said in words, once per gesture.
    */
+  /**
+   * Show the gesture guide the first time a picture actually appears.
+   *
+   * The gestures this app uses are not discoverable: there is no button for "hold to right click",
+   * and a phone user who has not been told will not guess it. Shown over the first live picture
+   * rather than before connecting, so it can be tried immediately. Once per install.
+   */
+  private askGestureGuide(): void {
+    if (this.gestureGuideAsked) {
+      return;
+    }
+    this.gestureGuideAsked = true;
+    ConfigManager.getInstance().gestureGuideShown().then((shown: boolean) => {
+      this.gestureGuide = !shown;
+    }).catch(() => {
+      // No storage, no guide: showing it every time would be worse than never.
+    });
+  }
+
+  /** Put the guide away, and remember that it has been seen. */
+  private dismissGestureGuide(): void {
+    this.gestureGuide = false;
+    ConfigManager.getInstance().markGestureGuideShown().catch(() => {
+    });
+  }
+
   private showZoomLimit(): void {
     this.zoomHint = true;
     if (this.zoomHintTimer !== -1) {
@@ -1859,6 +1975,35 @@ export struct RemoteSessionPage {
         // the surface, the surface's touch handler is never entered -- whatever hit test mode that
         // sibling carries. A disabled node is not a candidate at all.
         .enabled(false)
+
+      if (this.gestureGuide) {
+        Column({ space: 12 }) {
+          Text($r('app.string.session_gesture_hint_title'))
+            .fontSize($r('app.float.font_title'))
+            .fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.text_title'))
+          Text($r('app.string.session_gesture_hint_body'))
+            .fontSize($r('app.float.font_body_small'))
+            .fontColor($r('app.color.text_body'))
+            .lineHeight(22)
+          Button($r('app.string.session_gesture_hint_dismiss'))
+            .width('100%')
+            .height(44)
+            .fontSize($r('app.float.font_body'))
+            .backgroundColor($r('app.color.brand'))
+            .fontColor($r('app.color.on_brand'))
+            .borderRadius($r('app.float.radius_control'))
+            .onClick(() => {
+              this.dismissGestureGuide();
+            })
+        }
+        .alignItems(HorizontalAlign.Start)
+        .padding(16)
+        .backgroundColor($r('app.color.dialog_bg'))
+        .borderRadius($r('app.float.radius_sheet'))
+        .margin({ left: 24, right: 24 })
+        .accessibilityGroup(true)
+      }
 
       // Why a pinch has stopped shrinking. It answers a gesture, so it lives on the picture rather
       // than in the bar -- the bar is hidden while a gesture is in progress anyway.
@@ -2960,12 +3105,40 @@ export struct RemoteSessionPage {
         .backgroundColor($r('app.color.input_bg'))
         .placeholderColor($r('app.color.input_placeholder'))
         .enterKeyType(EnterKeyType.Send)
+        // Recorded so the field keeps its contents across a rebuild; nothing is sent from here.
         .onChange((value: string) => {
-          this.onTypedChange(value);
+          this.typed = value;
+        })
+        // The only paths that send: a committed insertion and a committed deletion.
+        .onWillInsert((info: InsertValue) => {
+          return this.onCommittedInsert(info.insertValue);
+        })
+        .onWillDelete((info: DeleteValue) => {
+          this.onCommittedDelete(info);
+          return true;
         })
         .onSubmit(() => {
           this.sendSpecialKey('VK_RETURN');
+          this.typed = '';
         })
+
+      // The combinations a phone keyboard cannot express, one tap each. Modifiers can also be
+      // latched and combined by hand below; this row is for the four or five that are used daily.
+      Row({ space: 8 }) {
+        ForEach(SHORTCUTS, (item: Shortcut) => {
+          Button(item.label)
+            .layoutWeight(1)
+            .height(40)
+            .fontSize($r('app.float.font_caption'))
+            .backgroundColor($r('app.color.bg_subtle'))
+            .fontColor($r('app.color.text_body'))
+            .borderRadius($r('app.float.radius_control'))
+            .onClick(() => {
+              this.sendShortcut(item.key, item.ctrl, item.alt, item.shift);
+            })
+        }, (item: Shortcut) => item.key + item.ctrl.toString() + item.alt.toString())
+      }
+      .width('100%')
 
       // Modifiers latch for one key, which is how a phone can express Ctrl+C at all.
       Row({ space: 8 }) {

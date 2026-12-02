@@ -1,5 +1,14 @@
 {
   "string": [
+    { "name": "session_gesture_hint_title", "value": "Gestures" },
+    { "name": "session_gesture_hint_body", "value": "One finger tap: left click\\nOne finger double tap: double click\\nOne finger hold: right click\\nHold then drag: drag\\nOne finger swipe: scroll\\nTwo fingers pinch: zoom\\nThree fingers tap: keyboard\\n\\nIn mouse mode a swipe only moves the pointer; it does not click." },
+    { "name": "session_gesture_hint_dismiss", "value": "Got it" },
+    { "name": "session_shortcut_copy", "value": "Copy" },
+    { "name": "session_shortcut_paste", "value": "Paste" },
+    { "name": "session_shortcut_cut", "value": "Cut" },
+    { "name": "session_shortcut_undo", "value": "Undo" },
+    { "name": "session_shortcut_select_all", "value": "Select all" },
+    { "name": "session_shortcut_switch", "value": "Switch window" },
     { "name": "permission_reason_pasteboard", "value": "Read the clipboard to sync text with the remote desktop" },
     { "name": "settings_about", "value": "About and licences" },
     { "name": "settings_licence", "value": "Open-source licences" },

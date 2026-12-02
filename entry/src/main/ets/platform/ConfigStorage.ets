@@ -60,6 +60,30 @@ export class ConfigManager {
 
   private constructor() {}
 
+  /**
+   * Whether the gesture guide has already been shown.
+   *
+   * Once per install, not once per session: the gestures are the same every time, and a card that
+   * appears on every connect is one more thing to dismiss while holding a phone in landscape.
+   */
+  public async gestureGuideShown(): Promise<boolean> {
+    await this.ensureInit();
+    if (this.pref === null) {
+      return true;   // No storage: never show it rather than show it on every connect.
+    }
+    return (await this.pref.get('gesture_guide_shown', false)) as boolean;
+  }
+
+  /** Remember that it has been shown. */
+  public async markGestureGuideShown(): Promise<void> {
+    await this.ensureInit();
+    if (this.pref === null) {
+      return;
+    }
+    await this.pref.put('gesture_guide_shown', true);
+    await this.pref.flush();
+  }
+
   public static getInstance(): ConfigManager {
     if (!ConfigManager.instance) {
       ConfigManager.instance = new ConfigManager();
