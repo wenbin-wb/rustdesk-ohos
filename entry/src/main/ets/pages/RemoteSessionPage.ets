@@ -20,7 +20,7 @@ import {
 } from '../platform/RustDeskBridge';
 import { RemoteInput, noModifiers, Modifiers, desktopScale } from '../platform/RemoteInput';
 import {
-  ensureToggleOption, getToggleOption, toggleOption,
+  getToggleOption, toggleOption,
   getImageQuality, setImageQuality, getCustomQuality, setCustomQuality, setCustomFps,
   QUALITY_BEST, QUALITY_BALANCED, QUALITY_LOW, QUALITY_CUSTOM,
   setDisplayMode, setDisplayScale,
@@ -419,7 +419,6 @@ export struct RemoteSessionPage {
    */
   private cursorCache: Map<string, CursorBitmap> = new Map();
   /** Whether this session has already asked for the cursor, so it is asked for exactly once. */
-  private cursorRequested: boolean = false;
   /** Whether the orientation has been asked for, so the device is not re-rotated every poll. */
   private orientationApplied: boolean = false;
   /** The window's current width band, which the bar narrows itself for. */
@@ -522,6 +521,15 @@ export struct RemoteSessionPage {
   @State private viewOnly: boolean = false;
   /** Whether the pointer is drawn enlarged. Read from the core alongside viewOnly. */
   @State private zoomCursor: boolean = false;
+  /**
+   * Whether this client draws the peer's pointer itself.
+   *
+   * Off by default, because the peer normally paints its own pointer into the picture -- a Windows
+   * peer does, whatever it reports in `cursor_embedded`. Drawing a second one on top gives two
+   * pointers that drift apart, and the one in the picture is the authoritative one. Turning the
+   * option on is for peers that really do not embed it.
+   */
+  @State private drawRemoteCursor: boolean = false;
   /** Whether the peer's own numbers are shown over the picture. */
   @State private showQualityMonitor: boolean = false;
   @State private stats: QualityStats = {
@@ -717,35 +725,6 @@ export struct RemoteSessionPage {
     }
   }
 
-  /**
-   * Ask the peer for its pointer, once the session is up.
-   *
-   * The peer only sends its cursor when it has been asked, and it says so by staying silent: with
-   * `show-remote-cursor` off there are no cursor events at all, so the pointer is never drawn and
-   * a tap appears to do nothing while the peer applies it perfectly well. It defaults to off.
-   *
-   * Asked here rather than before the connection, where it was first tried and did nothing: the
-   * session does not exist until it is started, and a toggle for a session that does not exist is
-   * quietly dropped. Once it does exist the toggle reaches the peer as its own message, so this
-   * works on a live session rather than needing to be in the login request.
-   *
-   * Once per session, and only after the peer has answered: a second call would turn it back off,
-   * because the core exposes a toggle rather than a setter.
-   */
-  private requestRemoteCursorOnce(): void {
-    if (this.cursorRequested) {
-      return;
-    }
-    this.cursorRequested = true;
-    try {
-      ensureToggleOption(this.sessionId, OPTION_SHOW_REMOTE_CURSOR);
-    } catch (e) {
-      // A session without a visible pointer still works; failing one over a missing cursor would
-      // be worse than the missing cursor.
-      hilog.warn(DOMAIN, TAG, 'could not ask for the remote cursor: %{public}s', JSON.stringify(e));
-    }
-  }
-
   private fail(message: ResourceStr): void {
     this.report(message, true);
   }
@@ -915,7 +894,6 @@ export struct RemoteSessionPage {
             this.report($r('app.string.session_status_connected'), false);
           }
           this.rememberAcceptedPassword();
-          this.requestRemoteCursorOnce();
           // Once, when the session is up: the system rotates on request, and asking every poll
           // would fight a user who turned the device over.
           if (!this.orientationApplied) {
@@ -964,6 +942,7 @@ export struct RemoteSessionPage {
       // the peer's side, and a session that has become view-only has to stop sending input.
       this.viewOnly = getToggleOption(this.sessionId, 'view-only');
       this.zoomCursor = getToggleOption(this.sessionId, 'zoom-cursor');
+      this.drawRemoteCursor = getToggleOption(this.sessionId, OPTION_SHOW_REMOTE_CURSOR);
       this.showQualityMonitor = getToggleOption(this.sessionId, 'show-quality-monitor');
       // The menu marks the quality in force and is built from this page's state, so the state has
       // to be the core's answer rather than whatever was last chosen here.
@@ -1800,8 +1779,8 @@ export struct RemoteSessionPage {
         displayScale: this.customScale,
         zoom: this.zoomCursor,
         // Mouse mode only: in touch mode the finger is the pointer, and a second one drawn under it
-        // sits on top of what the user is aiming at.
-        visible: this.trackpad
+        // sits on top of what the user is aiming at. And only when asked for: see drawRemoteCursor.
+        visible: this.trackpad && this.drawRemoteCursor
       })
         .width('100%')
         .height('100%')
