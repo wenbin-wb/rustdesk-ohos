@@ -6,8 +6,8 @@
 `entry/oh-package.json5` 与 `entry/src/main/types/librustdesk_ohos/oh-package.json5` 里的
 `version` 是它的副本，发版前必须一致（未来由脚本校验）。
 
-- `versionCode`：整数，每次发版递增。约定 `10000 + 发版序号`（当前 `10500` / `1.5.0`）。
-- `versionName`：用户可见版本，与 tag 一致（`v1.5.0`）。
+- `versionCode`：整数，每次发版递增。当前 `1000000` / `1.0.0`（首版；之后每次发版递增）。
+- `versionName`：用户可见版本，与 tag 一致（`v1.0.0`）。
 
 ## 2. 发版前检查（一条都不能跳）
 
@@ -15,7 +15,7 @@
 pwsh -File build_bridge.ps1
 .\hvigorw.bat assembleHap --mode module -p product=default -p module=entry@default
 pwsh -File check_hap_native.ps1            # 包内必须有 .so 与 libc++_shared.so
-pwsh -File check_bridge_surface.ps1        # 三层导出数量一致（当前 107）
+pwsh -File check_bridge_surface.ps1        # 三层导出数量一致（当前 93）
 pwsh -File check_ui_consistency.ps1        # 样式字面量归零
 pwsh -File check_pure_helpers.ps1          # 纯函数断言
 ```
