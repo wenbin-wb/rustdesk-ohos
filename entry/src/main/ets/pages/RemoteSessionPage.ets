@@ -252,6 +252,13 @@ interface SessionEvent {
   colors?: string;
   x?: string;
   y?: string;
+  // connection_ready
+  /** Whether the transport ended up end-to-end encrypted. */
+  secure?: string;
+  /** "true" when the peer was reached without a relay. */
+  direct?: string;
+  /** The transport's own name, e.g. "tcp" or "webrtc". */
+  stream_type?: string;
 }
 
 /**
@@ -373,6 +380,16 @@ export struct RemoteSessionPage {
   private closing: boolean = false;
   /** Whether the one-time gesture guide is up. */
   @State private gestureGuide: boolean = false;
+  /**
+   * How the session was reached, from the core's `connection_ready` event.
+   *
+   * The peer's status line says "connected"; it does not say whether the traffic went straight to
+   * the peer or through a relay, and that is the difference between a fast session and a slow one.
+   * Both are known only from that event, so they are recorded when it arrives.
+   */
+  @State private isDirect: boolean = false;
+  @State private isSecure: boolean = false;
+  @State private connectionKind: string = '';
   /** The peer's pointer is described once per install; see ConfigManager.gestureGuideShown. */
   private gestureGuideAsked: boolean = false;
   /** Whether the renderer has put a picture on screen yet. */
@@ -1192,6 +1209,25 @@ export struct RemoteSessionPage {
    *
    * Returns whether the event was one of them, so the caller knows not to treat it as a message.
    */
+  /**
+   * How the session is carried, as the status line shows it.
+   *
+   * Direct or relayed first, because that is the part a user notices; then the transport when the
+   * core named one that is worth saying (WebRTC, which is also the only one that can be direct over
+   * a public network). Empty until the event arrives, and the toolbar then says nothing.
+   */
+  private connectionKindLabel(): ResourceStr {
+    if (this.connectionKind.length === 0 && !this.started) {
+      return '';
+    }
+    if (this.isDirect) {
+      return this.isSecure
+        ? $r('app.string.connection_direct_secure')
+        : $r('app.string.connection_direct');
+    }
+    return $r('app.string.connection_relayed');
+  }
+
   private handleSessionEvent(event: string): boolean {
     let parsed: SessionEvent;
     try {
@@ -1212,6 +1248,13 @@ export struct RemoteSessionPage {
         return true;
       case 'fingerprint':
         this.fingerprint = parsed.fingerprint ?? '';
+        return true;
+      case 'connection_ready':
+        // The one place the transport says how it was reached. The core sends it once the
+        // connection is up, and there is no accessor for it afterwards, so it is kept here.
+        this.isDirect = parsed.direct === 'true';
+        this.isSecure = parsed.secure === 'true';
+        this.connectionKind = parsed.stream_type ?? '';
         return true;
       case 'update_quality_status':
         this.applyQualityStatus(parsed);
@@ -2151,6 +2194,7 @@ export struct RemoteSessionPage {
           peerId: this.remoteId.length > 0 ? this.remoteId : this.targetId,
           status: this.status,
           statusIsError: this.statusIsError,
+          connectionKind: this.connectionKindLabel(),
           connected: this.started,
           keyboardOpen: this.keyboardOpen,
           quality: this.imageQuality,

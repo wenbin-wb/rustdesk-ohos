@@ -105,6 +105,9 @@
     { "name": "dialog_server_save", "value": "Save" },
 
     { "name": "session_connecting", "value": "Connecting…" },
+    { "name": "connection_direct", "value": "Direct" },
+    { "name": "connection_direct_secure", "value": "Direct · encrypted" },
+    { "name": "connection_relayed", "value": "Relayed" },
     { "name": "session_request_sent", "value": "Connection request submitted (remote video not wired yet)" },
     { "name": "session_disconnect", "value": "Disconnect" },
 

@@ -104,6 +104,9 @@
     { "name": "dialog_server_save", "value": "保存" },
 
     { "name": "session_connecting", "value": "正在连接…" },
+    { "name": "connection_direct", "value": "直连" },
+    { "name": "connection_direct_secure", "value": "直连 · 加密" },
+    { "name": "connection_relayed", "value": "中继" },
     { "name": "session_request_sent", "value": "已提交连接请求（远程画面尚未接通）" },
     { "name": "session_disconnect", "value": "断开连接" },
 

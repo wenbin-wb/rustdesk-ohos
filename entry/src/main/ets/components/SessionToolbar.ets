@@ -35,6 +35,13 @@ export struct SessionToolbar {
   @Prop status: ResourceStr = '';
   @Prop statusIsError: boolean = false;
   @Prop connected: boolean = false;
+  /**
+   * How the session is being carried, appended to the status line once connected.
+   *
+   * Empty until the core's connection_ready event arrives, which is what tells this from a
+   * relayed session: both say "connected", and only one of them is fast.
+   */
+  @Prop connectionKind: ResourceStr = '';
   @Prop keyboardOpen: boolean = false;
   /** Which quality and fit are in force, so the menu can mark them. */
   @Prop quality: string = QUALITY_BALANCED;
@@ -147,17 +154,41 @@ export struct SessionToolbar {
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
-      Text(this.status)
-        .fontSize($r('app.float.font_caption'))
-        .fontColor(this.statusIsError ? $r('app.color.danger') : $r('app.color.text_secondary'))
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
+      Row({ space: $r('app.float.space_xs') }) {
+        Text(this.status)
+          .fontSize($r('app.float.font_caption'))
+          .fontColor(this.statusIsError ? $r('app.color.danger') : $r('app.color.text_secondary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .flexShrink(1)
+        // How it is being carried, beside the state rather than in place of it: "connected" alone
+        // reads the same whether the picture came straight from the peer or by way of a relay.
+        if (this.connected && this.connectionKindIsSet()) {
+          Text('·')
+            .fontSize($r('app.float.font_caption'))
+            .fontColor($r('app.color.text_hint'))
+            .flexShrink(0)
+          Text(this.connectionKind)
+            .fontSize($r('app.float.font_caption'))
+            .fontColor($r('app.color.text_hint'))
+            .maxLines(1)
+            .flexShrink(0)
+        }
+      }
+      .width('100%')
     }
     .alignItems(HorizontalAlign.Start)
     .layoutWeight(1)
     // One statement to a screen reader: the dot is decoration, and the peer together with its
     // state belongs together.
     .accessibilityGroup(true)
+  }
+
+  /** Whether a transport has been reported yet. `@Prop ResourceStr` holds either kind. */
+  private connectionKindIsSet(): boolean {
+    return typeof this.connectionKind === 'string'
+      ? this.connectionKind.length > 0
+      : true;
   }
 
   /**
