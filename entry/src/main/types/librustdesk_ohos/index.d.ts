@@ -124,6 +124,8 @@ export const videoSetDisplayScale: (percent: number) => void;
 /// waits for this to become the scale it asked for before taking a pinch preview off.
 export const videoDrawnScalePercent: () => number;
 export const videoStop: () => void;
+/// Forget a session id so the same id can connect again.
+export const sessionForget: (sessionId: string) => void;
 export const videoSurfaceDetach: () => void;
 export const videoIsAttached: () => boolean;
 

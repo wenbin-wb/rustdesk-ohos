@@ -743,6 +743,21 @@ pub fn video_start(session_id: String, display: u32) -> String {
     surface::start(session_id, display as usize)
 }
 
+/// Forget a session id, so the same id can be connected again.
+///
+/// The core starts a connection once per session id. "Reconnect" reuses the id deliberately -- it
+/// keeps the window and everything else this page holds -- so the core has to be told the id is new
+/// again, or the start is silently ignored and the page waits for a connection nobody dialled.
+#[napi(js_name = "sessionForget")]
+pub fn session_forget(session_id: String) {
+    if let Some(id) = parse_session(&session_id) {
+        // Only the start bookkeeping is reset. The session object itself is kept: it is the one a
+        // new connection on this id needs, and forgetting it would leave `sessionStart` with
+        // nothing to start.
+        librustdesk::flutter_ffi::session_forget_ohos(id);
+    }
+}
+
 /// Stop rendering. The render thread exits on its next poll.
 #[napi(js_name = "videoStop")]
 pub fn video_stop() {

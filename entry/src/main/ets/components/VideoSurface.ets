@@ -210,6 +210,16 @@ export struct VideoSurface {
    */
   /** Whether a pinch owns the touch stream; the raw handler keeps off it while one does. */
   private pinching: boolean = false;
+  /**
+   * Whether the touch sequence in progress contained a pinch.
+   *
+   * `pinching` is cleared by the gesture's own end, and the raw touch stream reports its last Up
+   * separately -- with no guaranteed order between the two. When the Up arrived after that clear,
+   * the two-finger tap rule below saw "two fingers lifted without moving" and sent a right click:
+   * a pinch produced a context menu on the peer. This flag stays set until every finger is up, so
+   * the rest of that sequence is never read as a tap.
+   */
+  private pinchOwnedTouches: boolean = false;
   /** The scale a pinch started from, and the smallest it may leave the picture at, both in percent. */
   private pinchBase: number = 0;
   private pinchFloor: number = 0;
@@ -368,6 +378,7 @@ export struct VideoSurface {
               // and a pinch scrolled the desktop while it zoomed it -- which is most of what made
               // zooming feel like it was jumping around.
               this.pinching = true;
+              this.pinchOwnedTouches = true;
               const input = this.input;
               if (input) {
                 this.resetGestureState(input);
@@ -873,7 +884,11 @@ export struct VideoSurface {
 
     // A pinch owns the stream: these two fingers are zooming, not scrolling, and reading them here
     // as well both scrolled the desktop under the gesture and left half-finished state behind.
-    if (this.pinching) {
+    if (this.pinching || this.pinchOwnedTouches) {
+      if (fingersDown === 0) {
+        // Every finger is up: the sequence a pinch owned is over.
+        this.pinchOwnedTouches = false;
+      }
       return;
     }
 

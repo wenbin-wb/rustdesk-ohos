@@ -122,6 +122,7 @@ interface RustDeskNative {
   videoSetDisplayScale(percent: number): void;
   videoDrawnScalePercent(): number;
   videoStop(): void;
+  sessionForget(sessionId: string): void;
   videoSurfaceDetach(): void;
   videoIsAttached(): boolean;
   sessionGetDisplaySize(sessionId: string, display: number): DisplaySize | undefined;
@@ -661,6 +662,21 @@ export function mayDrainEvents(me: string): boolean {
     return true;
   }
   return eventOwnerStack[eventOwnerStack.length - 1] === me;
+}
+
+/**
+ * Forget a session id, so the same id can connect again.
+ *
+ * The core starts a connection once per id. Reconnecting reuses the id on purpose -- it keeps the
+ * rest of the page's state -- so the core has to be told first, or the start is ignored and the
+ * page waits for a connection nobody dialled.
+ */
+export function forgetSession(sessionId: string): void {
+  try {
+    native.sessionForget(sessionId);
+  } catch (e) {
+    // As above.
+  }
 }
 
 /** Drain the core's UI events. They carry status only; the picture comes from the surface. */

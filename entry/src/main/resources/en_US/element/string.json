@@ -1,7 +1,13 @@
 {
   "string": [
+    { "name": "home_scan", "value": "Scan a code" },
+    { "name": "session_disconnected_title", "value": "Disconnected" },
+    { "name": "session_disconnected_body", "value": "The remote connection has ended." },
+    { "name": "session_reconnect", "value": "Reconnect" },
+    { "name": "session_leave", "value": "Leave session" },
+    { "name": "session_error_title", "value": "Connection failed" },
     { "name": "session_gesture_hint_title", "value": "Gestures" },
-    { "name": "session_gesture_hint_body", "value": "One finger tap: left click\\nOne finger double tap: double click\\nOne finger hold: right click\\nHold then drag: drag\\nOne finger swipe: scroll\\nTwo fingers pinch: zoom\\nThree fingers tap: keyboard\\n\\nIn mouse mode a swipe only moves the pointer; it does not click." },
+    { "name": "session_gesture_hint_body", "value": "One finger tap: left click\nOne finger double tap: double click\nOne finger hold: right click\nHold then drag: drag\nOne finger swipe: scroll\nTwo fingers pinch: zoom\nThree fingers tap: keyboard\n\nIn mouse mode a swipe only moves the pointer; it does not click." },
     { "name": "session_gesture_hint_dismiss", "value": "Got it" },
     { "name": "session_shortcut_copy", "value": "Copy" },
     { "name": "session_shortcut_paste", "value": "Paste" },
@@ -14,7 +20,7 @@
     { "name": "settings_licence", "value": "Open-source licences" },
     { "name": "settings_licence_hint", "value": "AGPL-3.0 · unofficial client" },
     { "name": "licence_title", "value": "Open-source licences" },
-    { "name": "licence_body", "value": "This app is a HarmonyOS port of RustDesk, released under AGPL-3.0 and modified.\\n\\n· RustDesk core: AGPL-3.0. The core/ tree in this repository is a modified version of it.\\n· libsodium: ISC.\\n· Other Rust dependencies (tokio, rustls, hbb_common, ...): mostly MIT / Apache-2.0; the complete list is in Cargo.lock and each crate's LICENSE in the source repository.\\n\\nThis is an unofficial client and is not affiliated with the RustDesk maintainers. The name and marks belong to their owners and are used only to describe compatibility.\\n\\nCorresponding source, with every third-party licence text: https://github.com/wenbin-wb/rustdesk-ohos" },
+    { "name": "licence_body", "value": "This app is a HarmonyOS port of RustDesk, released under AGPL-3.0 and modified.\n\n· RustDesk core: AGPL-3.0. The core/ tree in this repository is a modified version of it.\n· libsodium: ISC.\n· Other Rust dependencies (tokio, rustls, hbb_common, ...): mostly MIT / Apache-2.0; the complete list is in Cargo.lock and each crate's LICENSE in the source repository.\n\nThis is an unofficial client and is not affiliated with the RustDesk maintainers. The name and marks belong to their owners and are used only to describe compatibility.\n\nCorresponding source, with every third-party licence text: https://github.com/wenbin-wb/rustdesk-ohos" },
     { "name": "licence_source", "value": "Source and licence texts" },
     { "name": "session_resolution", "value": "Resolution" },
     { "name": "session_zoom_limit", "value": "Already at fit-to-screen" },

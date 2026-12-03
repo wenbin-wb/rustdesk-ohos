@@ -16,7 +16,7 @@ import { ClipboardBridge } from '../platform/ClipboardBridge';
 import { ConfigManager } from '../platform/ConfigStorage';
 import {
   sessionAdd, sessionStart, sessionClose, sessionLogin, pollUiEvents, drawnScalePercent,
-  pushEventOwner, popEventOwner,
+  pushEventOwner, popEventOwner, forgetSession,
   getConnectStatus, getLastRemoteId, translateCore, DisplaySize
 } from '../platform/RustDeskBridge';
 import { RemoteInput, noModifiers, Modifiers, desktopScale } from '../platform/RemoteInput';
@@ -358,6 +358,17 @@ export struct RemoteSessionPage {
    * A ResourceStr rather than a string because the page's own messages are resource strings and
    * the core's are plain text. The two flags below exist because a Resource has no length to test.
    */
+  /**
+   * Why the session ended, when it ended without the user asking.
+   *
+   * `close` used to be reported as a status line in the toolbar -- which fades out after four
+   * seconds and leaves the user looking at a frozen picture with no way to act. The peer saying
+   * goodbye is the one moment the session cannot recover from on its own, so it gets an answer.
+   */
+  @State private disconnectedOpen: boolean = false;
+  @State private disconnectReason: ResourceStr = $r('app.string.session_disconnected_body');
+  /** Whether this page is taking the session down itself, so its `close` is expected. */
+  private closing: boolean = false;
   /** Whether the one-time gesture guide is up. */
   @State private gestureGuide: boolean = false;
   /** The peer's pointer is described once per install; see ConfigManager.gestureGuideShown. */
@@ -647,6 +658,7 @@ export struct RemoteSessionPage {
     // Release in the same order the session was built: stop the picture, then the session, then
     // forget the id so a later connect on the same peer starts clean.
     if (this.sessionId.length > 0) {
+      this.closing = true;
       sessionClose(this.sessionId);
       this.sessionId = '';
     }
@@ -673,6 +685,41 @@ export struct RemoteSessionPage {
     }
     const h = hex.join('');
     return `${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}`;
+  }
+
+  /**
+   * Try the same session again.
+   *
+   * A peer that dropped -- a network change, a machine going to sleep, the peer's own service
+   * restarting -- is usually reachable a moment later, and the id, the password and every option
+   * are already known here. Closing and reopening the page would lose all of it and put the user
+   * back in the address book.
+   *
+   * Order matters: the core starts a connection once per session id, so it has to be told the id is
+   * new before the start, or the start is quietly ignored and this page waits for nothing.
+   */
+  private reconnect(): void {
+    this.disconnectedOpen = false;
+    if (this.sessionId.length === 0) {
+      return;
+    }
+    try {
+      sessionClose(this.sessionId);
+      forgetSession(this.sessionId);
+      // The old session's events must not be mistaken for this attempt's.
+      this.pollEvents();
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'could not reset the session: %{public}s', JSON.stringify(e));
+    }
+    this.firstFrame = false;
+    this.statusReported = false;
+    this.statusIsError = false;
+    this.report($r('app.string.session_connecting'), false);
+    // A fresh render loop: the old one exited when the session closed.
+    // A new render loop: the old one exited when the session closed. The surface is still bound to
+    // the session id, which is unchanged, so the picture comes back without touching it.
+    sessionAdd(this.sessionId, this.rawTarget(), this.password, this.passwordIsShared);
+    sessionStart(this.sessionId, this.rawTarget());
   }
 
   /**
@@ -980,7 +1027,13 @@ export struct RemoteSessionPage {
       const events = pollUiEvents();
       for (const e of events) {
         if (e === 'close') {
-          this.report($r('app.string.session_status_closed'), false);
+          // The peer's end of the connection is gone. Nothing on this page can bring it back by
+          // waiting, so it stops pretending: the status line is replaced by a question with an
+          // answer attached. A close this page caused itself (`closing`) is not worth asking about.
+          this.report($r('app.string.session_status_closed'), true);
+          if (!this.closing && this.sessionId.length > 0) {
+            this.disconnectedOpen = true;
+          }
         } else if (e.startsWith('rgba:')) {
           // A frame is on its way into the surface, so the session is up -- which is also the only
           // proof that the last password was accepted, and therefore the moment to remember it.
@@ -1702,6 +1755,18 @@ export struct RemoteSessionPage {
    * said in words, once per gesture.
    */
   /**
+   * Leave the session for good, without asking again.
+   *
+   * The confirmation belongs on the power button, where a mis-tap is one control away. This is the
+   * path taken after the user has already been told the connection is gone and chosen to leave.
+   */
+  private requestClose(): void {
+    if (this.onDisconnect) {
+      this.onDisconnect();
+    }
+  }
+
+  /**
    * Show the gesture guide the first time a picture actually appears.
    *
    * The gestures this app uses are not discoverable: there is no button for "hold to right click",
@@ -1982,6 +2047,50 @@ export struct RemoteSessionPage {
         // the surface, the surface's touch handler is never entered -- whatever hit test mode that
         // sibling carries. A disabled node is not a candidate at all.
         .enabled(false)
+
+      if (this.disconnectedOpen) {
+        Column({ space: 12 }) {
+          Text($r('app.string.session_disconnected_title'))
+            .fontSize($r('app.float.font_title'))
+            .fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.text_title'))
+          // The core's own wording for why, when it had one; otherwise the plain fact.
+          Text(this.disconnectReason)
+            .fontSize($r('app.float.font_body'))
+            .fontColor($r('app.color.text_body'))
+            .lineHeight(22)
+          Row({ space: 12 }) {
+            Button($r('app.string.session_leave'))
+              .layoutWeight(1)
+              .height(44)
+              .fontSize($r('app.float.font_body'))
+              .backgroundColor($r('app.color.bg_subtle'))
+              .fontColor($r('app.color.text_body'))
+              .borderRadius($r('app.float.radius_control'))
+              .onClick(() => {
+                this.disconnectedOpen = false;
+                this.requestClose();
+              })
+            Button($r('app.string.session_reconnect'))
+              .layoutWeight(1)
+              .height(44)
+              .fontSize($r('app.float.font_body'))
+              .backgroundColor($r('app.color.brand'))
+              .fontColor($r('app.color.on_brand'))
+              .borderRadius($r('app.float.radius_control'))
+              .onClick(() => {
+                this.reconnect();
+              })
+          }
+          .width('100%')
+        }
+        .alignItems(HorizontalAlign.Start)
+        .padding(16)
+        .backgroundColor($r('app.color.dialog_bg'))
+        .borderRadius($r('app.float.radius_sheet'))
+        .margin({ left: 24, right: 24 })
+        .accessibilityGroup(true)
+      }
 
       if (this.gestureGuide) {
         Column({ space: 12 }) {

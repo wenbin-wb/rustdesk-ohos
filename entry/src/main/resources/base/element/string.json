@@ -1,7 +1,13 @@
 {
   "string": [
+    { "name": "home_scan", "value": "扫描二维码填入 ID" },
+    { "name": "session_disconnected_title", "value": "连接已断开" },
+    { "name": "session_disconnected_body", "value": "远端连接已经结束。" },
+    { "name": "session_reconnect", "value": "重新连接" },
+    { "name": "session_leave", "value": "退出会话" },
+    { "name": "session_error_title", "value": "连接失败" },
     { "name": "session_gesture_hint_title", "value": "手势说明" },
-    { "name": "session_gesture_hint_body", "value": "单指轻点：左键单击\\n单指连点两下：双击\\n单指长按：右键\\n长按后拖动：拖拽\\n单指滑动：滚轮\\n双指捏合：缩放画面\\n三指轻点：键盘面板\\n\\n鼠标模式下滑动只移动指针，不会点击。" },
+    { "name": "session_gesture_hint_body", "value": "单指轻点：左键单击\n单指连点两下：双击\n单指长按：右键\n长按后拖动：拖拽\n单指滑动：滚轮\n双指捏合：缩放画面\n三指轻点：键盘面板\n\n鼠标模式下滑动只移动指针，不会点击。" },
     { "name": "session_gesture_hint_dismiss", "value": "知道了" },
     { "name": "session_shortcut_copy", "value": "复制" },
     { "name": "session_shortcut_paste", "value": "粘贴" },
@@ -14,7 +20,7 @@
     { "name": "settings_licence", "value": "开源许可与第三方声明" },
     { "name": "settings_licence_hint", "value": "AGPL-3.0 · 非官方客户端" },
     { "name": "licence_title", "value": "开源许可与声明" },
-    { "name": "licence_body", "value": "本应用是基于 RustDesk 的鸿蒙移植，按 AGPL-3.0 授权发布，并对其做了修改。\\n\\n· RustDesk 核心：AGPL-3.0，本仓库 core/ 为其修改版本；\\n· libsodium：ISC 许可；\\n· 其余 Rust 依赖（tokio、rustls、hbb_common 等）：多为 MIT / Apache-2.0，完整清单见源码仓库的 Cargo.lock 与各 crate 的 LICENSE。\\n\\n本应用是非官方客户端，与 RustDesk 项目维护者无隶属关系；RustDesk 名称与标识归其权利人所有，此处仅用于说明兼容性。\\n\\n对应源码（含全部第三方许可原文）：https://github.com/wenbin-wb/rustdesk-ohos" },
+    { "name": "licence_body", "value": "本应用是基于 RustDesk 的鸿蒙移植，按 AGPL-3.0 授权发布，并对其做了修改。\n\n· RustDesk 核心：AGPL-3.0，本仓库 core/ 为其修改版本；\n· libsodium：ISC 许可；\n· 其余 Rust 依赖（tokio、rustls、hbb_common 等）：多为 MIT / Apache-2.0，完整清单见源码仓库的 Cargo.lock 与各 crate 的 LICENSE。\n\n本应用是非官方客户端，与 RustDesk 项目维护者无隶属关系；RustDesk 名称与标识归其权利人所有，此处仅用于说明兼容性。\n\n对应源码（含全部第三方许可原文）：https://github.com/wenbin-wb/rustdesk-ohos" },
     { "name": "licence_source", "value": "查看源码与许可原文" },
     { "name": "session_zoom_limit", "value": "已缩小到适应屏幕" },
     { "name": "entry_desc", "value": "RD远控：兼容 RustDesk 的鸿蒙远程桌面" },

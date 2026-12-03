@@ -15,6 +15,7 @@ import { SectionCard } from './SectionCard';
 import { PeerCard } from './PeerCard';
 import { ChipGroup, ChipGroupItemOptions } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
+import { scanBarcode, scanCore } from '@kit.ScanKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { getMyId, LanPeer, getLanPeerList } from '../platform/RustDeskBridge';
 import { ConfigManager, StoredPeer } from '../platform/ConfigStorage';
@@ -41,6 +42,8 @@ export struct RemoteTab {
   onOpenServerSettings: () => void = () => {};
 
   @State private remoteIdInput: string = '';
+  /** Whether the ID scanner is up. */
+  @State private scanning: boolean = false;
   @State private myId: string = '';
   @State private connectionStatus: ResourceStr = $r('app.string.status_ready');
   @State private subTab: number = 0;
@@ -233,6 +236,39 @@ export struct RemoteTab {
    * isConnecting was removed with it: it was set true and false in the same synchronous block,
    * so it could never be observed true and the button it gated never actually disabled.
    */
+  /**
+   * Read a peer ID from a code.
+   *
+   * The ID is what the other side puts on screen, and typing nine digits off a monitor is both slow
+   * and easy to get wrong. The code carries the bare digits -- see the QR sheet the local ID is
+   * shown as -- so whatever is scanned is stripped of spaces and kept as the field's value.
+   */
+  private scanId(): void {
+    this.scanning = true;
+    try {
+      // The promise form: the callback form takes an AsyncCallback, which is (err, data) and not
+      // the (result) shape this used to be written as.
+      scanBarcode.startScanForResult(getContext(this) as common.Context, {
+        scanTypes: [scanCore.ScanType.ALL],
+        enableMultiMode: false,
+        enableAlbum: true
+      }).then((result: scanBarcode.ScanResult) => {
+        this.scanning = false;
+        const digits = (result.originalValue ?? '').replace(/\s+/g, '');
+        if (digits.length > 0) {
+          this.remoteIdInput = digits;
+        }
+      }).catch((e: Object) => {
+        this.scanning = false;
+        // A cancelled scan lands here too, which is not an error worth reporting.
+        hilog.info(DOMAIN, TAG, 'scan finished without a result: %{public}s', JSON.stringify(e));
+      });
+    } catch (e) {
+      this.scanning = false;
+      hilog.warn(DOMAIN, TAG, 'no scanner on this device: %{public}s', JSON.stringify(e));
+    }
+  }
+
   private submit(): void {
     const raw = this.remoteIdInput.replace(/\s+/g, '');
     if (raw.length === 0) {
@@ -268,20 +304,40 @@ export struct RemoteTab {
         // formatId() in onChange did -- rewrites the field the user is typing into, moves the
         // caret to the end, and can disagree with the numeric input filter about the contents.
         // A dropped or transposed digit here means connecting to a different machine.
-        TextInput({ placeholder: $r('app.string.home_id_placeholder'), text: this.remoteIdInput })
-          .type(InputType.Number)
+        //
+        // The scan button sits inside the field's trailing corner: it fills the same number, so
+        // making the user type nine digits off another screen is the slowest way to do it.
+        Row({ space: 8 }) {
+          TextInput({ placeholder: $r('app.string.home_id_placeholder'), text: this.remoteIdInput })
+            .type(InputType.Number)
+            .layoutWeight(1)
+            .height(48)
+            .fontSize($r('app.float.font_subtitle'))
+            .borderRadius($r('app.float.radius_control'))
+            .backgroundColor($r('app.color.bg_subtle'))
+            .placeholderColor($r('app.color.text_hint'))
+            .accessibilityText($r('app.string.home_id_placeholder'))
+            .onChange((value: string) => {
+              this.remoteIdInput = value.replace(/\s+/g, '');
+            })
+            .onSubmit(() => {
+              this.submit();
+            })
+          Button() {
+            SymbolGlyph($r('sys.symbol.camera'))
+              .fontSize(22)
+              .fontColor([$r('app.color.brand')])
+          }
+          .width(48)
           .height(48)
-          .fontSize($r('app.float.font_subtitle'))
-          .borderRadius($r('app.float.radius_control'))
           .backgroundColor($r('app.color.bg_subtle'))
-          .placeholderColor($r('app.color.text_hint'))
-          .accessibilityText($r('app.string.home_id_placeholder'))
-          .onChange((value: string) => {
-            this.remoteIdInput = value.replace(/\s+/g, '');
+          .borderRadius($r('app.float.radius_control'))
+          .accessibilityText($r('app.string.home_scan'))
+          .onClick(() => {
+            this.scanId();
           })
-          .onSubmit(() => {
-            this.submit();
-          })
+        }
+        .width('100%')
 
         // One action. A "传输文件" button sat beside this one and did nothing when tapped: its
         // handler was an empty function, because no file-transfer UI was ever built behind it.
