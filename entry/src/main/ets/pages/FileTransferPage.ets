@@ -636,7 +636,7 @@ export struct FileTransferPage {
 
       TextInput({ text: this.nameInput, placeholder: $r('app.string.files_name_hint') })
         .width('100%')
-        .height(44)
+        .height($r('app.float.touch_target_min'))
         .fontSize($r('app.float.font_body'))
         .borderRadius($r('app.float.radius_control'))
         .backgroundColor($r('app.color.input_bg'))
@@ -647,7 +647,7 @@ export struct FileTransferPage {
 
       Button($r('app.string.confirm'))
         .width('100%')
-        .height(44)
+        .height($r('app.float.touch_target_min'))
         .fontSize($r('app.float.font_body'))
         .backgroundColor($r('app.color.brand'))
         .fontColor($r('app.color.on_brand'))
@@ -699,8 +699,8 @@ export struct FileTransferPage {
           .fontSize($r('app.float.font_title'))
           .fontColor([$r('app.color.text_title')])
       }
-      .width(40)
-      .height(40)
+      .width($r('app.float.control_height'))
+      .height($r('app.float.control_height'))
       .borderRadius($r('app.float.radius_control'))
       .backgroundColor($r('app.color.bg_card'))
       .accessibilityText($r('app.string.files_up'))
@@ -720,8 +720,8 @@ export struct FileTransferPage {
           .fontSize($r('app.float.font_title'))
           .fontColor([$r('app.color.text_title')])
       }
-      .width(40)
-      .height(40)
+      .width($r('app.float.control_height'))
+      .height($r('app.float.control_height'))
       .borderRadius($r('app.float.radius_control'))
       .backgroundColor($r('app.color.bg_card'))
       .accessibilityText($r('app.string.files_new_folder'))
@@ -737,8 +737,8 @@ export struct FileTransferPage {
           .fontSize($r('app.float.font_title'))
           .fontColor([$r('app.color.text_title')])
       }
-      .width(40)
-      .height(40)
+      .width($r('app.float.control_height'))
+      .height($r('app.float.control_height'))
       .borderRadius($r('app.float.radius_control'))
       .backgroundColor($r('app.color.bg_card'))
       .accessibilityText($r('app.string.files_close'))
@@ -767,7 +767,7 @@ export struct FileTransferPage {
   private sideButton(label: Resource, value: string) {
     Button(label)
       .layoutWeight(1)
-      .height(38)
+      .height($r('app.float.control_height'))
       .fontSize($r('app.float.font_caption'))
       .backgroundColor(this.side === value ? $r('app.color.brand') : $r('app.color.bg_card'))
       .fontColor(this.side === value ? $r('app.color.on_brand') : $r('app.color.text_title'))
@@ -876,7 +876,7 @@ export struct FileTransferPage {
               .fontColor($r('app.color.on_brand'))
           }
         }
-        .height(40)
+        .height($r('app.float.control_height'))
         .padding({ left: $r('app.float.space_lg'), right: $r('app.float.space_lg') })
         .backgroundColor($r('app.color.brand'))
         .borderRadius($r('app.float.radius_control'))

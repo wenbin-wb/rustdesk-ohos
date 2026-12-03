@@ -137,7 +137,7 @@ export struct LoginDialog {
         ? $r('app.string.dialog_login_submitting')
         : $r('app.string.dialog_login_submit'))
         .width('100%')
-        .height(42)
+        .height($r('app.float.control_height'))
         .fontSize($r('app.float.font_body'))
         .fontWeight(FontWeight.Medium)
         .backgroundColor($r('app.color.brand'))

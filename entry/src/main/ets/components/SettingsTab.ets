@@ -779,8 +779,8 @@ export struct SettingsTab {
   private buildAvatar() {
     if (this.avatarSource().length > 0) {
       Image(this.avatarSource())
-        .width(44)
-        .height(44)
+        .width($r('app.float.touch_target_min'))
+        .height($r('app.float.touch_target_min'))
         .borderRadius(22)
         .objectFit(ImageFit.Cover)
         .flexShrink(0)
@@ -788,8 +788,8 @@ export struct SettingsTab {
         .accessibilityLevel('no')
     } else {
       Text(this.initialOf(this.accountTitle()))
-        .width(44)
-        .height(44)
+        .width($r('app.float.touch_target_min'))
+        .height($r('app.float.touch_target_min'))
         .borderRadius(22)
         .backgroundColor($r('app.color.brand'))
         .fontColor($r('app.color.on_brand'))

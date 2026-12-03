@@ -2031,8 +2031,8 @@ export struct RemoteSessionPage {
       if (!this.firstFrame) {
         Column({ space: $r('app.float.space_lg') }) {
           LoadingProgress()
-            .width(48)
-            .height(48)
+            .width($r('app.float.field_height'))
+            .height($r('app.float.field_height'))
             .color($r('app.color.on_brand'))
           Text(this.status)
             .fontSize($r('app.float.font_body'))
@@ -2107,7 +2107,7 @@ export struct RemoteSessionPage {
           Row({ space: $r('app.float.space_md') }) {
             Button($r('app.string.session_leave'))
               .layoutWeight(1)
-              .height(44)
+              .height($r('app.float.touch_target_min'))
               .fontSize($r('app.float.font_body'))
               .backgroundColor($r('app.color.bg_subtle'))
               .fontColor($r('app.color.text_body'))
@@ -2118,7 +2118,7 @@ export struct RemoteSessionPage {
               })
             Button($r('app.string.session_reconnect'))
               .layoutWeight(1)
-              .height(44)
+              .height($r('app.float.touch_target_min'))
               .fontSize($r('app.float.font_body'))
               .backgroundColor($r('app.color.brand'))
               .fontColor($r('app.color.on_brand'))
@@ -2149,7 +2149,7 @@ export struct RemoteSessionPage {
             .lineHeight(22)
           Button($r('app.string.session_gesture_hint_dismiss'))
             .width('100%')
-            .height(44)
+            .height($r('app.float.touch_target_min'))
             .fontSize($r('app.float.font_body'))
             .backgroundColor($r('app.color.brand'))
             .fontColor($r('app.color.on_brand'))
@@ -2330,7 +2330,7 @@ export struct RemoteSessionPage {
 
       TextInput({ placeholder: $r('app.string.dialog_password_placeholder'), text: this.passwordInput })
         .type(InputType.Password)
-        .height(48)
+        .height($r('app.float.field_height'))
         .fontSize($r('app.float.font_subtitle'))
         .borderRadius($r('app.float.radius_control'))
         .backgroundColor($r('app.color.input_bg'))
@@ -2345,7 +2345,7 @@ export struct RemoteSessionPage {
       Row({ space: $r('app.float.space_md') }) {
         Button($r('app.string.common_cancel'))
           .layoutWeight(1)
-          .height(44)
+          .height($r('app.float.touch_target_min'))
           .backgroundColor($r('app.color.bg_subtle'))
           .fontColor($r('app.color.text_body'))
           .borderRadius($r('app.float.radius_control'))
@@ -2355,7 +2355,7 @@ export struct RemoteSessionPage {
 
         Button($r('app.string.common_confirm'))
           .layoutWeight(1.4)
-          .height(44)
+          .height($r('app.float.touch_target_min'))
           .fontWeight(FontWeight.Medium)
           .backgroundColor($r('app.color.brand'))
           .fontColor($r('app.color.on_brand'))
@@ -2488,7 +2488,7 @@ export struct RemoteSessionPage {
 
       Button($r('app.string.action_note_send'))
         .width('100%')
-        .height(44)
+        .height($r('app.float.touch_target_min'))
         .fontSize($r('app.float.font_body'))
         .backgroundColor($r('app.color.brand'))
         .fontColor($r('app.color.on_brand'))
@@ -2842,7 +2842,7 @@ export struct RemoteSessionPage {
             }
           }
           .width('100%')
-          .height(48)
+          .height($r('app.float.field_height'))
           .padding({ left: 16, right: 16 })
           .onClick(() => {
             row.action();
@@ -2935,8 +2935,8 @@ export struct RemoteSessionPage {
       Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {
         ForEach(this.displays, (item: PeerDisplay, index: number) => {
           Button((index + 1).toString())
-            .width(48)
-            .height(48)
+            .width($r('app.float.field_height'))
+            .height($r('app.float.field_height'))
             .margin(4)
             .fontSize($r('app.float.font_body'))
             .backgroundColor(index === this.currentDisplay
@@ -3275,7 +3275,7 @@ export struct RemoteSessionPage {
               })
           }
           .width('100%')
-          .height(48)
+          .height($r('app.float.field_height'))
           .padding({ left: 16, right: 16 })
         }
       }, (option: SessionOption) => option.name)
@@ -3295,7 +3295,7 @@ export struct RemoteSessionPage {
   private buildKeyboardPanel() {
     Column({ space: $r('app.float.space_md') }) {
       TextInput({ text: this.typed, placeholder: $r('app.string.session_keyboard_hint') })
-        .height(44)
+        .height($r('app.float.touch_target_min'))
         .fontSize($r('app.float.font_body'))
         .borderRadius($r('app.float.radius_control'))
         .backgroundColor($r('app.color.input_bg'))
@@ -3324,7 +3324,7 @@ export struct RemoteSessionPage {
         ForEach(SHORTCUTS, (item: Shortcut) => {
           Button(item.label)
             .layoutWeight(1)
-            .height(40)
+            .height($r('app.float.control_height'))
             .fontSize($r('app.float.font_caption'))
             .backgroundColor($r('app.color.bg_subtle'))
             .fontColor($r('app.color.text_body'))
@@ -3341,7 +3341,7 @@ export struct RemoteSessionPage {
         ForEach(['Ctrl', 'Alt', 'Shift'], (label: string) => {
           Button(label)
             .layoutWeight(1)
-            .height(40)
+            .height($r('app.float.control_height'))
             .fontSize($r('app.float.font_caption'))
             .backgroundColor(this.modifierOn(label) ? $r('app.color.brand') : $r('app.color.bg_subtle'))
             .fontColor(this.modifierOn(label) ? $r('app.color.on_brand') : $r('app.color.text_body'))
@@ -3356,7 +3356,7 @@ export struct RemoteSessionPage {
       Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Center }) {
         ForEach(SPECIAL_KEYS, (name: string) => {
           Button(this.keyLabel(name))
-            .height(38)
+            .height($r('app.float.control_height'))
             .margin(3)
             .fontSize($r('app.float.font_caption'))
             .backgroundColor($r('app.color.bg_subtle'))

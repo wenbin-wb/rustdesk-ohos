@@ -126,7 +126,7 @@ export struct PasswordDialog {
       Row({ space: $r('app.float.space_md') }) {
         Button($r('app.string.common_cancel'))
           .layoutWeight(1)
-          .height(42)
+          .height($r('app.float.control_height'))
           .fontSize($r('app.float.font_body'))
           .backgroundColor($r('app.color.bg_subtle'))
           .fontColor($r('app.color.text_body'))
@@ -137,7 +137,7 @@ export struct PasswordDialog {
 
         Button($r('app.string.devices_connect'))
           .layoutWeight(1.4)
-          .height(42)
+          .height($r('app.float.control_height'))
           .fontSize($r('app.float.font_body'))
           .fontWeight(FontWeight.Medium)
           .backgroundColor($r('app.color.brand'))

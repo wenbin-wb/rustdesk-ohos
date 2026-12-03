@@ -165,7 +165,7 @@ export struct ServerSettingsDialog {
       Row({ space: $r('app.float.space_md') }) {
         Button($r('app.string.dialog_server_reset'))
           .layoutWeight(1)
-          .height(40)
+          .height($r('app.float.control_height'))
           .fontSize($r('app.float.font_body'))
           .backgroundColor($r('app.color.bg_subtle'))
           .fontColor($r('app.color.text_body'))
@@ -184,7 +184,7 @@ export struct ServerSettingsDialog {
 
         Button($r('app.string.dialog_server_save'))
           .layoutWeight(1)
-          .height(40)
+          .height($r('app.float.control_height'))
           .fontSize($r('app.float.font_body'))
           .fontWeight(FontWeight.Medium)
           .backgroundColor($r('app.color.brand'))
