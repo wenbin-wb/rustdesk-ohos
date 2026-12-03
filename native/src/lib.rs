@@ -1134,6 +1134,33 @@ pub fn main_peer_has_password(id: String) -> bool {
     librustdesk::flutter_ffi::main_peer_has_password(id)
 }
 
+/// Forget everything stored against a peer on this device: its alias, note and saved password.
+///
+/// This is the local half of "remove this device". It touches only this device's own store; the
+/// account's address book lives on the server and is deleted through the API (see
+/// `AccountService.deleteAddressBookPeers`), exactly as the desktop client splits the two. The app
+/// is a client, not a host, so there is nothing else about the peer to forget here.
+#[napi(js_name = "mainRemovePeer")]
+pub fn main_remove_peer(id: String) {
+    librustdesk::flutter_ffi::main_remove_peer(id)
+}
+
+/// The favourited peer ids.
+///
+/// Needed as a read so a favourite can be removed by rewriting the list: the core's
+/// `main_store_fav` replaces the whole set, and the HarmonyOS client has no global event stream to
+/// learn the current set from.
+#[napi(js_name = "mainGetFavPeerIds")]
+pub fn main_get_fav_peer_ids() -> Vec<String> {
+    librustdesk::flutter_ffi::main_get_fav()
+}
+
+/// Replace the favourited peer ids.
+#[napi(js_name = "mainStoreFavPeerIds")]
+pub fn main_store_fav_peer_ids(ids: Vec<String>) {
+    librustdesk::flutter_ffi::main_store_fav(ids)
+}
+
 /// A per-peer option. Keys are the core's, as with the global options.
 #[napi(js_name = "mainGetPeerOption")]
 pub fn main_get_peer_option(id: String, key: String) -> String {

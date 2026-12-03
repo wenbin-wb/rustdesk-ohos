@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: AGPL-3.0
  */
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { EmptyState } from '../components/ui/EmptyState';
 import { Breakpoint, observeBreakpoint, maxContentWidth } from '../common/Breakpoint';
 import {
   addFileTransferSession, readRemoteDir, readLocalDir, sendFiles,
@@ -822,13 +823,24 @@ export struct FileTransferPage {
 
       if (this.entries.length === 0) {
         ListItem() {
-          Column() {
-            Text(this.busy ? $r('app.string.files_loading') : $r('app.string.files_empty'))
-              .fontSize($r('app.float.font_body'))
-              .fontColor($r('app.color.text_secondary'))
+          // The shared empty state, as on every other list. This was a single line of grey text:
+          // no symbol, no card, and -- in a page whose whole purpose is moving files -- no word
+          // about what to do next. While a directory is being read it says so instead, so a slow
+          // read does not look like an empty folder.
+          if (this.busy) {
+            EmptyState({
+              icon: $r('sys.symbol.clock'),
+              title: $r('app.string.files_loading'),
+              compact: true
+            })
+          } else {
+            EmptyState({
+              icon: $r('sys.symbol.folder'),
+              title: $r('app.string.files_empty'),
+              hint: $r('app.string.files_empty_hint'),
+              compact: true
+            })
           }
-          .width('100%')
-          .padding(32)
         }
       }
     }

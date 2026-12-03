@@ -66,6 +66,17 @@ export const mainLoadPeers: (filter: string) => string;
 export const mainSetPeerAlias: (id: string, alias: string) => void;
 export const mainPeerExists: (id: string) => boolean;
 export const mainPeerHasPassword: (id: string) => boolean;
+/**
+ * Forget this device's local record of a peer: alias, note and saved password.
+ *
+ * The account's address book is separate and lives on the server; deleting from it goes through
+ * the API, as `deleteAddressBookPeers` in AccountService does.
+ */
+export const mainRemovePeer: (id: string) => void;
+/** Favourite peer ids, for rewriting the set when one is removed. */
+export const mainGetFavPeerIds: () => string[];
+/** Replace the favourite peer ids. */
+export const mainStoreFavPeerIds: (ids: string[]) => void;
 export const mainGetPeerOption: (id: string, key: string) => string;
 export const mainSetPeerOption: (id: string, key: string, value: string) => void;
 export const isDisableAb: () => boolean;

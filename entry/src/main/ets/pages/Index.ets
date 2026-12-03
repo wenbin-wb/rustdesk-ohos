@@ -24,7 +24,8 @@ import {
 import { curves } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { Breakpoint, observeBreakpoint, usesSideNavigation, pagePadding, maxContentWidth } from '../common/Breakpoint';
-import { RemoteTab, formatId } from '../components/RemoteTab';
+import { RemoteTab } from '../components/RemoteTab';
+import { idKey } from '../common/PeerId';
 import { AddressBookTab, ADDRESS_BOOK_SEARCH_KEY } from '../components/AddressBookTab';
 import { SettingsTab } from '../components/SettingsTab';
 import { ServerSettingsDialog } from './ServerSettingsDialog';
@@ -516,11 +517,18 @@ struct Index {
   private beginConnect(targetId: string): void {
     this.connectedTargetId = targetId;
     const config = ConfigManager.getInstance();
-    const rawId = targetId.replace(/\s+/g, '');
+    const rawId = idKey(targetId);
+    // Stored with the bare id and with the hostname left empty.
+    //
+    // This used to store the *grouped* id as `id` and the bare one as `hostname`, so Recent showed
+    // "174 361 862 1" as the title and "1743618621 · 174 361 862 1" underneath -- the same number
+    // twice -- while the address book named the same machine. A recent entry is only a record of
+    // the id that was typed; its name comes from the account book, which the row builder looks up
+    // by this id. Writing a placeholder hostname here would shadow that lookup.
     const peer: StoredPeer = {
-      id: formatId(rawId),
+      id: rawId,
       username: '',
-      hostname: rawId,
+      hostname: '',
       alias: '',
       platform: '',
       lastConnectedTime: Date.now()
@@ -1158,6 +1166,11 @@ struct Index {
           contentTopInset: CONTENT_TOP_INSET,
           onConnect: (targetId: string) => {
             this.beginConnect(targetId);
+          },
+          // The remote tab's recent list reads the same local store the address book just
+          // cleared, and a TabContent stays alive after its first build.
+          onPeerRemoved: () => {
+            this.peersRevision++;
           }
         })
           .width('100%')

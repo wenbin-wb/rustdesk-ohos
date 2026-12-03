@@ -21,8 +21,11 @@
  */
 
 import { ConfigManager, UserProfile, ThemeChoice } from '../platform/ConfigStorage';
-import { getCoreVersion, getBridgeVersion, getCoreBuildDate, getApiServer } from '../platform/RustDeskBridge';
+import {
+  getCoreVersion, getBridgeVersion, getCoreBuildDate, getApiServer, getOption, setOption
+} from '../platform/RustDeskBridge';
 import { common } from '@kit.AbilityKit';
+import { promptAction } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { applyTheme } from '../platform/ThemeService';
 
@@ -37,6 +40,25 @@ const TAG = 'RustDeskSettings';
  * cards by.
  */
 const LIST_GAP = 12;
+
+/**
+ * The core's option keys for the two preferences this page can actually set.
+ *
+ * The strings are the core's, not this page's: the same key is read by the client when it builds
+ * a session, so writing it here is what makes the next connection behave differently.
+ */
+const OPTION_DISABLE_CLIPBOARD = 'disable-clipboard';
+const OPTION_LOCK_AFTER_SESSION_END = 'lock-after-session-end';
+
+/** A core boolean option as the string the core stores it in. */
+function optionValue(on: boolean): string {
+  return on ? 'Y' : 'N';
+}
+
+/** Whether a core boolean option, as stored, is on. */
+function isOptionOn(stored: string): boolean {
+  return stored === 'Y' || stored === 'true';
+}
 
 @Component
 export struct SettingsTab {
@@ -58,6 +80,16 @@ export struct SettingsTab {
   @State private themePickerOpen: boolean = false;
   @State private licenceOpen: boolean = false;
 
+  /**
+   * The two session preferences that outlive a session.
+   *
+   * They are the core's own options, not a settings-page copy of them: the session's switch and
+   * this one read and write the same keys, so the two screens cannot disagree, and a choice made
+   * here is in force for the next connection without being re-applied.
+   */
+  @State private clipboardOff: boolean = false;
+  @State private lockAfterEnd: boolean = false;
+
   aboutToAppear(): void {
     // The row has to show what was chosen, not this component's default: the theme is applied to
     // the application at launch, so a page that reported "follow system" while the app was dark
@@ -77,6 +109,17 @@ export struct SettingsTab {
       this.apiServer = getApiServer();
       } catch (e) {
       hilog.warn(DOMAIN, TAG, 'core versions unavailable: %{public}s', JSON.stringify(e));
+    }
+
+    // Read from the core's own option store, not from a preference of this page: these are the
+    // values a session acts on, and a switch here has to change that behaviour rather than record
+    // an intention. The toggle API needs a live session; the option store does not, and it is what
+    // the core falls back to when a session has no explicit value.
+    try {
+      this.clipboardOff = isOptionOn(getOption(OPTION_DISABLE_CLIPBOARD));
+      this.lockAfterEnd = isOptionOn(getOption(OPTION_LOCK_AFTER_SESSION_END));
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'session preferences unavailable: %{public}s', JSON.stringify(e));
     }
   }
 
@@ -137,10 +180,37 @@ export struct SettingsTab {
       .divider(this.rowDivider())
 
       ListItem() {
+        this.sectionHeader($r('app.string.settings_behaviour'))
+      }
+      ListItemGroup({ style: ListItemGroupStyle.CARD }) {
+        ListItem() {
+          this.switchRow($r('app.string.settings_clipboard'), this.clipboardOff,
+            $r('app.string.settings_clipboard_hint'),
+            (on: boolean) => {
+              this.setPreference(OPTION_DISABLE_CLIPBOARD, on,
+                (stored: boolean) => { this.clipboardOff = stored; });
+            })
+        }
+        ListItem() {
+          this.switchRow($r('app.string.settings_lock_after_end'), this.lockAfterEnd,
+            $r('app.string.settings_lock_after_end_hint'),
+            (on: boolean) => {
+              this.setPreference(OPTION_LOCK_AFTER_SESSION_END, on,
+                (stored: boolean) => { this.lockAfterEnd = stored; });
+            })
+        }
+      }
+      .margin({ left: 0, right: 0 })
+      .divider(this.rowDivider())
+
+      ListItem() {
         this.sectionHeader($r('app.string.settings_about'))
       }
       ListItemGroup({ style: ListItemGroupStyle.CARD }) {
         ListItem() {
+          // A short label and the detail in the value. The label used to be the full
+          // "开源许可与第三方声明", which cannot fit the half a row gives it beside a value and was
+          // shown truncated to "开源许可与第三方..." -- a row that never says what it is.
           this.infoRow($r('app.string.settings_licence'),
             $r('app.string.settings_licence_hint'),
             () => { this.licenceOpen = true; })
@@ -415,6 +485,70 @@ export struct SettingsTab {
         action();
       }
     })
+  }
+
+  /**
+   * One settings row whose value is a switch.
+   *
+   * Built like {@link infoRow} -- same height, padding, divider alignment and press surface -- so a
+   * toggle section does not read as a different kind of list. The label sits over its explanation
+   * because a switch that changes what happens to the user's clipboard needs to say what it does,
+   * and there is nowhere else on the row for that.
+   */
+  @Builder
+  private switchRow(label: ResourceStr, on: boolean, hint: ResourceStr,
+                    onToggle: (value: boolean) => void) {
+    Row({ space: $r('app.float.space_md') }) {
+      Column({ space: 2 }) {
+        Text(label)
+          .fontSize($r('app.float.font_body'))
+          .fontColor($r('app.color.text_title'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(hint)
+          .fontSize($r('app.float.font_caption'))
+          .fontColor($r('app.color.text_secondary'))
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+
+      Toggle({ type: ToggleType.Switch, isOn: on })
+        .onChange((isOn: boolean) => {
+          onToggle(isOn);
+        })
+        // The row's own tap does nothing: a switch inside a tappable row makes the whole card
+        // flip it, and brushing the card while scrolling would change a setting. The label is
+        // read out by the Text above it, which the row already groups with this switch.
+        .accessibilityLevel('no')
+    }
+    .width('100%')
+    .height($r('app.float.row_height'))
+    .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
+    .accessibilityGroup(true)
+  }
+
+  /**
+   * Write a preference and report what the core now holds.
+   *
+   * Written first and read back, rather than trusting the switch: the core is what a session reads,
+   * and a write that failed would otherwise leave a switch showing something that is not in force.
+   */
+  private setPreference(key: string, on: boolean, apply: (stored: boolean) => void): void {
+    try {
+      setOption(key, optionValue(on));
+      const stored = isOptionOn(getOption(key));
+      apply(stored);
+      if (stored === on) {
+        promptAction.showToast({ message: $r('app.string.settings_saved') });
+      } else {
+        promptAction.showToast({ message: $r('app.string.settings_save_failed') });
+      }
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'could not write %{public}s: %{public}s', key, JSON.stringify(e));
+      promptAction.showToast({ message: $r('app.string.settings_save_failed') });
+    }
   }
 
   @Builder

@@ -7,13 +7,15 @@ import { ChipGroup, ChipGroupItemOptions, promptAction } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
   loadAddressBook, loadFavouritePeerIds, loadStoredPeers, queryOnlines, pollUiEvents,
-  mayDrainEvents,
-  peerHasPassword, AddressBook, AbPeer, StoredPeerInfo
+  mayDrainEvents, removePeer, getFavouritePeerIds, storeFavouritePeerIds,
+  peerHasPassword, AddressBook, AbEntry, AbPeer, StoredPeerInfo
 } from '../platform/RustDeskBridge';
+import { syncAddressBook, deleteAddressBookPeers } from '../platform/AccountService';
 import { PeerTextDialog, applyAlias, readNote, writeNote } from './PeerTextDialog';
 import { PeerCard, derivedTagColor } from './PeerCard';
 import { EmptyState } from './ui/EmptyState';
 import { bookDisplayName } from '../common/BookNames';
+import { formatId, idKey } from '../common/PeerId';
 
 const DOMAIN = 0x0000;
 const EVENT_OWNER = 'address-book';
@@ -57,7 +59,21 @@ interface PeerRow {
   tags: string[];
   /** Which address book the device came from, by index into the book list. */
   book: number;
+  /**
+   * Which list this row was read from.
+   *
+   * Removing means different things by source, exactly as in the desktop client: a device in the
+   * account's book is deleted from the server, one that is only a favourite loses the favourite
+   * mark, and one that is only "recent" is forgotten locally. Getting this wrong either fails
+   * silently or deletes more than the row that was tapped.
+   */
+  source: number;
 }
+
+/** Where a row came from. See PeerRow.source. */
+const PEER_SOURCE_BOOK = 0;
+const PEER_SOURCE_FAVOURITE = 1;
+const PEER_SOURCE_RECENT = 2;
 
 /** One address book, and the devices in it. */
 interface PeerGroup {
@@ -129,6 +145,15 @@ export struct AddressBookTab {
   bookScroller: Scroller = new Scroller();
 
   onConnect: (targetId: string) => void = () => {};
+
+  /**
+   * Called when a device has been removed, so the page can tell the other tab.
+   *
+   * The remote tab's recent list reads the same local store this page just cleared, and a
+   * TabContent is kept alive after its first build, so it would otherwise keep showing the device
+   * that was just deleted until the app restarted.
+   */
+  onPeerRemoved: () => void = () => {};
 
   /**
    * The books, and which one is showing.
@@ -226,8 +251,11 @@ export struct AddressBookTab {
    * which one.
    */
   private reload(): void {
+    // Read once and hand to every list: the recent and favourite lists resolve their rows against
+    // the same book, so a second read would let the two disagree if it were written between them.
+    let book: AddressBook = {};
     try {
-      const book: AddressBook = loadAddressBook();
+      book = loadAddressBook();
       this.signedIn = (book.access_token ?? '').length > 0;
       const shape = shapeOf(book);
       this.groups = shape.groups;
@@ -246,12 +274,12 @@ export struct AddressBookTab {
       hilog.error(DOMAIN, TAG, 'address book unreadable: %{public}s', messageOf(e));
     }
     try {
-      this.favourites = favouritesOf();
+      this.favourites = favouritesOf(book);
     } catch (e) {
       hilog.error(DOMAIN, TAG, 'favourites unreadable: %{public}s', messageOf(e));
     }
     try {
-      this.recent = recentOf();
+      this.recent = recentOf(book);
     } catch (e) {
       hilog.error(DOMAIN, TAG, 'recent peers unreadable: %{public}s', messageOf(e));
     }
@@ -611,7 +639,19 @@ export struct AddressBookTab {
    */
   @Builder
   private buildHeaderRow() {
-    Column() {
+    Column({ space: $r('app.float.space_sm') }) {
+      // How much is here and how much of it is reachable, in one line. A list this long is
+      // scanned for a particular machine, and "which of these are even on" is the first question
+      // a user has; answering it from the presence dots alone means counting them.
+      if (this.hasAnyPeer()) {
+        Text(this.summaryText())
+          .fontSize($r('app.float.font_caption'))
+          .fontColor($r('app.color.text_secondary'))
+          .width('100%')
+          // The dots say the same thing one device at a time, so a screen reader gets the count
+          // instead of a long run of "online/offline" per row.
+          .accessibilityText(this.summaryText())
+      }
       // Only the address book has books and tags to filter by; favourites and recent devices come
       // from this device and carry neither. A book with no tags of its own has nothing to offer
       // here either, since the row would be just "all" and "untagged".
@@ -651,6 +691,55 @@ export struct AddressBookTab {
       }
     }
     .width('100%')
+  }
+
+  /**
+   * "5 台设备 · 3 台在线", for the list currently on screen.
+   *
+   * Counted from what is actually visible rather than from the stores: a tag or book filter
+   * changes which devices are in front of the user, and a total that ignored the filter would
+   * describe a list they are not looking at.
+   *
+   * The online count is omitted where presence is not known -- favourites and recent devices are
+   * read from this device and nothing here says whether the peer is up.
+   */
+  private summaryText(): string {
+    const groups = this.visibleGroups();
+    let total = 0;
+    let online = 0;
+    for (const group of groups) {
+      for (const peer of group.peers) {
+        total++;
+        if (this.online[peer.id] === true) {
+          online++;
+        }
+      }
+    }
+    // The devices count always; the online one only in the book, which is the only list with a
+    // presence to report. Both strings are of the form "%d 台设备", so the count is substituted
+    // rather than appended -- word order differs between languages.
+    const devices = this.countText($r('app.string.ab_summary_devices'), total);
+    if (this.subTab !== TAB_ADDRESS_BOOK) {
+      return devices;
+    }
+    return devices + ' · ' + this.countText($r('app.string.ab_summary_online'), online);
+  }
+
+  /**
+   * A "%d …" resource with the count filled in.
+   *
+   * ArkTS's `$r` takes format arguments only through `resourceManager`, which needs a context
+   * this component does not hold; the one placeholder is therefore replaced here. The string is
+   * read once per call, and the placeholder is the only thing replaced.
+   */
+  private countText(template: Resource, count: number): string {
+    try {
+      const text = getContext(this).resourceManager.getStringSync(template.id);
+      return text.replace('%d', count.toString());
+    } catch (e) {
+      // A count is not worth losing the row over; the number alone still says something.
+      return count.toString();
+    }
   }
 
   /**
@@ -882,9 +971,12 @@ export struct AddressBookTab {
   private buildRow(peer: PeerRow) {
     PeerCard({
       title: peer.title,
+      // The grouped form, which is how an id is written everywhere a person reads it. The row
+      // key is the bare id; showing that here put an unbroken run of digits under every name and
+      // made Recent and the book disagree about the same machine.
       subtitle: peer.hostname.length > 0 && peer.hostname !== peer.title
-        ? `${peer.hostname} · ${peer.id}`
-        : peer.id,
+        ? `${peer.hostname} · ${formatId(peer.id)}`
+        : formatId(peer.id),
       platform: peer.platform,
       online: this.online[peer.id] === true,
       hasPassword: peer.hasPassword,
@@ -917,8 +1009,116 @@ export struct AddressBookTab {
         action: () => {
           this.onConnect(peer.id);
         }
+      },
+      {
+        value: $r('app.string.peer_remove'),
+        action: () => {
+          this.confirmRemove(peer);
+        }
       }
     ];
+  }
+
+  /**
+   * Ask before removing, then remove from wherever the row came from.
+   *
+   * Removing used to have no entry at all: `peer_remove` and `peer_remove_confirm` were both in
+   * the strings file while the menu offered only rename, note and connect. That left the one
+   * irreversible action on this page with no door -- and no confirmation behind it -- while
+   * disconnecting a session, which costs nothing, did ask.
+   *
+   * What removal means depends on the list, as in the desktop client: a device in the account's
+   * book is deleted from the server, a favourite only loses its mark, and a "recent" entry is
+   * forgotten on this device. A device that is all three is removed from the book and its local
+   * record cleared, which is what the message says.
+   */
+  private confirmRemove(peer: PeerRow): void {
+    AlertDialog.show({
+      // The name the row shows, so it is obvious which of several simiilarly named machines is
+      // about to go.
+      title: $r('app.string.peer_remove_confirm', peer.title),
+      message: $r('app.string.ab_remove_confirm_hint'),
+      primaryButton: {
+        value: $r('app.string.common_cancel'),
+        action: () => {}
+      },
+      secondaryButton: {
+        value: $r('app.string.peer_remove'),
+        fontColor: $r('app.color.danger'),
+        action: () => {
+          this.removePeer(peer);
+        }
+      },
+      cancel: () => {}
+    });
+  }
+
+  /**
+   * Carry out a removal, for every source the row belongs to.
+   *
+   * Asynchronous because the book lives on the server, and guarded because a failed removal must
+   * leave the row on screen -- reloading from the stores only after the server has answered is
+   * what makes the list show what actually happened rather than what was asked for.
+   */
+  private async removePeer(peer: PeerRow): Promise<void> {
+    const id = idKey(peer.id);
+    // The local record first: it is synchronous, it is this device's own, and it is what the
+    // recent list reads. Doing it first also means a server that refuses cannot leave a stale
+    // local entry behind.
+    try {
+      removePeer(id);
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'could not clear the local peer record: %{public}s', messageOf(e));
+    }
+    try {
+      const favourites = loadFavouritePeerIds().map((fav: string) => idKey(fav));
+      if (favourites.indexOf(id) >= 0) {
+        storeFavouritePeerIds(favourites.filter((fav: string) => fav !== id));
+      }
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'could not clear the favourite mark: %{public}s', messageOf(e));
+    }
+
+    const entry = this.bookEntryOf(id);
+    if (entry !== undefined) {
+      // A book with no guid cannot be addressed on the server; the local half above has already
+      // run, so there is nothing more to delete and nothing to report.
+      const guid = entry.guid ?? '';
+      if (guid.length > 0) {
+        const result = await deleteAddressBookPeers(guid, [id]);
+        if (!result.success) {
+          // The local half has already gone; say so rather than reloading into a list that looks
+          // like it worked.
+          promptAction.showToast({ message: result.message });
+          this.reload();
+          return;
+        }
+        // The server is the authority on what the book now holds, so the stored copy is fetched
+        // again rather than edited in place.
+        await syncAddressBook();
+      }
+    }
+    promptAction.showToast({ message: $r('app.string.ab_remove_done') });
+    this.reload();
+    this.onPeerRemoved();
+  }
+
+  /** The book entry an id lives in, so the delete can name the book the server expects. */
+  private bookEntryOf(id: string): AbEntry | undefined {
+    let book: AddressBook = {};
+    try {
+      book = loadAddressBook();
+    } catch (e) {
+      return undefined;
+    }
+    for (const entry of (book.ab_entries ?? [])) {
+      for (const peer of (entry.peers ?? [])) {
+        if (idKey(peer.id ?? '') === id) {
+          return entry;
+        }
+      }
+    }
+    return undefined;
   }
 
   @Builder
@@ -1026,7 +1226,7 @@ function shapeOf(book: AddressBook): BookShape {
     for (const peer of (entry.peers ?? [])) {
       // An entry with no id cannot be connected to, so it is not a row.
       if ((peer.id ?? '').length > 0) {
-        peers.push(rowOf(peer, index));
+        peers.push(rowOf(peer, index, PEER_SOURCE_BOOK));
       }
     }
     if (peers.length > 0) {
@@ -1090,15 +1290,27 @@ function argbToHex(value: number): string {
 }
 
 /**
- * One address-book entry as a row.
+ * One device as a row, from whichever list it came from.
  *
- * Every field is read through `?? ''`: the core omits empty fields from its JSON rather than
- * sending them empty, so any of these can be absent at runtime however the interface reads.
+ * The three lists read from three different stores, and each used to build its row itself. That is
+ * why the same machine appeared as "大兴笔记本Aras2026" in the book and "174 361 862 1" in Recent:
+ * the recent list only ever had this device's own record, and never looked the id up in the account
+ * book it was already holding on the same screen. One constructor per store is an invitation for
+ * exactly that, so there is one constructor for all of them, and the stores now differ only in the
+ * fields they can supply.
+ *
+ * A row is always keyed by an id with the separators removed. The account sends ids grouped for
+ * reading ("174 361 862 1") while the core's peer store uses the same id without the spaces, so an
+ * unnormalised id both splits one device into two rows and makes the presence lookup miss it.
  */
-function rowOf(peer: AbPeer, book: number): PeerRow {
-  const id = peer.id ?? '';
-  const alias = peer.alias ?? '';
-  const hostname = peer.hostname ?? '';
+function rowOf(peer: AbPeer, book: number, source: number, fallback?: StoredPeerInfo): PeerRow {
+  const id = idKey(peer.id ?? fallback?.id ?? '');
+  const alias = peer.alias ?? fallback?.alias ?? '';
+  const hostname = peer.hostname ?? fallback?.hostname ?? '';
+  // A book row's title is the account's own name for the device; the recent list has no such name
+  // and shows the hostname instead. Reading the alias from either store first is what makes the
+  // same device read the same way in both.
+  const title = alias.length > 0 ? alias : (hostname.length > 0 ? hostname : id);
   let hasPassword = false;
   try {
     hasPassword = peerHasPassword(id);
@@ -1107,75 +1319,61 @@ function rowOf(peer: AbPeer, book: number): PeerRow {
   }
   return {
     id: id,
-    title: alias.length > 0 ? alias : (hostname.length > 0 ? hostname : id),
+    title: title,
     hostname: hostname,
-    platform: peer.platform ?? '',
+    platform: peer.platform ?? fallback?.platform ?? '',
     hasPassword: hasPassword,
     tags: peer.tags ?? [],
-    book: book
+    book: book,
+    source: source
   };
 }
 
 /** The favourited devices, taken from the address book by id. */
-function favouritesOf(): PeerRow[] {
+function favouritesOf(book: AddressBook): PeerRow[] {
   const ids = loadFavouritePeerIds();
   if (ids.length === 0) {
     return [];
   }
   const rows: PeerRow[] = [];
-  const book = loadAddressBook();
-  const entries = book.ab_entries ?? [];
-  for (const id of ids) {
-    let found: AbPeer | undefined = undefined;
-    for (const entry of entries) {
-      for (const peer of (entry.peers ?? [])) {
-        if ((peer.id ?? '') === id) {
-          found = peer;
-          break;
-        }
-      }
-      if (found) {
-        break;
-      }
-    }
+  for (const rawId of ids) {
+    const id = idKey(rawId);
+    const found = findBookPeer(book, id);
     // A favourite can outlive its address-book entry -- the device may have been removed from the
     // account but not from this device's favourites -- so a missing one still gets a row rather
     // than being dropped silently.
-    rows.push(found ? rowOf(found, -1) : {
-      id: id, title: id, hostname: '', platform: '', hasPassword: false, tags: [], book: -1
-    });
+    rows.push(found
+      ? rowOf(found, -1, PEER_SOURCE_FAVOURITE)
+      : rowOf({ id: id }, -1, PEER_SOURCE_FAVOURITE));
   }
   return rows;
 }
 
 /** Devices connected from this device, which the core keeps separately from the account. */
-function recentOf(): PeerRow[] {
+function recentOf(book: AddressBook): PeerRow[] {
   const rows: PeerRow[] = [];
-  const peers: StoredPeerInfo[] = loadStoredPeers([]);
-  for (const peer of peers) {
-    const id = peer.id ?? '';
+  for (const peer of loadStoredPeers([])) {
+    const id = idKey(peer.id ?? '');
     if (id.length === 0) {
       continue;
     }
-    const alias = peer.alias ?? '';
-    const hostname = peer.hostname ?? '';
-    let hasPassword = false;
-    try {
-      hasPassword = peerHasPassword(id);
-    } catch (e) {
-      hasPassword = false;
-    }
-    rows.push({
-      id: id,
-      title: alias.length > 0 ? alias : (hostname.length > 0 ? hostname : id),
-      hostname: hostname,
-      platform: peer.platform ?? '',
-      hasPassword: hasPassword,
-      // Recent devices come from this device's own store, which holds no tags and belongs to no
-      // account book.
-      tags: [],
-      book: -1
-    });
+    // The account's record for this id, when there is one. Its alias, hostname and platform are
+    // the ones the address book shows, so using them here is what makes Recent agree with the
+    // book instead of showing a number beside a machine that is named two tabs away.
+    const known = findBookPeer(book, id);
+    rows.push(rowOf(known ?? { id: id }, -1, PEER_SOURCE_RECENT, peer));
   }
   return rows;
+}
+
+/** A peer's address-book entry by id, or undefined when the book does not hold it. */
+function findBookPeer(book: AddressBook, id: string): AbPeer | undefined {
+  for (const entry of (book.ab_entries ?? [])) {
+    for (const peer of (entry.peers ?? [])) {
+      if (idKey(peer.id ?? '') === id) {
+        return peer;
+      }
+    }
+  }
+  return undefined;
 }

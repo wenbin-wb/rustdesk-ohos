@@ -1,1 +1,8 @@
-<svg viewBox="0 0 448 512"><path fill="#fff" d="m0 93.7 183.6-25.3v177.4H0V93.7zm0 324.6 183.6 25.3V268.4H0v149.9zm203.8 28L448 480V268.4H203.8v177.9zm0-380.6v180.1H448V32L203.8 65.7z"/></svg>
+<svg viewBox="0 0 24 24" width="24" height="24" xmlns="http://www.w3.org/2000/svg">
+  <!-- Ink box 448x448 scaled to 19 units on a 24 grid, centre-aligned, so every
+       platform mark has the same optical size in the device card. Fill is currentColor: the
+       colour comes from the Image fillColor, not from the file. -->
+  <g transform="translate(2.5 1.1429) scale(0.0424)">
+    <path fill="currentColor" fill-rule="evenodd" d="m0 93.7 183.6-25.3v177.4H0V93.7zm0 324.6 183.6 25.3V268.4H0v149.9zm203.8 28L448 480V268.4H203.8v177.9zm0-380.6v180.1H448V32L203.8 65.7z"/>
+  </g>
+</svg>

@@ -19,21 +19,12 @@ import { scanBarcode, scanCore } from '@kit.ScanKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { getMyId, LanPeer, getLanPeerList } from '../platform/RustDeskBridge';
 import { ConfigManager, StoredPeer } from '../platform/ConfigStorage';
-import { loadStoredPeers, StoredPeerInfo } from '../platform/RustDeskBridge';
+import { loadStoredPeers, StoredPeerInfo, loadAddressBook, AddressBook, AbPeer } from '../platform/RustDeskBridge';
 import { EmptyState } from './ui/EmptyState';
+import { formatId, idKey } from '../common/PeerId';
 
 const DOMAIN = 0x0000;
 const TAG = 'RustDeskRemote';
-
-/** Group digits in threes, the way the ID is written in the desktop clients. */
-export function formatId(input: string): string {
-  const raw = input.replace(/\s+/g, '');
-  const chunks: string[] = [];
-  for (let i = 0; i < raw.length; i += 3) {
-    chunks.push(raw.substring(i, Math.min(i + 3, raw.length)));
-  }
-  return chunks.join(' ');
-}
 
 @Component
 export struct RemoteTab {
@@ -49,6 +40,15 @@ export struct RemoteTab {
   @State private connectionStatus: ResourceStr = $r('app.string.status_ready');
   @State private subTab: number = 0;
   @State private recentDevices: StoredPeer[] = [];
+
+  /**
+   * The account's address book, read alongside the recent list.
+   *
+   * The recent list alone cannot name a device -- it only ever recorded the id that was typed --
+   * so the same machine read as a number here and as its own name in the devices tab. Read once
+   * with the list rather than per row: a row builder runs on every frame of a scroll.
+   */
+  @State private addressBook: AddressBook = {};
 
   /** Whether the device-ID code is on screen. */
 
@@ -184,10 +184,21 @@ export struct RemoteTab {
     // Guarded like DevicesTab's identical call: this runs from aboutToAppear, and an
     // unhandled rejection on a startup path takes the process down.
     ConfigManager.getInstance().getRecentPeers().then((peers: StoredPeer[]) => {
+      this.addressBook = this.loadBook();
       this.recentDevices = this.withCoreDetails(peers);
     }).catch((e: Object) => {
       hilog.warn(DOMAIN, TAG, 'could not load recent peers: %{public}s', JSON.stringify(e));
     });
+  }
+
+  /** The account's book, or an empty one when it cannot be read. */
+  private loadBook(): AddressBook {
+    try {
+      return loadAddressBook();
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'address book unreadable: %{public}s', JSON.stringify(e));
+      return {};
+    }
   }
 
   /** The recent list, with each peer's name and platform filled in from the core's own record. */
@@ -271,17 +282,19 @@ export struct RemoteTab {
   }
 
   private submit(): void {
-    const raw = this.remoteIdInput.replace(/\s+/g, '');
+    const raw = idKey(this.remoteIdInput);
     if (raw.length === 0) {
       this.connectionStatus = $r('app.string.error_invalid_id');
       return;
     }
-    if (raw === this.myId.replace(/\s+/g, '')) {
+    if (raw === idKey(this.myId)) {
       this.connectionStatus = $r('app.string.error_self_id');
       return;
     }
     this.connectionStatus = $r('app.string.session_request_sent');
-    this.onConnect(this.remoteIdInput);
+    // The bare id, not the field's contents: the field is for typing, and every consumer below
+    // keys on the canonical form.
+    this.onConnect(raw);
   }
 
   build() {
@@ -431,23 +444,74 @@ export struct RemoteTab {
    * card, so the same machine looked like two different objects depending on which tab it was seen
    * from.
    *
+   * The name is looked up in the account's address book as well, not only in this device's own
+   * record of the connection. A connection is stored the moment it starts, so all it knows is the
+   * id that was typed; the account is what knows the user's own name for the machine. Without the
+   * book lookup the same device read "174 361 862 1" here and "大兴笔记本Aras2026" one tab away.
+   *
    * Presence is not shown: this list comes from what this device has connected to, and nothing in
    * it says whether the peer is up. The address book gets that from the account's server.
    */
   @Builder
   private buildPeerRow(device: StoredPeer) {
     PeerCard({
-      title: device.alias.length > 0 ? device.alias : device.id,
-      subtitle: device.hostname.length > 0 && device.hostname !== device.alias
-        ? `${device.hostname} · ${device.id}`
-        : device.id,
-      platform: device.platform,
+      title: this.titleOf(device),
+      subtitle: this.subtitleOf(device),
+      platform: this.platformOf(device),
       showPresence: false,
       onConnect: () => {
-        this.remoteIdInput = device.id;
-        this.onConnect(device.id);
+        this.remoteIdInput = idKey(device.id);
+        this.onConnect(idKey(device.id));
       }
     })
+  }
+
+  /**
+   * What to call a device.
+   *
+   * The user's own name for it first, from either store; then the hostname; then the id. This is
+   * the same order the address book uses, which is the point: one device, one name, whichever tab
+   * it is seen from.
+   */
+  private titleOf(device: StoredPeer): string {
+    const book = this.bookPeer(device.id);
+    const alias = book?.alias ?? device.alias;
+    if (alias.length > 0) {
+      return alias;
+    }
+    const hostname = book?.hostname ?? device.hostname;
+    if (hostname.length > 0) {
+      return hostname;
+    }
+    return formatId(device.id);
+  }
+
+  /** The hostname and id line, with the id grouped as every other screen groups it. */
+  private subtitleOf(device: StoredPeer): string {
+    const book = this.bookPeer(device.id);
+    const hostname = book?.hostname ?? device.hostname;
+    const title = this.titleOf(device);
+    return hostname.length > 0 && hostname !== title
+      ? `${hostname} · ${formatId(device.id)}`
+      : formatId(device.id);
+  }
+
+  /** The platform, from whichever store knows it. */
+  private platformOf(device: StoredPeer): string {
+    return this.bookPeer(device.id)?.platform ?? device.platform;
+  }
+
+  /** A device's address-book entry, or undefined when the account does not hold it. */
+  private bookPeer(id: string): AbPeer | undefined {
+    const wanted = idKey(id);
+    for (const entry of (this.addressBook.ab_entries ?? [])) {
+      for (const peer of (entry.peers ?? [])) {
+        if (idKey(peer.id ?? '') === wanted) {
+          return peer;
+        }
+      }
+    }
+    return undefined;
   }
 
   /**

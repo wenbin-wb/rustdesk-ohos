@@ -73,6 +73,17 @@ interface RustDeskNative {
   mainSetPeerAlias(id: string, alias: string): void;
   mainPeerExists(id: string): boolean;
   mainPeerHasPassword(id: string): boolean;
+  /**
+   * Forget this device's local record of a peer: alias, note and saved password.
+   *
+   * The account's address book is separate and lives on the server; deleting from it goes through
+   * the API, as `deleteAddressBookPeers` in AccountService does.
+   */
+  mainRemovePeer(id: string): void;
+  /** The favourited peer ids, so one can be removed by rewriting the set. */
+  mainGetFavPeerIds(): string[];
+  /** Replace the favourited peer ids. */
+  mainStoreFavPeerIds(ids: string[]): void;
   mainGetPeerOption(id: string, key: string): string;
   mainSetPeerOption(id: string, key: string, value: string): void;
   isDisableAb(): boolean;
@@ -466,6 +477,27 @@ export function peerExists(id: string): boolean {
 /** Whether a password is stored for a peer, so the UI can skip asking for one. */
 export function peerHasPassword(id: string): boolean {
   return native.mainPeerHasPassword(id);
+}
+
+/**
+ * Forget this device's local record of a peer: alias, note and saved password.
+ *
+ * Only the local half. The account's address book is stored on the server, so removing a device
+ * from it goes through the API -- see `deleteAddressBookPeers` in AccountService. The desktop
+ * client splits the two the same way, by which list the row came from.
+ */
+export function removePeer(id: string): void {
+  native.mainRemovePeer(id);
+}
+
+/** The favourited peer ids. */
+export function getFavouritePeerIds(): string[] {
+  return native.mainGetFavPeerIds();
+}
+
+/** Replace the favourited peer ids. */
+export function storeFavouritePeerIds(ids: string[]): void {
+  native.mainStoreFavPeerIds(ids);
 }
 
 /** A per-peer option. */

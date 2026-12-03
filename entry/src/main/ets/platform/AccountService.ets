@@ -57,8 +57,7 @@ export interface LoginResult {
 export interface SyncResult {
   success: boolean;
   message: ResourceStr;
-  peers: number;
-}
+  peers: number;}
 
 /**
  * A replied HTTP response before it is interpreted.
@@ -92,6 +91,13 @@ interface LoginResponseBody {
 /** Any reply carrying an error string. */
 interface ErrorReply {
   error?: string;
+}
+
+/** What removing devices from a book came to. */
+export interface DeleteResult {
+  success: boolean;
+  /** A resource where this file has its own wording, or the server's own message. */
+  message: ResourceStr;
 }
 
 /** `/api/ab/personal` */
@@ -530,11 +536,56 @@ function platformOf(os: string | undefined): string {
   if (head.startsWith('ios')) {
     return 'iOS';
   }
+  // Before the Linux fallback below: a HarmonyOS peer can report an OpenHarmony build string,
+  // and matching "linux" in that would give it the wrong mark.
+  if (head.startsWith('harmonyos') || head.startsWith('openharmony')) {
+    return 'HarmonyOS';
+  }
   // The server sometimes sends a fuller string whose leading token is not the OS.
   if (os.toLowerCase().includes('linux')) {
     return 'Linux';
   }
   return '';
+}
+
+/**
+ * Remove devices from one account book.
+ *
+ * The address book is the account's, not this device's: its entries live on the server, so
+ * removing one is a DELETE against the book it belongs to. This is the same endpoint and body the
+ * desktop client uses (`/api/ab/peer/{guid}` with a JSON array of ids), which is why it is here
+ * and not in the bridge -- the bridge has no account, only this device's local store.
+ *
+ * The caller reloads the book afterwards rather than editing the stored copy in place: the server
+ * is the authority on what the book now contains, and a local edit would drift from it.
+ */
+export async function deleteAddressBookPeers(guid: string, ids: string[]): Promise<DeleteResult> {
+  if (guid.length === 0 || ids.length === 0) {
+    return { success: false, message: $r('app.string.ab_remove_failed') };
+  }
+  const token = getLocalOption(LOCAL_OPTION_ACCESS_TOKEN);
+  if (token.length === 0) {
+    return { success: false, message: $r('app.string.account_not_signed_in') };
+  }
+  const base = await resolveApiServer();
+  if (!base) {
+    return { success: false, message: $r('app.string.account_no_server') };
+  }
+
+  try {
+    const reply = await send('/api/ab/peer/' + encodeURIComponent(guid), token, ids);
+    if (!reply.ok) {
+      hilog.warn(DOMAIN, TAG, 'remove peers refused: %{public}s', errorOf(reply));
+      return { success: false, message: errorOf(reply) };
+    }
+    return { success: true, message: $r('app.string.ab_remove_done') };
+  } catch (e) {
+    // A thrown request is a network failure, which is ordinary here and must reach the user as a
+    // failure rather than as a silent success.
+    const message = e instanceof Error ? e.message : String(e);
+    hilog.warn(DOMAIN, TAG, 'remove peers failed: %{public}s', message);
+    return { success: false, message: message };
+  }
 }
 
 /**
@@ -578,8 +629,41 @@ async function post(url: string, token: string, payload?: Object,
   }
 }
 
-/** Reads a paged reply that has already been fetched, for the one endpoint not using fetchPaged. */
-function pageOf<T>(reply: TextReply, _kind: string): T[] {
+/**
+ * A request whose method is not POST: DELETE, with a JSON body.
+ *
+ * Kept apart from {@link post} rather than folding a method argument into it, because every other
+ * endpoint here is a POST and this is the only one that is not. The body carries the ids, which is
+ * what the desktop client sends.
+ */
+async function send(url: string, token: string, ids: string[]): Promise<TextReply> {
+  const request = http.createHttp();
+  try {
+    const response = await request.request(url, {
+      method: http.RequestMethod.DELETE,
+      header: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'Authorization': `Bearer ${token}`
+      },
+      extraData: JSON.stringify(ids),
+      connectTimeout: 10000,
+      readTimeout: 15000
+    });
+    const status = response.responseCode;
+    return {
+      ok: status === 200,
+      status: status,
+      text: typeof response.result === 'string'
+        ? response.result
+        : JSON.stringify(response.result)
+    };
+  } finally {
+    request.destroy();
+  }
+}
+
+/** Reads a paged reply that has already been fetched, for the one endpoint not using fetchPaged. */function pageOf<T>(reply: TextReply, _kind: string): T[] {
   try {
     const parsed = JSON.parse(reply.text) as PagedReply<T>;
     return parsed.data ?? [];

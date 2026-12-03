@@ -1,0 +1,8 @@
+<svg viewBox="0 0 24 24" width="24" height="24" xmlns="http://www.w3.org/2000/svg">
+  <!-- Ink box 320x336 scaled to 19 units on a 24 grid, centre-aligned, so this mark
+       has the same optical size as the other platform icons in the device card. Fill is
+       currentColor: the colour comes from Image fillColor, not from the file. -->
+  <g transform="translate(-4.2857 -2.4762) scale(0.0565)">
+    <path fill="currentColor" fill-rule="evenodd" d="M128 88h64v136h128V88h64v336h-64V280H192v144h-64z"/>
+  </g>
+</svg>

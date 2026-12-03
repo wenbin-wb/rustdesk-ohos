@@ -27,6 +27,11 @@ export function platformIcon(platform: string): Resource {
   if (platform === 'Android') {
     return $r('app.media.platform_android');
   }
+  // HarmonyOS is its own platform on the wire, and a peer running this app reports it. Falling
+  // through to the Linux mark made two different systems look like one.
+  if (platform === 'HarmonyOS' || platform === 'OpenHarmony') {
+    return $r('app.media.platform_harmony');
+  }
   return $r('app.media.platform_linux');
 }
 
