@@ -413,11 +413,24 @@ export struct FileTransferPage {
       const fileNum = Number(event.file_num ?? '0');
       const speed = Number(event.speed ?? '0');
       const finished = Number(event.finished_size ?? '0');
+      const text = fileNum.toString() + '  ' + formatSize(finished);
+      // The same object, and the same string, are left alone.
+      //
+      // Assigning on every progress event replaces the state object even when nothing visible
+      // changed, and ArkUI re-runs every builder that reads it -- the listing included -- several
+      // times a second for a transfer that is still on the same file. The text is what the bar
+      // draws, so it is the gate: when it has not changed, there is nothing to redraw.
+      //
+      // A nested field cannot be mutated instead (@State watches the reference, not its fields),
+      // so the assignment stays; what goes away is the redundant one.
+      if (this.progress !== null && this.progress.text === text) {
+        return;
+      }
       this.progress = {
         fileNum: fileNum,
         speed: speed,
         finished: finished,
-        text: fileNum.toString() + '  ' + formatSize(finished)
+        text: text
       };
       return;
     }
