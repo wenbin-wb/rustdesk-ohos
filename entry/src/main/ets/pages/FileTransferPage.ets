@@ -8,7 +8,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { Breakpoint, observeBreakpoint, maxContentWidth } from '../common/Breakpoint';
 import {
   addFileTransferSession, readRemoteDir, readLocalDir, sendFiles,
-  createDir, removeFile, removeDirAll, renameFile,
+  createDir, removeFile, removeDirAll, renameFile, confirmOverrideFile,
   pollUiEvents, sessionClose, sessionStart, nextTransferJobId, getHomeDir,
   pushEventOwner, popEventOwner
 } from '../platform/RustDeskBridge';
@@ -62,6 +62,12 @@ interface JobEvent {
   speed?: string;
   finished_size?: string;
   err?: string;
+  /** override_file_confirm: the path that already exists at the destination. */
+  read_path?: string;
+  /** override_file_confirm: which way the file is going. */
+  is_upload?: string;
+  /** override_file_confirm: whether the two copies are byte-identical, which makes the answer free. */
+  is_identical?: string;
 }
 
 /** A running transfer, as the progress events describe it. */
@@ -307,7 +313,62 @@ export struct FileTransferPage {
     }
     if (parsed.name === 'job_progress' || parsed.name === 'job_done' || parsed.name === 'job_error') {
       this.applyJobEvent(parsed as JobEvent);
+      return;
     }
+    if (parsed.name === 'override_file_confirm') {
+      this.askOverride(parsed as JobEvent);
+      return;
+    }
+  }
+
+  /**
+   * A file the transfer would overwrite: ask.
+   *
+   * The core holds the job open until it is answered -- no answer means the transfer never starts
+   * and never fails either, which is what happened before this existed: the event was raised and
+   * nothing on this side was listening for it. Identical copies are answered without asking, since
+   * there is nothing for the user to decide and a prompt per identical file would be worse than the
+   * overwrite.
+   */
+  private askOverride(event: JobEvent): void {
+    const actId = Number(event.id ?? '0');
+    const fileNum = Number(event.file_num ?? '0');
+    const isUpload = event.is_upload === 'true';
+    const path = event.read_path ?? '';
+    // The peer's path, so cut on either separator: a Windows peer names it with backslashes and
+    // the name shown to the user should not carry the whole directory.
+    const cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+    const name = cut >= 0 ? path.substring(cut + 1) : path;
+
+    if (event.is_identical === 'true') {
+      // Same bytes on both sides: skipping writes nothing and leaves the file correct.
+      confirmOverrideFile(this.sessionId, actId, fileNum, false, true, isUpload);
+      return;
+    }
+
+    AlertDialog.show({
+      title: $r('app.string.files_override_title'),
+      message: name.length > 0
+        ? $r('app.string.files_override_body', name)
+        : $r('app.string.files_override_body_generic'),
+      primaryButton: {
+        value: $r('app.string.files_override_skip'),
+        action: () => {
+          confirmOverrideFile(this.sessionId, actId, fileNum, false, false, isUpload);
+        }
+      },
+      secondaryButton: {
+        value: $r('app.string.files_override_replace'),
+        fontColor: $r('app.color.danger'),
+        action: () => {
+          confirmOverrideFile(this.sessionId, actId, fileNum, true, false, isUpload);
+        }
+      },
+      cancel: () => {
+        // Dismissed without answering: skip rather than leave the job waiting forever.
+        confirmOverrideFile(this.sessionId, actId, fileNum, false, false, isUpload);
+      }
+    });
   }
 
   /**
