@@ -132,6 +132,8 @@
     { "name": "peer_actions", "value": "More actions" },
     { "name": "peer_remove", "value": "Remove" },
     { "name": "peer_online", "value": "Online" },
+    { "name": "a11y_selected", "value": "selected" },
+    { "name": "peer_has_password", "value": "password saved" },
     { "name": "peer_offline", "value": "Offline" },
     { "name": "peer_remove_confirm", "value": "Remove \"%s\"?" },
     { "name": "ab_search_hint", "value": "Search devices" },

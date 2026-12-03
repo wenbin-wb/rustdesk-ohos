@@ -104,6 +104,14 @@ export struct PeerCard {
    */
   menuItems: MenuElement[] = [];
 
+  /**
+   * The row as one sentence, for a screen reader.
+   *
+   * Without it a row is read as four unrelated pieces -- name, id, and two glyphs that are
+   * deliberately hidden from the reader -- so the row's own tap target has nothing to announce.
+   */
+  @Prop a11yText: string = '';
+
   build() {
     Row({ space: $r('app.float.space_md') }) {
       // The icon identifies the platform at a glance, which is how the original client lets a user
@@ -208,6 +216,10 @@ export struct PeerCard {
     .padding({ left: $r('app.float.space_lg'), right: $r('app.float.space_md'), top: $r('app.float.space_md'), bottom: $r('app.float.space_md') })
     .backgroundColor($r('app.color.bg_card'))
     .borderRadius($r('app.float.radius_control'))
+    // One row, one statement. The pieces inside are read separately otherwise, and the two glyphs
+    // -- the platform icon and the presence dot -- are decoration a reader cannot use.
+    .accessibilityGroup(true)
+    .accessibilityText(this.a11yText.length > 0 ? this.a11yText : this.title)
     .onClick(() => {
       this.onConnect();
     })

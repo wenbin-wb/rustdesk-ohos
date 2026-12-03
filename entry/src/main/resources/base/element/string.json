@@ -131,6 +131,8 @@
     { "name": "peer_actions", "value": "更多操作" },
     { "name": "peer_remove", "value": "移除" },
     { "name": "peer_online", "value": "在线" },
+    { "name": "a11y_selected", "value": "已选中" },
+    { "name": "peer_has_password", "value": "已保存密码" },
     { "name": "peer_offline", "value": "离线" },
     { "name": "peer_remove_confirm", "value": "移除「%s」？" },
     { "name": "ab_search_hint", "value": "搜索设备" },
