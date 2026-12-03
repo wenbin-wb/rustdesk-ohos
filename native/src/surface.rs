@@ -319,6 +319,25 @@ fn destroy_window(window: *mut c_void) {
     }
 }
 
+/// How the last frame's time split between the three phases that make it up.
+///
+/// The pixel loop is what an optimisation would normally look at, and it is not necessarily where
+/// the time goes: locking a graphics buffer and handing it back to the compositor are calls into the
+/// platform, and on this device they can cost more than the conversion inside them. Logged apart so
+/// the next attempt is aimed at the part that actually costs.
+static PHASE_ACQUIRE_US: AtomicUsize = AtomicUsize::new(0);
+static PHASE_WRITE_US: AtomicUsize = AtomicUsize::new(0);
+static PHASE_RELEASE_US: AtomicUsize = AtomicUsize::new(0);
+
+/// The last frame's split, in microseconds.
+fn last_phases() -> (usize, usize, usize) {
+    (
+        PHASE_ACQUIRE_US.load(Ordering::SeqCst),
+        PHASE_WRITE_US.load(Ordering::SeqCst),
+        PHASE_RELEASE_US.load(Ordering::SeqCst),
+    )
+}
+
 /// The surface buffer's size in pixels, as of the last frame that was written into it.
 ///
 /// Recorded rather than asked for: the size only exists once a buffer has been locked, and asking
@@ -524,8 +543,9 @@ fn render_loop(session_id: uuid::Uuid, mut display: usize) {
                 let elapsed = started.elapsed();
                 if drawn == 1 || drawn % 60 == 0 {
                     let (dst_w, dst_h) = surf_size();
+                    let (acq_us, write_us, rel_us) = last_phases();
                     log::info!(
-                        "video draw: frame {} took {:.1} ms ({} threads, {}x{} -> {}x{}, scale {:.2})",
+                        "video draw: frame {} took {:.1} ms ({} threads, {}x{} -> {}x{}, scale {:.2};                          lock {:.1} + convert {:.1} + flush {:.1} ms)",
                         drawn,
                         elapsed.as_secs_f64() * 1000.0,
                         crate::surface::render_threads(),
@@ -533,7 +553,10 @@ fn render_loop(session_id: uuid::Uuid, mut display: usize) {
                         frame.height,
                         dst_w,
                         dst_h,
-                        DISPLAY_SCALE_PERCENT.load(Ordering::SeqCst) as f64 / 100.0
+                        DISPLAY_SCALE_PERCENT.load(Ordering::SeqCst) as f64 / 100.0,
+                        acq_us as f64 / 1000.0,
+                        write_us as f64 / 1000.0,
+                        rel_us as f64 / 1000.0
                     );
                 }
                 // Give the buffer back whether or not the draw succeeded: holding it back would
@@ -595,9 +618,17 @@ fn draw(data: &[u8], width: usize, height: usize) -> Result<(), String> {
     }
 
     // From here the buffer is outstanding and MUST be released on every path.
+    let phase = std::time::Instant::now();
     let acquired = acquire(target.window)?;
+    let acquired_at = std::time::Instant::now();
     let copied = write_frame(&acquired, data, width, height);
+    let written_at = std::time::Instant::now();
     let released = acquired.release(target.window);
+    let released_at = std::time::Instant::now();
+    // Recorded before the error paths: a frame that failed still spent its time somewhere.
+    PHASE_ACQUIRE_US.store(acquired_at.duration_since(phase).as_micros() as usize, Ordering::SeqCst);
+    PHASE_WRITE_US.store(written_at.duration_since(acquired_at).as_micros() as usize, Ordering::SeqCst);
+    PHASE_RELEASE_US.store(released_at.duration_since(written_at).as_micros() as usize, Ordering::SeqCst);
     copied?;
     released
 }
