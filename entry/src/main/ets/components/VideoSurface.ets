@@ -885,9 +885,18 @@ export struct VideoSurface {
     // A pinch owns the stream: these two fingers are zooming, not scrolling, and reading them here
     // as well both scrolled the desktop under the gesture and left half-finished state behind.
     if (this.pinching || this.pinchOwnedTouches) {
-      if (fingersDown === 0) {
-        // Every finger is up: the sequence a pinch owned is over.
-        this.pinchOwnedTouches = false;
+      // The end of the sequence is the last lift, and `touches` is not reliably empty on it -- the
+      // lifted fingers may still be listed. Requiring zero left this flag set for the rest of the
+      // session, which blocked every later gesture: "after zooming, the pointer stops working".
+      // A single finger landing again (below) is the other way out.
+      if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+        if (fingersDown <= 1) {
+          this.pinchOwnedTouches = false;
+        }
+      }
+      if (event.type === TouchType.Cancel) {
+        // Taken away rather than finished: the pinch is over whether or not it said so.
+        this.pinching = false;
       }
       return;
     }
@@ -902,6 +911,8 @@ export struct VideoSurface {
     // both touch and the pointer stopped working". One finger landing afresh is the signal that
     // whatever came before is over.
     if (event.type === TouchType.Down && fingersDown <= 1) {
+      // Whatever a pinch left behind is over the moment one finger lands again on its own.
+      this.pinchOwnedTouches = false;
       this.resetGestureState(input);
     }
 
