@@ -1522,17 +1522,39 @@ lazy_static::lazy_static! {
 #[cfg(target_env = "ohos")]
 const OHOS_UI_EVENT_QUEUE_LIMIT: usize = 256;
 
+/// Take a lock, recovering from poisoning instead of aborting the process.
+///
+/// The workspace builds with `panic = "abort"`. That does not make a poisoned lock impossible to
+/// hit: a panic inside any dependency -- or an aborting C library reached through FFI -- can unwind
+/// past a guard that is held here. `lock().unwrap()` on a poisoned mutex panics, and with abort that
+/// panic is not caught anywhere: the whole app dies, on a UI thread or on the render thread, for a
+/// fault in an event queue.
+///
+/// What these locks guard is all recoverable by design: the UI event queue drops its oldest entry
+/// when full, the announced-display set is only a deduplication hint, and the clipboard slot is
+/// taken rather than read. So a poisoned one is used as it stands instead of being refused.
+#[cfg(target_env = "ohos")]
+fn lock_recovering<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    match mutex.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => {
+            log::warn!("ohos: a lock was poisoned; recovering and continuing");
+            poisoned.into_inner()
+        }
+    }
+}
+
 #[cfg(target_env = "ohos")]
 fn push_ui_event(_stream: &Option<StreamSink<EventToUI>>, event: EventToUI) -> bool {
     if let EventToUI::Rgba(display) = &event {
-        let mut announced = OHOS_FRAME_ANNOUNCED.lock().unwrap();
+        let mut announced = lock_recovering(&OHOS_FRAME_ANNOUNCED);
         if !announced.insert(*display) {
             // Already said. Reported as accepted for the same reason as below: the caller keeps the
             // frame available for the render thread on that answer.
             return true;
         }
     }
-    let mut queue = OHOS_UI_EVENTS.lock().unwrap();
+    let mut queue = lock_recovering(&OHOS_UI_EVENTS);
     if queue.len() >= OHOS_UI_EVENT_QUEUE_LIMIT {
         queue.pop_front();
     }
@@ -1566,7 +1588,7 @@ pub fn ohos_current_display(session_id: &SessionID) -> Option<usize> {
 /// Take the UI events queued for the front end.
 #[cfg(target_env = "ohos")]
 pub fn ohos_take_ui_events() -> Vec<String> {
-    let mut queue = OHOS_UI_EVENTS.lock().unwrap();
+    let mut queue = lock_recovering(&OHOS_UI_EVENTS);
     let mut out = Vec::with_capacity(queue.len());
     while let Some(e) = queue.pop_front() {
         out.push(match e {
@@ -1605,7 +1627,7 @@ pub fn session_start_ohos(session_id: &SessionID, id: &str) -> ResultType<()> {
 
     // Start the connection exactly once per session. On Flutter this is keyed off whether a UI
     // stream was already attached; there is no stream here, so it is tracked explicitly.
-    let first_start = OHOS_STARTED_SESSIONS.lock().unwrap().insert(*session_id);
+    let first_start = lock_recovering(&OHOS_STARTED_SESSIONS).insert(*session_id);
     if first_start {
         log::info!("Session {} start (ohos soft render)", id);
         let session = (*session).clone();
@@ -1620,9 +1642,9 @@ pub fn session_start_ohos(session_id: &SessionID, id: &str) -> ResultType<()> {
 /// Forget a session's start state, so a later connect on the same id can start again.
 #[cfg(target_env = "ohos")]
 pub fn ohos_forget_session(session_id: &SessionID) {
-    OHOS_STARTED_SESSIONS.lock().unwrap().remove(session_id);
+    lock_recovering(&OHOS_STARTED_SESSIONS).remove(session_id);
     // The next session has to be told its first frame all over again.
-    OHOS_FRAME_ANNOUNCED.lock().unwrap().clear();
+    lock_recovering(&OHOS_FRAME_ANNOUNCED).clear();
 }
 
 #[cfg(target_env = "ohos")]
@@ -1761,13 +1783,13 @@ lazy_static::lazy_static! {
 /// Record clipboard text received from the peer.
 #[cfg(target_env = "ohos")]
 pub fn ohos_set_pending_clipboard(text: String) {
-    *OHOS_PENDING_CLIPBOARD.lock().unwrap() = Some(text);
+    *lock_recovering(&OHOS_PENDING_CLIPBOARD) = Some(text);
 }
 
 /// Take the pending clipboard text, leaving nothing behind.
 #[cfg(target_env = "ohos")]
 pub fn ohos_take_pending_clipboard() -> Option<String> {
-    OHOS_PENDING_CLIPBOARD.lock().unwrap().take()
+    lock_recovering(&OHOS_PENDING_CLIPBOARD).take()
 }
 
 /// Send this device's clipboard text to every session.
