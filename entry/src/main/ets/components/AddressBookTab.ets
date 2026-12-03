@@ -665,6 +665,9 @@ export struct AddressBookTab {
                   .height(10)
                   .fill(this.tagChoiceColor(label))
                   .flexShrink(0)
+                  // A colour is not something a screen reader can convey, and the label beside it
+                  // already says which tag this is.
+                  .accessibilityLevel('no')
                 Text(this.tagChoiceText(label))
                   .fontSize($r('app.float.font_body_small'))
                   .fontColor(this.isTagChosen(label)
@@ -677,6 +680,10 @@ export struct AddressBookTab {
                 ? $r('app.color.bg_subtle')
                 : $r('app.color.bg_card'))
               .borderRadius($r('app.float.radius_pill'))
+              // One statement per chip, and it says whether the filter is on: the colour of the
+              // label and the fill of the pill carry that visually and not at all to a reader.
+              .accessibilityGroup(true)
+              .accessibilityText(this.tagChoiceA11y(label))
               .onClick(() => {
                 this.toggleTag(this.tagChoiceIndex(label));
               })
@@ -739,6 +746,30 @@ export struct AddressBookTab {
     } catch (e) {
       // A count is not worth losing the row over; the number alone still says something.
       return count.toString();
+    }
+  }
+
+  /**
+   * A tag chip, as a screen reader should hear it.
+   *
+   * The visual state is colour -- brand blue on a tinted pill -- which conveys nothing to a reader.
+   * So the label carries "selected" explicitly, and the two synthetic entries ("all", "untagged")
+   * read out their translated names rather than their keys.
+   */
+  private tagChoiceA11y(label: string): string {
+    const name = this.tagChoiceText(label);
+    const text = typeof name === 'string' ? name : label;
+    return this.isTagChosen(label)
+      ? `${text}, ${this.selectedWord()}`
+      : text;
+  }
+
+  /** The word for "on", for the chip labels. */
+  private selectedWord(): string {
+    try {
+      return getContext(this).resourceManager.getStringSync($r('app.string.a11y_selected').id);
+    } catch (e) {
+      return 'selected';
     }
   }
 
@@ -983,10 +1014,43 @@ export struct AddressBookTab {
       tags: peer.tags,
       tagColors: this.tagColors,
       menuItems: this.peerMenu(peer),
+      // The row is one thing to tap and one thing to hear: name, id, presence. The pieces are
+      // separate Texts otherwise, and a reader would stop between each of them.
+      a11yText: this.peerA11y(peer),
       onConnect: () => {
         this.onConnect(peer.id);
       }
     })
+  }
+
+  /**
+   * A device row as one sentence.
+   *
+   * Presence is spelt out because it is drawn as a coloured dot, which says nothing at all when
+   * read out; the same applies to the key glyph beside a name.
+   */
+  private peerA11y(peer: PeerRow): string {
+    const parts: string[] = [peer.title, formatId(peer.id)];
+    const presence = this.online[peer.id] === true
+      ? $r('app.string.peer_online')
+      : $r('app.string.peer_offline');
+    parts.push(this.textOf(presence));
+    if (peer.hasPassword) {
+      parts.push(this.textOf($r('app.string.peer_has_password')));
+    }
+    return parts.join(', ');
+  }
+
+  /** A resource or string as text. */
+  private textOf(value: ResourceStr): string {
+    if (typeof value === 'string') {
+      return value;
+    }
+    try {
+      return getContext(this).resourceManager.getStringSync(value.id);
+    } catch (e) {
+      return '';
+    }
   }
 
   /** The per-device actions, as a menu rather than a row of buttons. */
