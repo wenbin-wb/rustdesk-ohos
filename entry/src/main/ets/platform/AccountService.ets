@@ -74,8 +74,11 @@ interface TextReply {
 
 interface AccountUser {
   name?: string;
+  display_name?: string;
   email?: string;
   avatar?: string;
+  note?: string;
+  is_admin?: boolean;
 }
 
 /** The login reply, as the API server sends it. */
@@ -86,6 +89,24 @@ interface LoginResponseBody {
   secret?: string;
   error?: string;
   user?: AccountUser;
+}
+
+/**
+ * `/api/currentUser`, as the API server sends it.
+ *
+ * The same shape the desktop client's UserPayload parses: the login name, the display name the
+ * user chose, the avatar, and what the account is allowed to do. `status` is -1 for an unverified
+ * account, 0 for a disabled one and 1 for a normal one.
+ */
+interface CurrentUserReply {
+  name?: string;
+  display_name?: string;
+  avatar?: string;
+  email?: string;
+  note?: string;
+  is_admin?: boolean;
+  status?: number;
+  error?: string;
 }
 
 /** Any reply carrying an error string. */
@@ -268,7 +289,10 @@ export async function login(
       email: parsed.user?.email ?? '',
       token: token,
       avatar: parsed.user?.avatar ?? '',
-      isLoggedIn: true
+      isLoggedIn: true,
+      displayName: parsed.user?.display_name ?? '',
+      isAdmin: parsed.user?.is_admin === true,
+      note: parsed.user?.note ?? ''
     };
     await ConfigManager.getInstance().saveUserProfile(profile);
 
@@ -324,6 +348,75 @@ export function isSignedIn(): boolean {
  * and that is not an error -- it means an older server whose book is addressed differently, so this
  * stops rather than reporting a failure.
  */
+/**
+ * Re-read the signed-in account from the server.
+ *
+ * The login reply carries only part of the account: the display name, the avatar and the admin
+ * flag are theirs to change from another client, so a stored copy goes stale. This is what the
+ * desktop client calls after launch for the same reason.
+ *
+ * Not fatal on failure: the stored profile stays, and a network problem at launch must not clear
+ * a session. Returns the profile as it now stands, so a caller can render it without reading the
+ * store again.
+ */
+export async function refreshCurrentUser(): Promise<UserProfile> {
+  const stored = await ConfigManager.getInstance().getUserProfile();
+  if (!stored.isLoggedIn) {
+    return stored;
+  }
+  const base = await resolveApiServer();
+  if (!base) {
+    return stored;
+  }
+
+  try {
+    const reply = await post(`${base}/api/currentUser`, stored.token,
+      await deviceIdentityPayload());
+    if (!reply.ok) {
+      hilog.warn(DOMAIN, TAG, 'current user unavailable: %{public}s', errorOf(reply));
+      return stored;
+    }
+    const parsed = JSON.parse(reply.text) as CurrentUserReply;
+    if (parsed.error) {
+      hilog.warn(DOMAIN, TAG, 'current user refused: %{public}s', String(parsed.error));
+      return stored;
+    }
+    // Fields the reply omits keep what is stored: an older server sends fewer of them, and
+    // blanking a name because this one response did not carry it would be worse than a stale one.
+    const updated: UserProfile = {
+      username: parsed.name ?? stored.username,
+      email: parsed.email ?? stored.email,
+      token: stored.token,
+      avatar: parsed.avatar ?? stored.avatar,
+      isLoggedIn: true,
+      displayName: parsed.display_name ?? stored.displayName,
+      isAdmin: parsed.is_admin ?? stored.isAdmin,
+      note: parsed.note ?? stored.note
+    };
+    await ConfigManager.getInstance().saveUserProfile(updated);
+    return updated;
+  } catch (e) {
+    hilog.warn(DOMAIN, TAG, 'current user refresh failed: %{public}s', JSON.stringify(e));
+    return stored;
+  }
+}
+
+/** The device identity the account server expects alongside a token. */
+async function deviceIdentityPayload(): Promise<Record<string, string>> {
+  let id = '';
+  let uuid = '';
+  try {
+    id = await ConfigManager.getInstance().getMyId();
+    uuid = getUuid();
+  } catch (e) {
+    hilog.warn(DOMAIN, TAG, 'device identity unavailable: %{public}s', JSON.stringify(e));
+  }
+  const payload: Record<string, string> = {};
+  payload['id'] = id;
+  payload['uuid'] = uuid;
+  return payload;
+}
+
 export async function syncAddressBook(): Promise<SyncResult> {
   const token = getLocalOption(LOCAL_OPTION_ACCESS_TOKEN);
   if (token.length === 0) {

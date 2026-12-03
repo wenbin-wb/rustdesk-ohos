@@ -63,6 +63,8 @@
     { "name": "devices_delete", "value": "Delete" },
 
     { "name": "settings_account", "value": "Account" },
+    { "name": "settings_account_admin", "value": "Admin" },
+    { "name": "settings_account_signed_in_note", "value": "Signed in · address book syncs" },
     { "name": "settings_account_none", "value": "Not signed in" },
     { "name": "settings_account_hint", "value": "Sign in to sync your address book" },
     { "name": "settings_login", "value": "Sign in" },

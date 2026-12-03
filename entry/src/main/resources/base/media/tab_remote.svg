@@ -1,7 +1,10 @@
 <svg viewBox="0 0 24 24" width="24" height="24" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <rect x="2" y="3" width="20" height="14" rx="2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M8 21h8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M12 17v4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="7" cy="10" r="1" fill="currentColor"/>
-  <path d="M10 10h7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+  <!-- Remote: a screen with a pointer inside it. The monitor alone is the same mark as every
+       other app's "display"; the pointer is what says someone is driving it, which is what this
+       tab does. Same 24 grid and 2-unit stroke as the platform marks in the device cards. -->
+  <rect x="2.75" y="3.25" width="18.5" height="13.5" rx="2.75" stroke="currentColor" stroke-width="2"/>
+  <path d="M12 16.75V20.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+  <path d="M8.5 20.5h7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+  <path d="m9.55 6.3 6.05 2.4-2.6 1.2-1.2 2.6z" fill="currentColor" stroke="currentColor"
+        stroke-width="1.1" stroke-linejoin="round"/>
 </svg>

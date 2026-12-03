@@ -62,6 +62,8 @@
     { "name": "devices_delete", "value": "删除" },
 
     { "name": "settings_account", "value": "账户" },
+    { "name": "settings_account_admin", "value": "管理员" },
+    { "name": "settings_account_signed_in_note", "value": "已登录，可同步地址簿" },
     { "name": "settings_account_none", "value": "尚未登录" },
     { "name": "settings_account_hint", "value": "登录以同步地址簿" },
     { "name": "settings_login", "value": "登录" },

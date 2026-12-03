@@ -1,6 +1,6 @@
 [package]
 name = "rustdesk-ohos-bridge"
-version = "1.5.0"
+version = "1.0.0"
 edition = "2021"
 publish = false
 description = "Node-API bridge exposing the RustDesk core to ArkTS on HarmonyOS"

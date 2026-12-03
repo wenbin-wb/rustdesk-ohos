@@ -90,6 +90,9 @@ export struct SettingsTab {
   @State private clipboardOff: boolean = false;
   @State private lockAfterEnd: boolean = false;
 
+  /** The scroller this page's Scroll uses; the shell binds it to the title bar's scroll effect. */
+  scroller: Scroller = new Scroller();
+
   aboutToAppear(): void {
     // The row has to show what was chosen, not this component's default: the theme is applied to
     // the application at launch, so a page that reported "follow system" while the app was dark
@@ -141,7 +144,12 @@ export struct SettingsTab {
    * leads somewhere.
    */
   build() {
-    List({ space: LIST_GAP }) {
+    // Still a List: `ListItem` and `ListItemGroup` are only legal inside one, and they are what
+    // give this page the platform's card sections. What was wrong was not the List but that the
+    // shell never knew about it -- see Index.settingsScroller. With the scroller handed to
+    // `bindToScrollable`, the title bar's scroll effect engages here exactly as on the other two
+    // tabs, and the height is left to the slot so the last card does not run under the bar.
+    List({ space: LIST_GAP, scroller: this.scroller }) {
       ListItem() {
         this.sectionHeader($r('app.string.settings_account'))
       }
@@ -251,7 +259,6 @@ export struct SettingsTab {
       .divider(this.rowDivider())
     }
     .width('100%')
-    .height('100%')
     // No horizontal padding: the shell already insets every tab's content by the page padding,
     // and adding it again here put the cards 32vp from the edge where the system's own are at 16.
     .padding({
@@ -551,35 +558,169 @@ export struct SettingsTab {
     }
   }
 
+  /**
+   * The signed-in account.
+   *
+   * A row that says a name and an email is not enough for the one place in the app that shows who
+   * is signed in: the avatar the server already sends was fetched at login and then never drawn,
+   * and the display name and admin flag were not even read. This draws what the account actually
+   * has -- picture, the name the user chose, the login name when they differ, the email, and
+   * whether the account administers its server -- and keeps the whole card as the sign-out target,
+   * because there is nowhere else to sign out from.
+   */
+  @Builder
+  private buildAccountCard() {
+    Row({ space: $r('app.float.space_md') }) {
+      this.buildAvatar()
+
+      Column({ space: 2 }) {
+        Row({ space: $r('app.float.space_xs') }) {
+          Text(this.accountTitle())
+            .fontSize($r('app.float.font_body'))
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.text_title'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .flexShrink(1)
+          if (this.userProfile.isAdmin) {
+            // A small mark rather than a row of its own: it qualifies the name beside it.
+            Text($r('app.string.settings_account_admin'))
+              .fontSize($r('app.float.font_caption'))
+              .fontColor($r('app.color.brand'))
+              .backgroundColor($r('app.color.status_online_bg'))
+              .borderRadius($r('app.float.radius_control'))
+              .padding({
+                left: $r('app.float.space_xs'), right: $r('app.float.space_xs'),
+                top: 1, bottom: 1
+              })
+              .flexShrink(0)
+          }
+        }
+        .width('100%')
+
+        // The login name, only when the display name is what is shown above: when they are the
+        // same it would be the same string twice.
+        if (this.accountSubtitle().length > 0) {
+          Text(this.accountSubtitle())
+            .fontSize($r('app.float.font_caption'))
+            .fontColor($r('app.color.text_secondary'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+        }
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+
+      SymbolGlyph($r('sys.symbol.chevron_right'))
+        .fontSize($r('app.float.font_body'))
+        .fontColor([$r('app.color.text_secondary')])
+    }
+    .width('100%')
+    .padding({
+      left: $r('app.float.space_md'), right: $r('app.float.space_md'),
+      top: $r('app.float.space_md'), bottom: $r('app.float.space_md')
+    })
+    .accessibilityGroup(true)
+    .onClick(() => {
+      this.confirmLogout();
+    })
+  }
+
+  /**
+   * The account's picture, or its initial.
+   *
+   * The server sends either a data URI or a plain URL, and the desktop client draws both. An
+   * account with neither -- which is most of them -- gets the first character of its name on the
+   * brand colour, so the row is not a blank circle and still reads as "this account".
+   */
+  @Builder
+  private buildAvatar() {
+    if (this.avatarSource().length > 0) {
+      Image(this.avatarSource())
+        .width(44)
+        .height(44)
+        .borderRadius(22)
+        .objectFit(ImageFit.Cover)
+        .flexShrink(0)
+        // The name beside it already identifies the account.
+        .accessibilityLevel('no')
+    } else {
+      Text(this.initialOf(this.accountTitle()))
+        .width(44)
+        .height(44)
+        .borderRadius(22)
+        .backgroundColor($r('app.color.brand'))
+        .fontColor($r('app.color.on_brand'))
+        .fontSize($r('app.float.font_title'))
+        .fontWeight(FontWeight.Medium)
+        .textAlign(TextAlign.Center)
+        .flexShrink(0)
+        .accessibilityLevel('no')
+    }
+  }
+
+  /** What to call the account: the display name when there is one, else the login name. */
+  private accountTitle(): string {
+    const display = this.userProfile.displayName.trim();
+    return display.length > 0 ? display : this.userProfile.username;
+  }
+
+  /** The line under the name: the login name when it is not already the title, else the email. */
+  private accountSubtitle(): string {
+    const title = this.accountTitle();
+    const login = this.userProfile.username.trim();
+    if (login.length > 0 && login !== title) {
+      return login;
+    }
+    return this.userProfile.email.trim();
+  }
+
+  /**
+   * The avatar as something Image can load, or an empty string.
+   *
+   * A `data:` URI is passed through as it is; anything that is not a URL is dropped rather than
+   * handed to Image, which would raise on it. The server's field is free-form, so this is not
+   * defensive typing -- it is the difference between a picture and a broken image.
+   */
+  private avatarSource(): string {
+    const raw = this.userProfile.avatar.trim();
+    if (raw.startsWith('data:image/') || raw.startsWith('http://') || raw.startsWith('https://')) {
+      return raw;
+    }
+    return '';
+  }
+
+  /** The first character of a name, for the fallback avatar. */
+  private initialOf(name: string): string {
+    const trimmed = name.trim();
+    return trimmed.length > 0 ? trimmed.substring(0, 1).toUpperCase() : '?';
+  }
+
+  /** Ask before signing out; the card itself is the target. */
+  private confirmLogout(): void {
+    AlertDialog.show({
+      title: $r('app.string.settings_logout'),
+      message: $r('app.string.settings_logout_confirm'),
+      primaryButton: {
+        value: $r('app.string.common_cancel'),
+        action: () => {}
+      },
+      secondaryButton: {
+        value: $r('app.string.settings_logout'),
+        fontColor: $r('app.color.danger'),
+        action: () => {
+          this.onLogout();
+        }
+      },
+      cancel: () => {}
+    });
+  }
+
   @Builder
   private accountRow() {
     if (this.userProfile.isLoggedIn) {
-      // The email when there is one, and otherwise what the account is for. It said "sign in to
-      // sync your address book" to a user who was already signed in.
-      this.infoRow(this.userProfile.username,
-        this.userProfile.email.length > 0
-          ? this.userProfile.email
-          : $r('app.string.settings_account_signed_in'),
-        // One tap used to sign the user straight out. Signing out is not something to do by
-        // brushing a row on the way to somewhere else: it is asked about first, and the question
-        // names what is being given up.
-        () => {
-          AlertDialog.show({
-            title: $r('app.string.settings_logout'),
-            message: $r('app.string.settings_logout_confirm'),
-            primaryButton: {
-              value: $r('app.string.cancel'),
-              action: () => {}
-            },
-            secondaryButton: {
-              value: $r('app.string.confirm'),
-              action: () => {
-                this.onLogout();
-              }
-            },
-            cancel: () => {}
-          });
-        })
+      this.buildAccountCard()
     } else {
       this.infoRow($r('app.string.settings_account_none'),
         $r('app.string.settings_account_hint'),

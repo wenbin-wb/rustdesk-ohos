@@ -38,11 +38,29 @@ export interface UserProfile {
   token: string;
   avatar: string;
   isLoggedIn: boolean;
+  /**
+   * The account's own display name, when it has one.
+   *
+   * The server keeps a display name apart from the login name, and shows it wherever the account
+   * is presented. Empty for accounts that have never set one, which is the common case.
+   */
+  displayName: string;
+  /** Whether the account carries administrator rights on its server. */
+  isAdmin: boolean;
+  /** What the account is for, when the user wrote something; the server's own "note" field. */
+  note: string;
+}
+
+/** A profile with nothing in it, for a device that has never signed in. */
+export function emptyProfile(): UserProfile {
+  return {
+    username: '', email: '', token: '', avatar: '', isLoggedIn: false,
+    displayName: '', isAdmin: false, note: ''
+  };
 }
 
 export interface StoredPeer {
-  id: string;
-  username: string;
+  id: string;  username: string;
   hostname: string;
   alias: string;
   platform: string;
@@ -281,14 +299,17 @@ export class ConfigManager {
   public async getUserProfile(): Promise<UserProfile> {
     await this.ensureInit();
     if (!this.pref) {
-      return { username: '', email: '', token: '', avatar: '', isLoggedIn: false };
+      return emptyProfile();
     }
     const username = (await this.pref.get('user_name', '')) as string;
     const email = (await this.pref.get('user_email', '')) as string;
     const token = (await this.pref.get('user_token', '')) as string;
     const avatar = (await this.pref.get('user_avatar', '')) as string;
+    const displayName = (await this.pref.get('user_display_name', '')) as string;
+    const isAdmin = (await this.pref.get('user_is_admin', false)) as boolean;
+    const note = (await this.pref.get('user_note', '')) as string;
     const isLoggedIn = token.length > 0;
-    return { username, email, token, avatar, isLoggedIn };
+    return { username, email, token, avatar, isLoggedIn, displayName, isAdmin, note };
   }
 
   public async saveUserProfile(profile: UserProfile): Promise<void> {
@@ -300,6 +321,9 @@ export class ConfigManager {
     await this.pref.put('user_email', profile.email);
     await this.pref.put('user_token', profile.token);
     await this.pref.put('user_avatar', profile.avatar);
+    await this.pref.put('user_display_name', profile.displayName);
+    await this.pref.put('user_is_admin', profile.isAdmin);
+    await this.pref.put('user_note', profile.note);
     await this.pref.flush();
   }
 

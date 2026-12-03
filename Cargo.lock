@@ -7145,7 +7145,7 @@ dependencies = [
 
 [[package]]
 name = "rustdesk"
-version = "1.5.0"
+version = "1.0.0"
 dependencies = [
  "android-wakelock",
  "android_logger",
@@ -7256,7 +7256,7 @@ dependencies = [
 
 [[package]]
 name = "rustdesk-ohos-bridge"
-version = "1.5.0"
+version = "1.0.0"
 dependencies = [
  "lazy_static",
  "log",
@@ -7270,7 +7270,7 @@ dependencies = [
 
 [[package]]
 name = "rustdesk-portable-packer"
-version = "1.5.0"
+version = "1.0.0"
 dependencies = [
  "brotli",
  "dirs 5.0.1",

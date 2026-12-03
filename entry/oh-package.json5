@@ -1,6 +1,6 @@
 {
   "name": "entry",
-  "version": "1.5.0",
+  "version": "1.0.0",
   "description": "RustDesk Pure Native ArkTS Entry Module for HarmonyOS NEXT",
   "main": "src/main/ets/entryability/EntryAbility.ets",
   "author": "Purslane Tech Pte. Ltd.",

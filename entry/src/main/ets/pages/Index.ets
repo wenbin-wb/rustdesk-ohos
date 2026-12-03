@@ -33,9 +33,9 @@ import { LoginDialog } from './LoginDialog';
 import { PasswordDialog } from './PasswordDialog';
 import { RemoteSessionPage } from './RemoteSessionPage';
 import { FileTransferPage } from './FileTransferPage';
-import { ConfigManager, ServerConfig, StoredPeer, UserProfile } from '../platform/ConfigStorage';
+import { ConfigManager, ServerConfig, StoredPeer, UserProfile, emptyProfile } from '../platform/ConfigStorage';
 import { getOption } from '../platform/RustDeskBridge';
-import { logout as accountLogout, isSignedIn, syncAddressBook } from '../platform/AccountService';
+import { logout as accountLogout, isSignedIn, syncAddressBook, refreshCurrentUser } from '../platform/AccountService';
 import { bookDisplayName } from '../common/BookNames';
 
 const DOMAIN = 0x0000;
@@ -107,13 +107,7 @@ struct Index {
    * Changing this key rebuilds the shell, and with it the title.
    */
   @State private titleBarEpoch: number = 0;
-  @State private userProfile: UserProfile = {
-    username: '',
-    email: '',
-    token: '',
-    avatar: '',
-    isLoggedIn: false
-  };
+  @State private userProfile: UserProfile = emptyProfile();
   /**
    * Bumped whenever the stored peer list changes.
    *
@@ -187,6 +181,15 @@ struct Index {
    * binding the title stays large and the collapsing never happens.
    */
   private shellScroller: Scroller = new Scroller();
+  /**
+   * The settings tab's own scroller.
+   *
+   * Its page is a Scroll of its own rather than a child of the shell's, and the title bar's scroll
+   * effect only knows about the scrollers it is told about. Left out, the settings page scrolled
+   * under a title bar that never engaged its blur -- a flat slab over moving content, while the
+   * other two tabs blurred as they should.
+   */
+  private settingsScroller: Scroller = new Scroller();
 
   /**
    * The address book's own list scroller.
@@ -381,6 +384,13 @@ struct Index {
   private async refreshAccount(): Promise<void> {
     if (!isSignedIn()) {
       return;
+    }
+    // The account first: its display name, avatar and admin flag are theirs to change from
+    // another client, and the settings page is where they are shown.
+    try {
+      this.userProfile = await refreshCurrentUser();
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'account refresh: %{public}s', JSON.stringify(e));
     }
     const result = await syncAddressBook();
     if (!result.success) {
@@ -670,7 +680,7 @@ struct Index {
     }
     // Clear the UI state regardless: leaving the profile on screen after the user asked to sign
     // out would contradict the action they took.
-    this.userProfile = { username: '', email: '', token: '', avatar: '', isLoggedIn: false };
+    this.userProfile = emptyProfile();
   }
 
   build() {
@@ -749,7 +759,7 @@ struct Index {
     .hideNavBar(false)
     .mode(NavigationMode.Stack)
     .titleMode(HdsNavigationTitleMode.FULL)
-    .bindToScrollable([this.shellScroller, this.bookScroller])
+    .bindToScrollable([this.shellScroller, this.bookScroller, this.settingsScroller])
     // The collapse the platform provides, and the reason the title bar is worth having: the panel
     // under the title -- here the search field -- goes first, and the large title follows. Both
     // come back on a downward scroll.
