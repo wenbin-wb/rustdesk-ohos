@@ -1,0 +1,17 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 真机验证清单（VERIFY.md）
+    url: https://github.com/wenbin-wb/rustdesk-ohos/blob/main/VERIFY.md
+    about: 提交"真机结果"之前，先对照这张 V1–V46 的表。
+
+  - name: 总跟踪与优先级（#1）
+    url: https://github.com/wenbin-wb/rustdesk-ohos/issues/1
+    about: 全项目待办、门槛项与修复顺序的唯一入口。
+
+  - name: 参与开发与提交前检查（CONTRIBUTING.md）
+    url: https://github.com/wenbin-wb/rustdesk-ohos/blob/main/CONTRIBUTING.md
+    about: 提交 PR 前必须跑哪几个脚本、有哪些约定。
+
+  - name: 安全报告（SECURITY.md）
+    url: https://github.com/wenbin-wb/rustdesk-ohos/blob/main/SECURITY.md
+    about: 漏洞请走私密渠道，不要开公开 issue。

@@ -1,0 +1,31 @@
+# 行尾与二进制处理。
+#
+# 仓库内一律 LF：hvigor、git、PowerShell 7 都能处理 LF；统一之后 diff 里不会再出现
+# "整个文件都改了"的行尾噪音。构建与验证脚本同样保持 LF（PowerShell 5.1 也能读）。
+* text=auto eol=lf
+
+*.ets   text eol=lf
+*.ts    text eol=lf
+*.rs    text eol=lf
+*.json5 text eol=lf
+*.json  text eol=lf
+*.md    text eol=lf
+*.ps1   text eol=lf
+*.bat   text eol=lf
+*.svg   text eol=lf
+
+# 二进制：不做行尾转换，也不参与文本 diff
+*.so    binary
+*.a     binary
+*.dll   binary
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.webp  binary
+*.ttf   binary
+*.otf   binary
+*.hap   binary
+*.hsp   binary
+*.har   binary
+*.zip   binary

@@ -23,6 +23,11 @@ UI 是**原生 ArkTS**（不是 Flutter），核心是 Rust 实现，经 N-API �
 | `patches/hbb_common/` | 上游 `hbb_common` 的四个鸿蒙改动，以 patch 形式留档（核心树里已应用） |
 | `*.ps1` | 构建脚本，见下 |
 | `HANDOFF.md` | 交接文档：做过什么、为什么、踩过哪些坑（**第一次读这个**） |
+| `VERIFY.md` | 真机验收表（V1–V46），每条写明"不符合时说明什么" |
+| `CONTRIBUTING.md` | 提交前必须跑哪些检查、分支/提交/样式约定 |
+| `RELEASING.md` | 版本号、签名、产物命名、tag 与 Release 流程 |
+| `SECURITY.md` | 漏洞上报渠道与"不要贴什么"（对端密码/设备 ID） |
+| `CHANGELOG.md` | 用户可见的变更记录 |
 | `DEVICE_TESTS.md` | 真机验证清单与实测结论 |
 | `GESTURES.md` | 手势设计（触摸/鼠标两种模式） |
 | `DESIGN.md` / `PLAN.md` / `FEATURE_PARITY.md` | 架构、计划、与 RustDesk 客户端的差距表 |
@@ -68,6 +73,9 @@ pwsh -File rust_ohos_build.ps1 -Check -Package rustdesk-ohos-bridge -Features ""
 
 `check_bridge_surface.ps1` 校验三层导出面一致（Rust 的 `#[napi]` 导出、`index.d.ts` 声明、
 `RustDeskBridge.ets` 里的转发），数量对不上会直接失败——加删桥接函数必须同步改这三处。
+`check_hap_native.ps1` 校验打出来的 HAP 里真的有 `.so`（`entry/libs/` 不在 git 里，只跑打包会得到
+一个"能装能启动、却找不到核心"的包）。`check_ui_consistency.ps1` 与 `check_pure_helpers.ps1`
+校验样式字面量与 `common/` 纯函数，提交前也要跑——完整清单见 [`CONTRIBUTING.md`](CONTRIBUTING.md)。
 
 **签名**：`build-profile.json5` 里**没有**签名配置。用 DevEco Studio 打开工程，
 `File > Project Structure > Signing Configs` 让它按本机证书生成一次即可（它会写回该文件，

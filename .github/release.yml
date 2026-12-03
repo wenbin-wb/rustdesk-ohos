@@ -1,0 +1,28 @@
+# GitHub Release 说明的分类规则。
+#
+# 用法：tag 推送后由 `.github/workflows/static.yml` 之外的发布流程（或手动 Release）
+# 依据这个文件把 PR 归到下面几类。标签取自仓库默认标签集。
+changelog:
+  exclude:
+    labels:
+      - skip-changelog
+  categories:
+    - title: 新增
+      labels:
+        - enhancement
+    - title: 修复
+      labels:
+        - bug
+    - title: 无障碍
+      labels:
+        - accessibility
+    - title: 文档
+      labels:
+        - documentation
+    - title: 依赖与 CI
+      labels:
+        - dependencies
+        - ci
+    - title: 其他变更
+      labels:
+        - "*"
