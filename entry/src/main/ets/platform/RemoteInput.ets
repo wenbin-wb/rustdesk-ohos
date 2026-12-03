@@ -93,6 +93,11 @@ export interface DesktopRect {
  *
  * The same choice the renderer makes: fit takes the smaller of the two ratios, fill the larger, one
  * to one is 1, and custom is the percentage the user asked for.
+ *
+ * `pxToVp` converts a surface **pixel** into a vp, which is the unit this function answers in.
+ * Passing 1 (the default) means the caller is already working in surface pixels, which is true when
+ * both inputs came from the surface: a ratio of two pixel measurements needs no conversion. The
+ * touch and cursor paths hand in vp-sized areas instead, so they pass the real factor.
  */
 export function desktopScale(surfaceWidth: number, surfaceHeight: number, display: DisplaySize,
                              mode: number, customScale: number, pxToVp: number = 1): number {
@@ -105,7 +110,16 @@ export function desktopScale(surfaceWidth: number, surfaceHeight: number, displa
     return Math.max(width, height);
   }
   if (mode === DISPLAY_ORIGINAL) {
-    return 1;
+    // One desktop pixel to one surface pixel -- the renderer's own definition, from surface.rs:
+    // `DisplayMode::Original => 1.0` on a surface-pixel scale.
+    //
+    // In vp that is `pxToVp`, not 1: on this tablet one frame pixel is 0.31 vp. Returning a bare 1
+    // said "one desktop pixel covers one vp", which drew the picture at 1/pxToVp of its size and
+    // put every touch pxToVp too far out -- right only on a display whose density is 1.
+    //
+    // When the caller is already in surface pixels (`pxToVp` left at 1) this is also correct: the
+    // ratio it wants is one surface pixel per desktop pixel, which 1 expresses exactly.
+    return pxToVp;
   }
   if (mode === DISPLAY_CUSTOM) {
     // The custom scale is a percentage of the picture's own pixels -- the renderer converts each

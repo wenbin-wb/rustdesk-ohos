@@ -733,7 +733,9 @@ export struct VideoSurface {
     const w = this.surfacePxWidth;
     const h = this.surfacePxHeight;
     if (size && size.width > 0 && size.height > 0 && w > 0 && h > 0) {
-      const scale = desktopScale(w, h, size, this.displayMode, fallback);
+      // Both sides are surface pixels, so the ratio is already one surface pixel per desktop
+      // pixel: pxToVp is explicitly 1 here, and the result is a percentage the renderer accepts.
+      const scale = desktopScale(w, h, size, this.displayMode, fallback, 1);
       if (scale > 0) {
         return Math.round(scale * 100);
       }
@@ -752,7 +754,8 @@ export struct VideoSurface {
     const w = this.surfacePxWidth;
     const h = this.surfacePxHeight;
     if (size && size.width > 0 && size.height > 0 && w > 0 && h > 0) {
-      const scale = desktopScale(w, h, size, DISPLAY_FIT, this.displayScale);
+      // Surface pixels on both sides; see scalePercentNow.
+      const scale = desktopScale(w, h, size, DISPLAY_FIT, this.displayScale, 1);
       if (scale > 0) {
         return Math.round(scale * 100);
       }

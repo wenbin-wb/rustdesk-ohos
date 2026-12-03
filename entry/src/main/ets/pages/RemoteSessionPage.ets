@@ -2350,7 +2350,11 @@ export struct RemoteSessionPage {
           .fontColor($r('app.color.text_body'))
           .borderRadius($r('app.float.radius_control'))
           .onClick(() => {
+            // The sheet is bound to `activeSheet`, not to `passwordPromptOpen`. Clearing only the
+            // latter left the panel open on screen with nothing to answer -- the same bug the
+            // submit path had before it was fixed, on the path nobody clicked second.
             this.passwordPromptOpen = false;
+            this.activeSheet = 'none';
           })
 
         Button($r('app.string.common_confirm'))
