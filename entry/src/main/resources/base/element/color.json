@@ -1,15 +1,12 @@
 {
   "color": [
-    { "name": "start_window_background", "value": "#F1F3F5" },
 
+    { "name": "start_window_background", "value": "#F1F3F5" },
     { "name": "brand", "value": "#0A59F7" },
-    { "name": "brand_pressed", "value": "#0847C4" },
-    { "name": "brand_disabled", "value": "#330A59F7" },
     { "name": "on_brand", "value": "#FFFFFF" },
 
     { "name": "bg_page", "value": "#F1F3F5" },
     { "name": "bg_card", "value": "#FFFFFF" },
-    { "name": "bg_card_pressed", "value": "#F1F3F5" },
     { "name": "bg_subtle", "value": "#F1F3F5" },
     { "name": "bg_video", "value": "#000000" },
 
@@ -32,10 +29,8 @@
     { "name": "status_online", "value": "#64BB5C" },
     { "name": "status_offline", "value": "#E84026" },
     { "name": "status_online_bg", "value": "#1A64BB5C" },
-    { "name": "status_offline_bg", "value": "#1AE84026" },
 
     { "name": "danger", "value": "#E84026" },
-    { "name": "warning", "value": "#E8A23D" },
 
     { "name": "overlay_scrim", "value": "#99000000" },
     { "name": "bar_fade_tint", "value": "#66F1F3F5" },
