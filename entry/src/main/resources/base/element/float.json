@@ -32,7 +32,7 @@
     { "name": "space_xl", "value": "24vp" },
     { "name": "space_xxl", "value": "32vp" },
 
-    { "name": "touch_target_min", "value": "40vp" },
+    { "name": "touch_target_min", "value": "44vp" },
     { "name": "page_padding_min", "value": "16vp" },
 
     { "name": "sheet_top_inset", "value": "48vp" }

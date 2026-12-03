@@ -10,7 +10,7 @@
     { "name": "text_title", "value": "#E5E5E5" },
     { "name": "text_body", "value": "#E5E5E5" },
     { "name": "text_secondary", "value": "#999999" },
-    { "name": "text_hint", "value": "#66FFFFFF" },
+    { "name": "text_hint", "value": "#8CFFFFFF" },
     { "name": "text_on_brand", "value": "#FFFFFF" },
     { "name": "divider", "value": "#33FFFFFF" },
     { "name": "border_subtle", "value": "#1AFFFFFF" },

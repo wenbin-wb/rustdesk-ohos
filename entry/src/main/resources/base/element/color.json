@@ -13,7 +13,7 @@
     { "name": "text_title", "value": "#182431" },
     { "name": "text_body", "value": "#182431" },
     { "name": "text_secondary", "value": "#666666" },
-    { "name": "text_hint", "value": "#99182431" },
+    { "name": "text_hint", "value": "#A6182431" },
     { "name": "text_on_brand", "value": "#FFFFFF" },
 
     { "name": "divider", "value": "#33182431" },
@@ -21,7 +21,7 @@
 
     { "name": "input_bg", "value": "#F2F3F5" },
     { "name": "input_text", "value": "#182431" },
-    { "name": "input_placeholder", "value": "#99182431" },
+    { "name": "input_placeholder", "value": "#A6182431" },
 
     { "name": "dialog_bg", "value": "#FFFFFF" },
     { "name": "mask", "value": "#33182431" },
@@ -30,7 +30,7 @@
     { "name": "status_offline", "value": "#E84026" },
     { "name": "status_online_bg", "value": "#1A64BB5C" },
 
-    { "name": "danger", "value": "#E84026" },
+    { "name": "danger", "value": "#C9361D" },
 
     { "name": "overlay_scrim", "value": "#99000000" },
     { "name": "bar_fade_tint", "value": "#66F1F3F5" },
