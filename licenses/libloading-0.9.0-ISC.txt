@@ -1,0 +1,18 @@
+组件: libloading 0.9.0
+声明许可（crate 元数据）: ISC
+收录依据: 该组件位于 librustdesk_ohos.so 的目标链接闭包内，生成方式见 licenses/README.md
+原文来源: crate 源码包内文件：LICENSE（C:\Users\Administrator\.cargo\registry\src\rsproxy.cn-e3de039b2554c837\libloading-0.9.0\LICENSE）
+------------------------------------------------------------------------
+========== LICENSE（736 字节，取自 crate 源码包） ==========
+Copyright © 2015, Simonas Kazlauskas
+
+Permission to use, copy, modify, and/or distribute this software for any purpose with or without
+fee is hereby granted, provided that the above copyright notice and this permission notice appear
+in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS
+SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE
+AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT,
+NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+THIS SOFTWARE.

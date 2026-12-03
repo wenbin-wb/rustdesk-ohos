@@ -100,12 +100,12 @@ export struct PeerCard {
   menuItems: MenuElement[] = [];
 
   build() {
-    Row({ space: 12 }) {
+    Row({ space: $r('app.float.space_md') }) {
       // The icon identifies the platform at a glance, which is how the original client lets a user
       // pick between several machines without reading every name.
       Image(platformIcon(this.platform))
-        .width(34)
-        .height(34)
+        .width($r('app.float.avatar'))
+        .height($r('app.float.avatar'))
         .objectFit(ImageFit.Contain)
         .fillColor($r('app.color.text_secondary'))
         .flexShrink(0)
@@ -146,7 +146,7 @@ export struct PeerCard {
         // colour beside it; that is where the colour is learned, and it is the only place it needs
         // to be spelled out.
         if (this.tags.length > 0) {
-          Row({ space: 4 }) {
+          Row({ space: $r('app.float.space_xs') }) {
             ForEach(this.tags.slice(0, TAG_DOTS_MAX), (tag: string) => {
               Circle()
                 .width(7)
@@ -159,7 +159,7 @@ export struct PeerCard {
                 .fontColor($r('app.color.text_hint'))
             }
           }
-          .margin({ top: 4 })
+          .margin({ top: $r('app.float.space_xs') })
           // A colour is not something a screen reader can convey, and the tag names are listed in
           // full in the filter panel, which is where they are read.
           .accessibilityLevel('no')
@@ -172,8 +172,8 @@ export struct PeerCard {
       // would shift the text every time a device came online.
       if (this.showPresence) {
         Circle()
-          .width(8)
-          .height(8)
+          .width($r('app.float.status_dot'))
+          .height($r('app.float.status_dot'))
           .fill(this.online ? $r('app.color.status_online') : $r('app.color.text_hint'))
           .flexShrink(0)
           // Presence is shown here and nowhere else on the row, and the colour cannot be read out.
@@ -192,8 +192,8 @@ export struct PeerCard {
         SymbolGlyph($r('sys.symbol.dot_grid_1x2'))
           .fontSize($r('app.float.font_title'))
           .fontColor([$r('app.color.text_secondary')])
-          .height(40)
-          .padding({ left: 8, right: 8 })
+          .height($r('app.float.control_height'))
+          .padding({ left: $r('app.float.space_sm'), right: $r('app.float.space_sm') })
           .bindMenu(this.menuItems)
           .accessibilityText($r('app.string.peer_actions'))
           .flexShrink(0)

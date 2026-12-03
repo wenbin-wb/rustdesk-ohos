@@ -20,6 +20,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { getMyId, LanPeer, getLanPeerList } from '../platform/RustDeskBridge';
 import { ConfigManager, StoredPeer } from '../platform/ConfigStorage';
 import { loadStoredPeers, StoredPeerInfo } from '../platform/RustDeskBridge';
+import { EmptyState } from './ui/EmptyState';
 
 const DOMAIN = 0x0000;
 const TAG = 'RustDeskRemote';
@@ -284,7 +285,7 @@ export struct RemoteTab {
   }
 
   build() {
-    Column({ space: 12 }) {
+    Column({ space: $r('app.float.space_md') }) {
       this.buildConnectCard()
       this.buildPeersCard()
     }
@@ -298,7 +299,7 @@ export struct RemoteTab {
       // No trailing server here: the title bar carries it as the page's subtitle, on every page.
       // Showing it twice a centimetre apart is how a screen starts to look busy without saying more.
     }) {
-      Column({ space: 12 }) {
+      Column({ space: $r('app.float.space_md') }) {
         // The raw digits are kept in state and formatting is applied only for display of the
         // local id and at submission. Reformatting on every keystroke -- which is what putting
         // formatId() in onChange did -- rewrites the field the user is typing into, moves the
@@ -307,12 +308,12 @@ export struct RemoteTab {
         //
         // The scan button sits inside the field's trailing corner: it fills the same number, so
         // making the user type nine digits off another screen is the slowest way to do it.
-        Row({ space: 8 }) {
+        Row({ space: $r('app.float.space_sm') }) {
           TextInput({ placeholder: $r('app.string.home_id_placeholder'), text: this.remoteIdInput })
             .type(InputType.Number)
             .layoutWeight(1)
-            .height(48)
-            .fontSize($r('app.float.font_subtitle'))
+            .height($r('app.float.field_height'))
+            .fontSize($r('app.float.font_body'))
             .borderRadius($r('app.float.radius_control'))
             .backgroundColor($r('app.color.bg_subtle'))
             .placeholderColor($r('app.color.text_hint'))
@@ -325,11 +326,11 @@ export struct RemoteTab {
             })
           Button() {
             SymbolGlyph($r('sys.symbol.camera'))
-              .fontSize(22)
+              .fontSize($r('app.float.font_display'))
               .fontColor([$r('app.color.brand')])
           }
-          .width(48)
-          .height(48)
+          .width($r('app.float.field_height'))
+          .height($r('app.float.field_height'))
           .backgroundColor($r('app.color.bg_subtle'))
           .borderRadius($r('app.float.radius_control'))
           .accessibilityText($r('app.string.home_scan'))
@@ -349,8 +350,8 @@ export struct RemoteTab {
         // not there, so it comes back with the feature rather than before it.
         Button($r('app.string.home_connect'))
           .width('100%')
-          .height(44)
-          .fontSize($r('app.float.font_subtitle'))
+          .height($r('app.float.control_height'))
+          .fontSize($r('app.float.font_body'))
           .fontWeight(FontWeight.Medium)
           .backgroundColor($r('app.color.brand'))
           .fontColor($r('app.color.on_brand'))
@@ -369,7 +370,10 @@ export struct RemoteTab {
         }
         .width('100%')
         .accessibilityGroup(true)
-        .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+        .padding({
+          left: $r('app.float.space_md'), right: $r('app.float.space_md'),
+          top: $r('app.float.space_sm'), bottom: $r('app.float.space_sm')
+        })
         .backgroundColor($r('app.color.bg_subtle'))
         .borderRadius($r('app.float.radius_control'))
       }
@@ -379,7 +383,7 @@ export struct RemoteTab {
 
   @Builder
   private buildPeersCard() {
-    Column({ space: 12 }) {
+    Column({ space: $r('app.float.space_md') }) {
       // Two choices that filter one list, which is what ChipGroup is for. It replaced a pair of
       // Text nodes with hand-set weight and colour, so the selection is now drawn by the
       // component that owns the style -- including its pressed and focus states.
@@ -396,7 +400,8 @@ export struct RemoteTab {
 
       if (this.subTab === 0) {
         if (this.recentDevices.length === 0) {
-          this.buildEmptyState($r('app.string.peers_recent_empty'), $r('app.string.peers_recent_empty_hint'))
+          this.buildEmptyState($r('sys.symbol.clock'), $r('app.string.peers_recent_empty'),
+            $r('app.string.peers_recent_empty_hint'))
         } else {
           ForEach(this.recentDevices, (device: StoredPeer) => {
             this.buildPeerRow(device)
@@ -407,7 +412,7 @@ export struct RemoteTab {
         // re-reads what it has found, so an empty list means nothing has been heard yet rather
         // than that a scan is pending.
         if (this.lanPeers.length === 0) {
-          this.buildEmptyState($r('app.string.peers_lan_scanning'), $r('app.string.peers_lan_hint'))
+          this.buildLanEmptyState()
         } else {
           ForEach(this.lanPeers, (peer: LanPeer) => {
             this.buildLanPeerRow(peer)
@@ -469,21 +474,37 @@ export struct RemoteTab {
   }
 
   @Builder
-  private buildEmptyState(primary: ResourceStr, hint: ResourceStr) {
-    Column({ space: 6 }) {
-      // One announcement for both lines: the hint belongs to the headline rather than standing on
-      // its own in the reading order.
-      Text(primary)
-        .fontSize($r('app.float.font_body_small'))
-        .fontColor($r('app.color.text_secondary'))
-      Text(hint)
-        .fontSize($r('app.float.font_caption'))
-        .fontColor($r('app.color.text_hint'))
-        .textAlign(TextAlign.Center)
+  private buildEmptyState(icon: Resource, primary: ResourceStr, hint: ResourceStr) {
+    // Compact: this list already sits inside a section card, so a second card around the empty
+    // state would be a card in a card. It used to be two bare lines with no symbol and no way out.
+    EmptyState({ icon: icon, title: primary, hint: hint, compact: true })
+  }
+
+  /**
+   * Nothing discovered on the network yet.
+   *
+   * Discovery is a timer in the core and the list re-reads it every couple of seconds, so this state
+   * clears itself. It says "scanning" because that is true, and offers the refresh anyway for the
+   * case the timer is what the user does not want to wait for -- an empty state that cannot be left
+   * is the one that gets mistaken for a broken page.
+   */
+  @Builder
+  private buildLanEmptyState() {
+    EmptyState({
+      icon: $r('sys.symbol.magnifyingglass'),
+      title: $r('app.string.peers_lan_scanning'),
+      hint: $r('app.string.peers_lan_hint'),
+      compact: true
+    }) {
+      Button($r('app.string.home_refresh'))
+        .height($r('app.float.control_height'))
+        .fontSize($r('app.float.font_body'))
+        .fontColor($r('app.color.brand'))
+        .backgroundColor($r('app.color.bg_subtle'))
+        .borderRadius($r('app.float.radius_control'))
+        .onClick(() => {
+          this.loadLanPeers();
+        })
     }
-    .width('100%')
-    .padding({ top: 24, bottom: 24 })
-    .alignItems(HorizontalAlign.Center)
-    .accessibilityGroup(true)
   }
 }

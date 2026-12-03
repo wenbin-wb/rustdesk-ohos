@@ -120,7 +120,9 @@ export struct SessionToolbar {
         })
     }
     .width('100%')
-    .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+    .padding({
+      left: 10, right: 10, top: $r('app.float.space_sm'), bottom: $r('app.float.space_sm')
+    })
     // One surface for the whole control rather than a background per button: separate cards in a
     // row is what made the previous version read as disconnected pieces.
     .backgroundColor($r('app.color.bg_card'))
@@ -135,8 +137,8 @@ export struct SessionToolbar {
     Column({ space: 2 }) {
       Row({ space: 6 }) {
         Circle()
-          .width(8)
-          .height(8)
+          .width($r('app.float.status_dot'))
+          .height($r('app.float.status_dot'))
           .fill(this.connected ? $r('app.color.status_online') : $r('app.color.status_offline'))
           .accessibilityLevel('no')
         Text(this.peerId)
@@ -174,9 +176,11 @@ export struct SessionToolbar {
         .fontSize($r('app.float.font_title'))
         .fontColor([active ? $r('app.color.on_brand') : $r('app.color.text_title')])
     }
-    .width(40)
-    .height(40)
-    .borderRadius(20)
+    .width($r('app.float.control_height'))
+    .height($r('app.float.control_height'))
+    // Half the side, so the control is a circle: DESIGN.md §4 treats that as geometry, not a style
+    // choice, and radius_pill (16) would leave it a rounded square.
+    .borderRadius($r('app.float.radius_round'))
     .backgroundColor(active ? $r('app.color.brand') : Color.Transparent)
     // The system's point light, brought up under the finger and left lit for a control that is on,
     // so a toggle and a press are told apart by the same effect.
@@ -214,10 +218,13 @@ export struct SessionToolbar {
         }
       }
     }
-    .height(40)
-    .width(this.compact ? 40 : undefined)
-    .padding({ left: this.compact ? 0 : 12, right: this.compact ? 0 : 12 })
-    .borderRadius(20)
+    .height($r('app.float.control_height'))
+    .width(this.compact ? $r('app.float.control_height') : undefined)
+    .padding({
+      left: this.compact ? 0 : $r('app.float.space_md'),
+      right: this.compact ? 0 : $r('app.float.space_md')
+    })
+    .borderRadius($r('app.float.radius_round'))
     .backgroundColor(this.trackpad ? $r('app.color.brand') : Color.Transparent)
     .visualEffect(SessionEffects.control(this.trackpad || this.pressed === 'pointer',
       $r('app.color.brand')))
@@ -242,9 +249,9 @@ export struct SessionToolbar {
         .fontSize($r('app.float.font_title'))
         .fontColor([$r('app.color.text_title')])
     }
-    .width(40)
-    .height(40)
-    .borderRadius(20)
+    .width($r('app.float.control_height'))
+    .height($r('app.float.control_height'))
+    .borderRadius($r('app.float.radius_round'))
     .backgroundColor(Color.Transparent)
     .visualEffect(SessionEffects.control(this.pressed === 'more', $r('app.color.brand')))
     .onTouch((event: TouchEvent) => {

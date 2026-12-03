@@ -59,7 +59,7 @@ export struct PeerTextDialog {
   }
 
   build() {
-    Column({ space: 16 }) {
+    Column({ space: $r('app.float.space_lg') }) {
       Text(this.title)
         .fontSize($r('app.float.font_title'))
         .fontWeight(FontWeight.Bold)
@@ -78,7 +78,7 @@ export struct PeerTextDialog {
           this.value = v;
         })
 
-      Row({ space: 12 }) {
+      Row({ space: $r('app.float.space_md') }) {
         Button($r('app.string.common_cancel'))
           .layoutWeight(1)
           .height($r('app.float.control_height'))

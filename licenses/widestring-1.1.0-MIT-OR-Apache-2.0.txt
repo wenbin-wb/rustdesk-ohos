@@ -1,0 +1,7 @@
+组件: widestring 1.1.0
+声明许可（crate 元数据）: MIT OR Apache-2.0
+收录依据: 该组件位于 librustdesk_ohos.so 的目标链接闭包内，生成方式见 licenses/README.md
+原文来源: crate 源码包内文件：LICENSE（C:\Users\Administrator\.cargo\registry\src\rsproxy.cn-e3de039b2554c837\widestring-1.1.0\LICENSE）
+------------------------------------------------------------------------
+========== LICENSE（18 字节，取自 crate 源码包） ==========
+MIT OR Apache-2.0

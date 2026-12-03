@@ -217,7 +217,7 @@ export struct SettingsTab {
    */
   @Builder
   private buildLicenceSheet() {
-    Column({ space: 12 }) {
+    Column({ space: $r('app.float.space_md') }) {
       Text($r('app.string.licence_title'))
         .fontSize($r('app.float.font_title'))
         .fontWeight(FontWeight.Bold)
@@ -241,7 +241,7 @@ export struct SettingsTab {
       .width('100%')
     }
     .width('100%')
-    .padding(16)
+    .padding($r('app.float.space_lg'))
     .alignItems(HorizontalAlign.Start)
   }
 
@@ -254,7 +254,7 @@ export struct SettingsTab {
    */
   @Builder
   private buildThemePicker() {
-    Column({ space: 12 }) {
+    Column({ space: $r('app.float.space_md') }) {
       // Clears the sheet's own close control, as everywhere else a sheet is used.
       Text($r('app.string.settings_theme'))
         .fontSize($r('app.float.font_title'))

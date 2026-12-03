@@ -12,6 +12,7 @@ import {
 } from '../platform/RustDeskBridge';
 import { PeerTextDialog, applyAlias, readNote, writeNote } from './PeerTextDialog';
 import { PeerCard, derivedTagColor } from './PeerCard';
+import { EmptyState } from './ui/EmptyState';
 import { bookDisplayName } from '../common/BookNames';
 
 const DOMAIN = 0x0000;
@@ -505,11 +506,15 @@ export struct AddressBookTab {
 
       if (!this.hasAnyPeer() && !this.signedIn) {
         ListItem() {
-          this.buildEmptyState($r('app.string.ab_signed_out'), $r('app.string.ab_signed_out_hint'))
+          this.buildEmptyState($r('sys.symbol.key'), $r('app.string.ab_signed_out'),
+            $r('app.string.ab_signed_out_hint'))
         }
       } else if (this.visibleGroups().length === 0) {
         ListItem() {
           this.buildEmptyState(
+            this.query.length > 0 || this.activeFilters().length > 0
+              ? $r('sys.symbol.magnifyingglass')
+              : $r('sys.symbol.book'),
             this.query.length > 0 || this.activeFilters().length > 0
               ? $r('app.string.ab_no_match')
               : $r('app.string.ab_empty'),
@@ -575,7 +580,10 @@ export struct AddressBookTab {
     Search({ value: this.query, placeholder: $r('app.string.ab_search_hint') })
       .key(ADDRESS_BOOK_SEARCH_KEY)
       .width('100%')
-      .height(40)
+      // control_height rather than field_height: this field is 40 today and raising it to 48 would
+      // move the whole list down. DESIGN.md §3 asks for field_height on every input, so one of the
+      // two has to give -- see the reported deviation rather than changing the layout here.
+      .height($r('app.float.control_height'))
       .backgroundColor($r('app.color.bg_card'))
       .placeholderColor($r('app.color.input_placeholder'))
       .borderRadius($r('app.float.radius_control'))
@@ -609,7 +617,7 @@ export struct AddressBookTab {
       // here either, since the row would be just "all" and "untagged".
       if (this.subTab === TAB_ADDRESS_BOOK && this.filterableTags().length > 0) {
         Scroll() {
-          Row({ space: 8 }) {
+          Row({ space: $r('app.float.space_sm') }) {
             ForEach(this.tagChoiceLabels(), (label: string) => {
               Row({ space: 6 }) {
                 Circle()
@@ -734,9 +742,9 @@ export struct AddressBookTab {
   @Builder
   private buildActiveFilters() {
     Scroll() {
-      Row({ space: 8 }) {
+      Row({ space: $r('app.float.space_sm') }) {
         ForEach(this.activeFilters(), (filter: AppliedFilter) => {
-          Row({ space: 4 }) {
+          Row({ space: $r('app.float.space_xs') }) {
             Text(filter.label)
               .fontSize($r('app.float.font_caption'))
               .fontColor($r('app.color.brand'))
@@ -755,7 +763,9 @@ export struct AddressBookTab {
         Text($r('app.string.address_book_clear_all'))
           .fontSize($r('app.float.font_caption'))
           .fontColor($r('app.color.text_secondary'))
-          .padding({ left: 4, top: 5, bottom: 5 })
+          .padding({
+            left: $r('app.float.space_xs'), top: 5, bottom: 5
+          })
           .onClick(() => {
             this.bookFilter = this.bookNames.length > 1 ? 0 : -1;
             this.tagFilter = [];
@@ -846,14 +856,17 @@ export struct AddressBookTab {
     // A single-book list does not need a heading saying which book it is; the sub-tab already says
     // that, and a heading above a lone group is noise.
     if (name.length === 0 || this.visibleGroups().length < 2) {
-      Row().height(4)
+      // A gap the size of the half step, kept as a token rather than as a bare height.
+      Row().height($r('app.float.space_xs'))
     } else {
       // Through the shared mapping, not printed raw: the account's own book arrives from the server
       // as the English key "My address book", and this heading used to show exactly that.
       Text(bookDisplayName(name))
         .fontSize($r('app.float.font_caption'))
         .fontColor($r('app.color.text_secondary'))
-        .padding({ left: 4, top: 10, bottom: 4 })
+        .padding({
+          left: $r('app.float.space_xs'), top: 10, bottom: $r('app.float.space_xs')
+        })
     }
   }
 
@@ -909,21 +922,10 @@ export struct AddressBookTab {
   }
 
   @Builder
-  private buildEmptyState(title: ResourceStr, hint: ResourceStr) {
-    Column({ space: 8 }) {
-      Text(title)
-        .fontSize($r('app.float.font_body'))
-        .fontColor($r('app.color.text_secondary'))
-      Text(hint)
-        .fontSize($r('app.float.font_caption'))
-        .fontColor($r('app.color.text_hint'))
-        .textAlign(TextAlign.Center)
-    }
-    .width('100%')
-    .padding({ top: 48, bottom: 48, left: 16, right: 16 })
-    .alignItems(HorizontalAlign.Center)
-    .backgroundColor($r('app.color.bg_card'))
-    .borderRadius($r('app.float.radius_card'))
+  private buildEmptyState(icon: Resource, title: ResourceStr, hint: ResourceStr) {
+    // The shared state, not this page's own: it used to be a card drawn here with its own padding,
+    // type sizes and no symbol, which is why the same absence looked different from the remote tab's.
+    EmptyState({ icon: icon, title: title, hint: hint })
   }
 }
 

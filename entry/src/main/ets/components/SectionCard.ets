@@ -29,15 +29,16 @@ export struct SectionCard {
         Row({ space: 6 }) {
           if (this.statusColor !== Color.Transparent) {
             Row()
-              .width(8)
-              .height(8)
+              .width($r('app.float.status_dot'))
+              .height($r('app.float.status_dot'))
+              // Half the dot, so it is a circle rather than a rounded square: geometry, not style.
               .borderRadius(4)
               .backgroundColor(this.statusColor)
               // A dot carries no name of its own; the heading beside it is what is read out.
               .accessibilityLevel('no')
           }
           Text(this.title)
-            .fontSize($r('app.float.font_subtitle'))
+            .fontSize($r('app.float.font_body'))
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.text_title'))
           Blank()
