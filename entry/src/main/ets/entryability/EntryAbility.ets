@@ -128,6 +128,16 @@ export default class EntryAbility extends UIAbility {
       // the ability and the layout in the page.
       this.publishAvoidArea(win, window.AvoidAreaType.TYPE_SYSTEM, 'statusBarInsetPx');
       this.publishAvoidArea(win, window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR, 'navIndicatorInsetPx');
+
+      // And again whenever they change. Reading them once was enough for a launch in one
+      // orientation and no more: a rotation, the keyboard coming up or the system bars coming back
+      // all change these heights, and the page kept laying out against the launch-time numbers --
+      // a header under the status bar after rotating, or a tab bar under the gesture bar.
+      win.on('avoidAreaChange', () => {
+        this.publishAvoidArea(win, window.AvoidAreaType.TYPE_SYSTEM, 'statusBarInsetPx');
+        this.publishAvoidArea(win, window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR,
+          'navIndicatorInsetPx');
+      });
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'immersive window setup skipped: %{public}s', JSON.stringify(e));
     }

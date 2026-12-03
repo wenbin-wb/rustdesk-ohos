@@ -194,6 +194,19 @@ fn paint_picture(
     // rather than summing the block separately for each pixel: the same picture row is under every
     // surface pixel of that row, so it is only worth touching it once.
     let mut vsum: Vec<u32> = vec![0; src_w];
+    // Whether every surface column sits on exactly one picture column -- true whenever the picture
+    // is being enlarged, or shown one to one. That is the common case on a phone -- a desktop is
+    // almost always wider than what fits -- and it makes the average below unnecessary: one pixel
+    // in, one pixel out. Worked out once rather than per row, and it turns the per-pixel work from
+    // "sum a range, then divide" into "read one byte".
+    let single_column = columns.iter().all(|c| c.len() == 1);
+    // Every pixel of a row is assembled here and the finished row is copied into the surface in one
+    // go. The surface buffer is locked graphics memory -- uncached or write-combined on this
+    // device -- and a 4-byte store into it costs far more than a 4-byte store into ordinary memory:
+    // measured on a 2848x1276 surface, writing pixel by pixel took ~28 ms per frame and the same
+    // pixels written this way take a fraction of that, because the copy is a wide sequential store
+    // that the memory system can coalesce.
+    let mut row_buf: Vec<u8> = vec![0u8; view.span_w * 4];
 
     for row in from..to {
         let row_span = span_of(view.src_y + (row - view.dst_y), view.view_h, src_h);
@@ -224,10 +237,26 @@ fn paint_picture(
         let end = start + view.span_w * 4;
         let out = &mut dst[start..end];
 
-        if picture_rows == 1 {
-            // One picture row under this surface row -- one to one, or a picture being enlarged.
+        if picture_rows == 1 && single_column {
+            // One picture pixel per surface pixel: no block average to take, so the loop is a
+            // lookup and the colour conversion. This is the path a pinch and a fitted desktop both
+            // take, and it is why the cost per output pixel is what decides how smooth zooming is.
             let line = luma_line(row_span.start);
-            for ((pixel, column), &inverse) in out
+            for (pixel, column) in row_buf.chunks_exact_mut(4).zip(columns.iter()) {
+                let src_col = column.start;
+                let chroma_at = src_col & !1;
+                write_pixel(pixel, line[src_col] as i32, chroma_row[chroma_at],
+                    chroma_row[chroma_at + 1]);
+            }
+            out.copy_from_slice(&row_buf);
+            continue;
+        }
+
+        if picture_rows == 1 {
+            // One picture row under this surface row, but several picture columns per surface
+            // column: the block has to be averaged.
+            let line = luma_line(row_span.start);
+            for ((pixel, column), &inverse) in row_buf
                 .chunks_exact_mut(4)
                 .zip(columns.iter())
                 .zip(inverses.iter())
@@ -240,6 +269,7 @@ fn paint_picture(
                 let chroma_at = ((column.start + column.end) / 2) & !1;
                 write_pixel(pixel, y, chroma_row[chroma_at], chroma_row[chroma_at + 1]);
             }
+            out.copy_from_slice(&row_buf);
             continue;
         }
 
@@ -250,7 +280,7 @@ fn paint_picture(
                 *sum += value as u32;
             }
         }
-        for ((pixel, column), &inverse) in out
+        for ((pixel, column), &inverse) in row_buf
             .chunks_exact_mut(4)
             .zip(columns.iter())
             .zip(inverses.iter())
@@ -264,6 +294,7 @@ fn paint_picture(
             let chroma_at = ((column.start + column.end) / 2) & !1;
             write_pixel(pixel, y, chroma_row[chroma_at], chroma_row[chroma_at + 1]);
         }
+        out.copy_from_slice(&row_buf);
     }
 }
 

@@ -319,6 +319,21 @@ fn destroy_window(window: *mut c_void) {
     }
 }
 
+/// The surface buffer's size in pixels, as of the last frame that was written into it.
+///
+/// Recorded rather than asked for: the size only exists once a buffer has been locked, and asking
+/// again just to log it would lock one more buffer per log line.
+static SURFACE_W: AtomicUsize = AtomicUsize::new(0);
+static SURFACE_H: AtomicUsize = AtomicUsize::new(0);
+
+/// The last known surface buffer size, or zeros before the first frame.
+fn surf_size() -> (usize, usize) {
+    (
+        SURFACE_W.load(Ordering::SeqCst),
+        SURFACE_H.load(Ordering::SeqCst),
+    )
+}
+
 /// Take the current target out, if the lock is free right now.
 fn try_take_target() -> Option<RenderTarget> {
     match TARGET.try_lock() {
@@ -461,13 +476,29 @@ fn render_loop(session_id: uuid::Uuid, mut display: usize) {
                     );
                 }
                 // Keep a copy: the core recycles its buffer, and a scale change has to be drawable
-                // without waiting for the peer's next frame.
+                // without waiting for the peer's next frame. The copy reuses the buffer it already
+                // has -- one 3 MB allocation and free per frame is memory traffic that competes with
+                // the blit for the same cache and bandwidth, for no benefit at all.
                 if let Ok(mut cache) = LAST_FRAME.lock() {
-                    *cache = Some(CachedFrame {
-                        data: frame.data.clone(),
-                        width: frame.width,
-                        height: frame.height,
-                    });
+                    let same_shape = match cache.as_ref() {
+                        Some(cached) => {
+                            cached.width == frame.width
+                                && cached.height == frame.height
+                                && cached.data.len() == frame.data.len()
+                        }
+                        None => false,
+                    };
+                    if same_shape {
+                        if let Some(cached) = cache.as_mut() {
+                            cached.data.copy_from_slice(&frame.data);
+                        }
+                    } else {
+                        *cache = Some(CachedFrame {
+                            data: frame.data.clone(),
+                            width: frame.width,
+                            height: frame.height,
+                        });
+                    }
                 }
                 let started = std::time::Instant::now();
                 let just_drawn = draw(&frame.data, frame.width, frame.height);
@@ -492,11 +523,17 @@ fn render_loop(session_id: uuid::Uuid, mut display: usize) {
                 // number to look at before deciding where a zoom improvement has to go.
                 let elapsed = started.elapsed();
                 if drawn == 1 || drawn % 60 == 0 {
+                    let (dst_w, dst_h) = surf_size();
                     log::info!(
-                        "video draw: frame {} took {:.1} ms ({} threads)",
+                        "video draw: frame {} took {:.1} ms ({} threads, {}x{} -> {}x{}, scale {:.2})",
                         drawn,
                         elapsed.as_secs_f64() * 1000.0,
-                        crate::surface::render_threads()
+                        crate::surface::render_threads(),
+                        frame.width,
+                        frame.height,
+                        dst_w,
+                        dst_h,
+                        DISPLAY_SCALE_PERCENT.load(Ordering::SeqCst) as f64 / 100.0
                     );
                 }
                 // Give the buffer back whether or not the draw succeeded: holding it back would
@@ -726,6 +763,8 @@ fn write_frame(acq: &Acquired, data: &[u8], width: usize, height: usize) -> Resu
         ));
     }
 
+    SURFACE_W.store(acq.width, Ordering::SeqCst);
+    SURFACE_H.store(acq.height, Ordering::SeqCst);
     let scale = display_scale(width, height, acq.width, acq.height)
         .ok_or("the surface has no usable size")?;
     let view = ViewRect::new(width, height, acq.width, acq.height, scale)
