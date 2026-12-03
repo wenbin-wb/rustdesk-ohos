@@ -22,7 +22,8 @@
 
 import { ConfigManager, UserProfile, ThemeChoice } from '../platform/ConfigStorage';
 import {
-  getCoreVersion, getBridgeVersion, getCoreBuildDate, getApiServer, getOption, setOption
+  getCoreVersion, getBridgeVersion, getCoreBuildDate, getApiServer, getOption, setOption,
+  QUALITY_BEST, QUALITY_BALANCED, QUALITY_LOW, QUALITY_CUSTOM
 } from '../platform/RustDeskBridge';
 import { common } from '@kit.AbilityKit';
 import { promptAction } from '@kit.ArkUI';
@@ -50,6 +51,8 @@ const LIST_GAP = 12;
  */
 const OPTION_DISABLE_CLIPBOARD = 'disable-clipboard';
 const OPTION_LOCK_AFTER_SESSION_END = 'lock-after-session-end';
+/** The key the session's own quality menu writes; see chooseQuality. */
+const OPTION_IMAGE_QUALITY = 'image_quality';
 
 /** A core boolean option as the string the core stores it in. */
 function optionValue(on: boolean): string {
@@ -80,6 +83,9 @@ export struct SettingsTab {
   @State private themeChoice: number = ThemeChoice.System;
   @State private themePickerOpen: boolean = false;
   @State private licenceOpen: boolean = false;
+  @State private qualityPickerOpen: boolean = false;
+  /** The quality a new session starts at, as the core stores it. */
+  @State private imageQuality: string = QUALITY_BALANCED;
 
   /**
    * The two session preferences that outlive a session.
@@ -113,6 +119,15 @@ export struct SettingsTab {
       this.apiServer = getApiServer();
       } catch (e) {
       hilog.warn(DOMAIN, TAG, 'core versions unavailable: %{public}s', messageOf(e));
+    }
+
+    try {
+      const quality = getOption(OPTION_IMAGE_QUALITY);
+      if (quality.length > 0) {
+        this.imageQuality = quality;
+      }
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'quality preference unavailable: %{public}s', messageOf(e));
     }
 
     // Read from the core's own option store, not from a preference of this page: these are the
@@ -183,6 +198,15 @@ export struct SettingsTab {
         ListItem() {
           this.infoRow($r('app.string.settings_theme'), this.themeLabel(),
             () => { this.themePickerOpen = true; })
+        }
+        // The quality a new session starts at.
+        //
+        // The core already stores this: the session's own quality menu writes it to the client
+        // config, and the next session reads it back. What was missing was a way to see or set it
+        // without starting a session first (#47). The sheet writes the same key, so the two agree.
+        ListItem() {
+          this.infoRow($r('app.string.settings_quality'), this.qualityLabel(),
+            () => { this.qualityPickerOpen = true; })
         }
       }
       .margin({ left: 0, right: 0 })
@@ -283,6 +307,14 @@ export struct SettingsTab {
         this.themePickerOpen = false;
       }
     })
+    .bindSheet(this.qualityPickerOpen, this.buildQualityPicker(), {
+      height: SheetSize.MEDIUM,
+      dragBar: false,
+      showClose: true,
+      onDisappear: () => {
+        this.qualityPickerOpen = false;
+      }
+    })
   }
 
   /**
@@ -330,6 +362,114 @@ export struct SettingsTab {
    * modes. "Follow the system" is the default because it is the only one that cannot be wrong
    * about the user's intent.
    */
+  /**
+   * The quality a new session starts at.
+   *
+   * One of the core's own three names, plus the custom value the session menu can produce. Read
+   * from the client config rather than from a preference here, because that is where the session
+   * menu writes it and a second copy would be a second truth.
+   */
+  @Builder
+  private buildQualityPicker() {
+    Column({ space: $r('app.float.space_md') }) {
+      Text($r('app.string.settings_quality'))
+        .fontSize($r('app.float.font_title'))
+        .fontWeight(FontWeight.Bold)
+        .fontColor($r('app.color.text_title'))
+        .width('100%')
+        .padding({ top: $r('app.float.sheet_top_inset') })
+
+      List({ space: 0 }) {
+        ListItemGroup({ style: ListItemGroupStyle.CARD }) {
+          ForEach(this.qualityOptions(), (option: QualityOption) => {
+            ListItem() {
+              Row({ space: $r('app.float.space_md') }) {
+                Column({ space: 2 }) {
+                  Text(option.label)
+                    .fontSize($r('app.float.font_body'))
+                    .fontColor($r('app.color.text_title'))
+                  Text(option.hint)
+                    .fontSize($r('app.float.font_caption'))
+                    .fontColor($r('app.color.text_secondary'))
+                    .maxLines(2)
+                }
+                .alignItems(HorizontalAlign.Start)
+                .layoutWeight(1)
+
+                if (this.imageQuality === option.value) {
+                  SymbolGlyph($r('sys.symbol.checkmark'))
+                    .fontSize($r('app.float.font_body'))
+                    .fontColor([$r('app.color.brand')])
+                }
+              }
+              .width('100%')
+              .padding({
+                left: $r('app.float.space_md'), right: $r('app.float.space_md'),
+                top: $r('app.float.space_md'), bottom: $r('app.float.space_md')
+              })
+              .onClick(() => {
+                this.chooseQuality(option.value);
+              })
+            }
+          }, (option: QualityOption) => option.value)
+        }
+        .margin({ left: 0, right: 0 })
+        .divider(this.rowDivider())
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .scrollBar(BarState.Off)
+    }
+    .width('100%')
+    .height('100%')
+    .padding({
+      left: $r('app.float.space_lg'),
+      right: $r('app.float.space_lg'),
+      bottom: $r('app.float.space_xl')
+    })
+  }
+
+  /** The three qualities the core names, with what each is for. */
+  private qualityOptions(): QualityOption[] {
+    return [
+      { value: QUALITY_LOW, label: $r('app.string.quality_low'),
+        hint: $r('app.string.quality_low_hint') },
+      { value: QUALITY_BALANCED, label: $r('app.string.quality_balanced'),
+        hint: $r('app.string.quality_balanced_hint') },
+      { value: QUALITY_BEST, label: $r('app.string.quality_best'),
+        hint: $r('app.string.quality_best_hint') }
+    ];
+  }
+
+  /** What the row says: the chosen quality, or the core's default when it has never been set. */
+  private qualityLabel(): ResourceStr {
+    switch (this.imageQuality) {
+      case QUALITY_LOW: return $r('app.string.quality_low');
+      case QUALITY_BEST: return $r('app.string.quality_best');
+      case QUALITY_CUSTOM: return $r('app.string.quality_custom');
+      case QUALITY_BALANCED: return $r('app.string.quality_balanced');
+      default: return $r('app.string.quality_balanced');
+    }
+  }
+
+  /**
+   * Write the default quality.
+   *
+   * The same option key the session menu writes, so a choice made here is what the next session
+   * starts with -- which is the whole point of a default. Read back rather than assumed, so the
+   * row cannot show something the core did not take.
+   */
+  private chooseQuality(value: string): void {
+    try {
+      setOption(OPTION_IMAGE_QUALITY, value);
+      this.imageQuality = getOption(OPTION_IMAGE_QUALITY);
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'could not store the quality: %{public}s', messageOf(e));
+      promptAction.showToast({ message: $r('app.string.settings_save_failed') });
+    }
+    this.qualityPickerOpen = false;
+  }
+
   @Builder
   private buildThemePicker() {
     Column({ space: $r('app.float.space_md') }) {
@@ -730,6 +870,14 @@ export struct SettingsTab {
         })
     }
   }
+}
+
+/** One quality choice, as the picker lists it. */
+interface QualityOption {
+  /** The core's own name for it, which is what gets written. */
+  value: string;
+  label: ResourceStr;
+  hint: ResourceStr;
 }
 
 /** One theme choice, as the picker lists it. */
