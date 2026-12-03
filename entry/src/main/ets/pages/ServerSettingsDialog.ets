@@ -5,6 +5,7 @@
  */
 import { ConfigManager, ServerConfig } from '../platform/ConfigStorage';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { messageOf } from '../common/errors';
 
 const DOMAIN = 0x0000;
 const TAG = 'RustDeskServerCfg';
@@ -67,7 +68,7 @@ export struct ServerSettingsDialog {
       }
       this.controller.close();
     } catch (e) {
-      hilog.error(DOMAIN, TAG, 'could not save the server configuration: %{public}s', JSON.stringify(e));
+      hilog.error(DOMAIN, TAG, 'could not save the server configuration: %{public}s', messageOf(e));
       this.statusMsg = $r('app.string.settings_save_failed');
     this.hasStatus = true;
     }

@@ -7,6 +7,7 @@ import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { getOption, setOption } from './RustDeskBridge';
+import { messageOf } from '../common/errors';
 
 const DOMAIN = 0x0000;
 const TAG = 'RustDeskConfig';
@@ -164,7 +165,7 @@ export class ConfigManager {
       this.isInitialized = true;
       return true;
     } catch (e) {
-      hilog.error(DOMAIN, TAG, 'could not open the settings store: %{public}s', JSON.stringify(e));
+      hilog.error(DOMAIN, TAG, 'could not open the settings store: %{public}s', messageOf(e));
       this.pref = null;
       this.isInitialized = false;
       return false;
@@ -191,7 +192,7 @@ export class ConfigManager {
       coreApi = getOption('api-server').trim();
       coreKey = getOption('key').trim();
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'core options unavailable: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'core options unavailable: %{public}s', messageOf(e));
     }
 
     if (!this.pref) {

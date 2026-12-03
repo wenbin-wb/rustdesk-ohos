@@ -5,6 +5,7 @@
  */
 import { pasteboard } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { messageOf } from '../common/errors';
 
 const DOMAIN = 0x0000;
 const TAG = 'RustDeskClipboard';
@@ -37,7 +38,7 @@ export class ClipboardBridge {
       try {
         this.sysPasteboard = pasteboard.getSystemPasteboard();
       } catch (e) {
-        hilog.warn(DOMAIN, TAG, 'clipboard unavailable: %{public}s', JSON.stringify(e));
+        hilog.warn(DOMAIN, TAG, 'clipboard unavailable: %{public}s', messageOf(e));
         return null;
       }
     }
@@ -112,7 +113,7 @@ export class ClipboardBridge {
       const text = await this.getText();
       callback(text);
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'clipboard change handler failed: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'clipboard change handler failed: %{public}s', messageOf(e));
     }
   }
 }

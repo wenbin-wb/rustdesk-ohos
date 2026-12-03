@@ -6,6 +6,7 @@
 import { login as accountLogin } from '../platform/AccountService';
 import { UserProfile } from '../platform/ConfigStorage';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { messageOf } from '../common/errors';
 
 const DOMAIN = 0x0000;
 const TAG = 'RustDeskLogin';
@@ -63,7 +64,7 @@ export struct LoginDialog {
         this.fail(res.message);
       }
     } catch (e) {
-      hilog.error(DOMAIN, TAG, 'login failed: %{public}s', JSON.stringify(e));
+      hilog.error(DOMAIN, TAG, 'login failed: %{public}s', messageOf(e));
       this.fail($r('app.string.account_sign_in_failed'));
     } finally {
       this.isLoading = false;

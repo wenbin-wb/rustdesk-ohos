@@ -31,6 +31,7 @@ import {
   getAlternativeCodecs, getSessionOption, debugLog,
   getReverseMouseWheel, setReverseMouseWheel
 } from '../platform/RustDeskBridge';
+import { messageOf } from '../common/errors';
 
 const DOMAIN = 0x0000;
 const EVENT_OWNER = 'session';
@@ -709,7 +710,7 @@ export struct RemoteSessionPage {
       // The old session's events must not be mistaken for this attempt's.
       this.pollEvents();
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not reset the session: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'could not reset the session: %{public}s', messageOf(e));
     }
     this.firstFrame = false;
     this.statusReported = false;
@@ -755,7 +756,7 @@ export struct RemoteSessionPage {
       ClipboardSync.getInstance().start();
       hilog.info(DOMAIN, TAG, 'session %{public}s started', this.sessionId);
     } catch (e) {
-      hilog.error(DOMAIN, TAG, 'could not begin the session: %{public}s', JSON.stringify(e));
+      hilog.error(DOMAIN, TAG, 'could not begin the session: %{public}s', messageOf(e));
       this.fail($r('app.string.session_error_connect'));
     }
   }
@@ -808,7 +809,7 @@ export struct RemoteSessionPage {
         toggleOption(this.sessionId, OPTION_SHOW_REMOTE_CURSOR);
       }
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not switch the remote cursor: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'could not switch the remote cursor: %{public}s', messageOf(e));
     }
   }
 
@@ -952,7 +953,7 @@ export struct RemoteSessionPage {
       return;
     }
     ConfigManager.getInstance().savePeerPassword(id, password).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not store the peer password: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'could not store the peer password: %{public}s', messageOf(e));
     });
   }
 
@@ -998,7 +999,7 @@ export struct RemoteSessionPage {
     try {
       sessionLogin(this.sessionId, password, true);
     } catch (e) {
-      hilog.error(DOMAIN, TAG, 'could not send the password: %{public}s', JSON.stringify(e));
+      hilog.error(DOMAIN, TAG, 'could not send the password: %{public}s', messageOf(e));
       this.fail($r('app.string.session_error_password'));
     }
   }
@@ -1077,7 +1078,7 @@ export struct RemoteSessionPage {
         }
       }
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'core events unavailable: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'core events unavailable: %{public}s', messageOf(e));
     }
   }
 
@@ -1119,7 +1120,7 @@ export struct RemoteSessionPage {
           }
         }
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'core state unavailable: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'core state unavailable: %{public}s', messageOf(e));
       this.fail($r('app.string.session_error_state'));
     }
   }
@@ -1320,7 +1321,7 @@ export struct RemoteSessionPage {
       input.text(text);
       this.showChrome();
     }).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not read the clipboard: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'could not read the clipboard: %{public}s', messageOf(e));
     });
   }
 
@@ -1449,10 +1450,10 @@ export struct RemoteSessionPage {
         // line per pointer shape, which the peer sends a handful of per session.
         debugLog('cursor ' + id + ' ' + width + 'x' + height + ' opaque ' + opaque);
       }).catch((e: Object) => {
-        debugLog('cursor failed ' + id + ' ' + JSON.stringify(e));
+        debugLog('cursor failed ' + id + ' ' + messageOf(e));
       });
     } catch (e) {
-      debugLog('cursor unreadable ' + id + ' ' + JSON.stringify(e));
+      debugLog('cursor unreadable ' + id + ' ' + messageOf(e));
     }
   }
 
@@ -2627,10 +2628,10 @@ export struct RemoteSessionPage {
       window.getLastWindow(context).then((w: window.Window) => {
         w.setPreferredOrientation(window.Orientation.UNSPECIFIED);
       }).catch((e: Object) => {
-        hilog.warn(DOMAIN, TAG, 'could not release the orientation: %{public}s', JSON.stringify(e));
+        hilog.warn(DOMAIN, TAG, 'could not release the orientation: %{public}s', messageOf(e));
       });
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not reach the window: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'could not reach the window: %{public}s', messageOf(e));
     }
   }
 
@@ -2646,13 +2647,13 @@ export struct RemoteSessionPage {
       const context = getContext(this) as Context;
       window.getLastWindow(context).then((w: window.Window) => {
         w.setWindowKeepScreenOn(keep).catch((e: Object) => {
-          hilog.warn(DOMAIN, TAG, 'could not set keep-screen-on: %{public}s', JSON.stringify(e));
+          hilog.warn(DOMAIN, TAG, 'could not set keep-screen-on: %{public}s', messageOf(e));
         });
       }).catch((e: Object) => {
-        hilog.warn(DOMAIN, TAG, 'could not reach the window: %{public}s', JSON.stringify(e));
+        hilog.warn(DOMAIN, TAG, 'could not reach the window: %{public}s', messageOf(e));
       });
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not reach the window: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'could not reach the window: %{public}s', messageOf(e));
     }
   }
 
@@ -2664,10 +2665,10 @@ export struct RemoteSessionPage {
           ? window.Orientation.LANDSCAPE
           : window.Orientation.PORTRAIT);
       }).catch((e: Object) => {
-        hilog.warn(DOMAIN, TAG, 'could not set the orientation: %{public}s', JSON.stringify(e));
+        hilog.warn(DOMAIN, TAG, 'could not set the orientation: %{public}s', messageOf(e));
       });
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not reach the window: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'could not reach the window: %{public}s', messageOf(e));
     }
   }
 
@@ -2680,10 +2681,10 @@ export struct RemoteSessionPage {
         w.setSpecificSystemBarEnabled('status', !this.fullscreen);
         w.setSpecificSystemBarEnabled('navigationIndicator', !this.fullscreen);
       }).catch((e: Object) => {
-        hilog.warn(DOMAIN, TAG, 'could not change the system bars: %{public}s', JSON.stringify(e));
+        hilog.warn(DOMAIN, TAG, 'could not change the system bars: %{public}s', messageOf(e));
       });
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not reach the window: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'could not reach the window: %{public}s', messageOf(e));
     }
   }
 

@@ -12,6 +12,7 @@ import { ScreenCaptureBridge } from '../platform/ScreenCaptureBridge';
 import { ConfigManager } from '../platform/ConfigStorage';
 import { initCore, getLastError } from '../platform/RustDeskBridge';
 import { applyStoredTheme, applySystemBarIcons } from '../platform/ThemeService';
+import { messageOf } from '../common/errors';
 
 const DOMAIN = 0x0000;
 const TAG = 'RustDeskCore';
@@ -63,7 +64,7 @@ export default class EntryAbility extends UIAbility {
         hilog.warn(DOMAIN, TAG, 'core reported an error after init: %{public}s', err);
       }
     } catch (e) {
-      hilog.error(DOMAIN, TAG, 'core init failed: %{public}s', JSON.stringify(e));
+      hilog.error(DOMAIN, TAG, 'core init failed: %{public}s', messageOf(e));
     }
   }
 
@@ -77,7 +78,7 @@ export default class EntryAbility extends UIAbility {
     // theme is still an app, and one that shows nothing is not.
     applyStoredTheme(this.context)
       .catch((e: Object) => {
-        hilog.warn(DOMAIN, TAG, 'could not restore the theme: %{public}s', JSON.stringify(e));
+        hilog.warn(DOMAIN, TAG, 'could not restore the theme: %{public}s', messageOf(e));
       })
       .then(() => {
         windowStage.loadContent('pages/Index', (err) => {
@@ -92,7 +93,7 @@ export default class EntryAbility extends UIAbility {
           // and idempotent, so it is made on both sides of the UI being created rather than
           // guessing which side the framework honours.
           applyStoredTheme(this.context).catch((e: Object) => {
-            hilog.warn(DOMAIN, TAG, 'could not reapply the theme: %{public}s', JSON.stringify(e));
+            hilog.warn(DOMAIN, TAG, 'could not reapply the theme: %{public}s', messageOf(e));
           });
         });
       });
@@ -139,7 +140,7 @@ export default class EntryAbility extends UIAbility {
           'navIndicatorInsetPx');
       });
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'immersive window setup skipped: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'immersive window setup skipped: %{public}s', messageOf(e));
     }
   }
 

@@ -22,6 +22,7 @@ import { ConfigManager, StoredPeer } from '../platform/ConfigStorage';
 import { loadStoredPeers, StoredPeerInfo, loadAddressBook, AddressBook, AbPeer } from '../platform/RustDeskBridge';
 import { EmptyState } from './ui/EmptyState';
 import { formatId, idKey } from '../common/PeerId';
+import { messageOf } from '../common/errors';
 
 const DOMAIN = 0x0000;
 const TAG = 'RustDeskRemote';
@@ -93,7 +94,7 @@ export struct RemoteTab {
     try {
       this.lanPeers = getLanPeerList();
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not read LAN peers: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'could not read LAN peers: %{public}s', messageOf(e));
     }
   }
 
@@ -120,7 +121,7 @@ export struct RemoteTab {
     try {
       this.myId = getMyId();
       } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'device identity unavailable: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'device identity unavailable: %{public}s', messageOf(e));
       this.myId = '';
       }
   }
@@ -142,7 +143,7 @@ export struct RemoteTab {
     } catch (e) {
       // Reached from build(), so a missing resource must leave a nameless choice rather than take
       // the tab down with it.
-      hilog.warn(DOMAIN, TAG, 'could not read a resource label: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'could not read a resource label: %{public}s', messageOf(e));
       return '';
     }
   }
@@ -187,7 +188,7 @@ export struct RemoteTab {
       this.addressBook = this.loadBook();
       this.recentDevices = this.withCoreDetails(peers);
     }).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not load recent peers: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'could not load recent peers: %{public}s', messageOf(e));
     });
   }
 
@@ -196,7 +197,7 @@ export struct RemoteTab {
     try {
       return loadAddressBook();
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'address book unreadable: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'address book unreadable: %{public}s', messageOf(e));
       return {};
     }
   }
@@ -273,11 +274,11 @@ export struct RemoteTab {
       }).catch((e: Object) => {
         this.scanning = false;
         // A cancelled scan lands here too, which is not an error worth reporting.
-        hilog.info(DOMAIN, TAG, 'scan finished without a result: %{public}s', JSON.stringify(e));
+        hilog.info(DOMAIN, TAG, 'scan finished without a result: %{public}s', messageOf(e));
       });
     } catch (e) {
       this.scanning = false;
-      hilog.warn(DOMAIN, TAG, 'no scanner on this device: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'no scanner on this device: %{public}s', messageOf(e));
     }
   }
 

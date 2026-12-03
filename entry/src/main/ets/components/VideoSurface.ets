@@ -8,6 +8,7 @@ import { videoAttachAndStart, videoDetach, DisplaySize, debugLog,
   DISPLAY_FIT } from '../platform/RustDeskBridge';
 import { RemoteInput, RemoteButton, Modifiers, noModifiers, DesktopRect, desktopRect, desktopScale,
   toRemotePoint, toRemoteDelta } from '../platform/RemoteInput';
+import { messageOf } from '../common/errors';
 
 const DOMAIN = 0x0000;
 
@@ -836,7 +837,7 @@ export struct VideoSurface {
       try {
         px = this.getUIContext().px2vp(this.surfacePxWidth);
       } catch (e) {
-        debugLog('touch: px2vp threw: ' + JSON.stringify(e));
+        debugLog('touch: px2vp threw: ' + messageOf(e));
         px = 0;
       }
     }

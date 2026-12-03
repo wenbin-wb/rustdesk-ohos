@@ -6,6 +6,7 @@
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { ClipboardBridge } from './ClipboardBridge';
 import { clipboardTakePending, clipboardSend } from './RustDeskBridge';
+import { messageOf } from '../common/errors';
 
 const DOMAIN = 0x0000;
 const TAG = 'RustDeskClipSync';
@@ -86,7 +87,7 @@ export class ClipboardSync {
       this.lastLocal = text;
       this.seeded = true;
     }).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not read the pasteboard: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'could not read the pasteboard: %{public}s', messageOf(e));
       // Treat whatever is there as already known, so sync proceeds without pushing it.
       this.lastLocal = '';
       this.seeded = true;
@@ -133,7 +134,7 @@ export class ClipboardSync {
     try {
       pulled = this.pullFromPeer();
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'clipboard pull failed: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'clipboard pull failed: %{public}s', messageOf(e));
     }
     if (pulled) {
       return;
@@ -141,7 +142,7 @@ export class ClipboardSync {
     try {
       this.pushToPeer();
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'clipboard push failed: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'clipboard push failed: %{public}s', messageOf(e));
     }
   }
 

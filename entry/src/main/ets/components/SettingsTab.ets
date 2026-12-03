@@ -28,6 +28,7 @@ import { common } from '@kit.AbilityKit';
 import { promptAction } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { applyTheme } from '../platform/ThemeService';
+import { messageOf } from '../common/errors';
 
 const DOMAIN = 0x0000;
 const TAG = 'RustDeskSettings';
@@ -100,7 +101,7 @@ export struct SettingsTab {
     ConfigManager.getInstance().getThemeChoice().then((stored: number) => {
       this.themeChoice = stored;
     }).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not read the theme choice: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'could not read the theme choice: %{public}s', messageOf(e));
     });
 
     // Guarded: these run before the first frame, and a throwing bridge call there takes the
@@ -111,7 +112,7 @@ export struct SettingsTab {
       this.buildDate = getCoreBuildDate();
       this.apiServer = getApiServer();
       } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'core versions unavailable: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'core versions unavailable: %{public}s', messageOf(e));
     }
 
     // Read from the core's own option store, not from a preference of this page: these are the
@@ -122,7 +123,7 @@ export struct SettingsTab {
       this.clipboardOff = isOptionOn(getOption(OPTION_DISABLE_CLIPBOARD));
       this.lockAfterEnd = isOptionOn(getOption(OPTION_LOCK_AFTER_SESSION_END));
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'session preferences unavailable: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'session preferences unavailable: %{public}s', messageOf(e));
     }
   }
 
@@ -416,7 +417,7 @@ export struct SettingsTab {
     // costs the choice at the next launch, which is worth less than a tap that appears to do
     // nothing -- but it is not silent.
     ConfigManager.getInstance().saveThemeChoice(choice).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not store the theme choice: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'could not store the theme choice: %{public}s', messageOf(e));
     });
   }
 
@@ -553,7 +554,7 @@ export struct SettingsTab {
         promptAction.showToast({ message: $r('app.string.settings_save_failed') });
       }
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not write %{public}s: %{public}s', key, JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'could not write %{public}s: %{public}s', key, messageOf(e));
       promptAction.showToast({ message: $r('app.string.settings_save_failed') });
     }
   }

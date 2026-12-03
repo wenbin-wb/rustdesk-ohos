@@ -14,6 +14,7 @@ import {
 // a book named anything else is treated as a shared one -- so it must not also exist here as a
 // second literal that can drift from it.
 import { PERSONAL_BOOK } from '../common/BookNames';
+import { messageOf } from '../common/errors';
 
 const DOMAIN = 0x0000;
 const TAG = 'RustDeskAccount';
@@ -222,7 +223,7 @@ export async function login(
     // a generated value would look like a new device on every launch.
     uuid = getUuid();
   } catch (e) {
-    hilog.warn(DOMAIN, TAG, 'device identity unavailable: %{public}s', JSON.stringify(e));
+    hilog.warn(DOMAIN, TAG, 'device identity unavailable: %{public}s', messageOf(e));
   }
 
   const payload = JSON.stringify({
@@ -326,7 +327,7 @@ export async function logout(): Promise<void> {
   try {
     setLocalOption(LOCAL_OPTION_ACCESS_TOKEN, '');
   } catch (e) {
-    hilog.warn(DOMAIN, TAG, 'could not clear the token: %{public}s', JSON.stringify(e));
+    hilog.warn(DOMAIN, TAG, 'could not clear the token: %{public}s', messageOf(e));
   }
   await ConfigManager.getInstance().clearUserProfile();
 }
@@ -396,7 +397,7 @@ export async function refreshCurrentUser(): Promise<UserProfile> {
     await ConfigManager.getInstance().saveUserProfile(updated);
     return updated;
   } catch (e) {
-    hilog.warn(DOMAIN, TAG, 'current user refresh failed: %{public}s', JSON.stringify(e));
+    hilog.warn(DOMAIN, TAG, 'current user refresh failed: %{public}s', messageOf(e));
     return stored;
   }
 }
@@ -409,7 +410,7 @@ async function deviceIdentityPayload(): Promise<Record<string, string>> {
     id = await ConfigManager.getInstance().getMyId();
     uuid = getUuid();
   } catch (e) {
-    hilog.warn(DOMAIN, TAG, 'device identity unavailable: %{public}s', JSON.stringify(e));
+    hilog.warn(DOMAIN, TAG, 'device identity unavailable: %{public}s', messageOf(e));
   }
   const payload: Record<string, string> = {};
   payload['id'] = id;

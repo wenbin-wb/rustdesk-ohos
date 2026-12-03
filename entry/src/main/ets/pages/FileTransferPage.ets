@@ -12,7 +12,7 @@ import {
   pollUiEvents, sessionClose, sessionStart, nextTransferJobId, getHomeDir,
   pushEventOwner, popEventOwner
 } from '../platform/RustDeskBridge';
-
+import { messageOf } from '../common/errors';
 const DOMAIN = 0x0000;
 const EVENT_OWNER = 'file-transfer';
 const TAG = 'RustDeskFiles';
@@ -223,7 +223,7 @@ export struct FileTransferPage {
       // would either fail or open the wrong place.
       this.status = $r('app.string.files_status_loading');
     } catch (e) {
-      hilog.error(DOMAIN, TAG, 'could not open the transfer: %{public}s', JSON.stringify(e));
+      hilog.error(DOMAIN, TAG, 'could not open the transfer: %{public}s', messageOf(e));
       this.fail($r('app.string.files_error_open'));
     }
   }
@@ -279,7 +279,7 @@ export struct FileTransferPage {
         this.handleEvent(e);
       }
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not read the core events: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'could not read the core events: %{public}s', messageOf(e));
     }
   }
 

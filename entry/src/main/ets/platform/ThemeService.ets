@@ -8,6 +8,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
 import { resourceManager } from '@kit.LocalizationKit';
 import { ConfigManager, ThemeChoice } from './ConfigStorage';
+import { messageOf } from '../common/errors';
 
 const DOMAIN = 0x0000;
 const TAG = 'RustDeskTheme';
@@ -47,7 +48,7 @@ export function applyTheme(context: common.Context, choice: number): void {
   } catch (e) {
     // Presentation only. A launch must not fail because the theme could not be set, and the app
     // still draws correctly in whatever the system chose.
-    hilog.error(DOMAIN, TAG, 'could not set the colour mode: %{public}s', JSON.stringify(e));
+    hilog.error(DOMAIN, TAG, 'could not set the colour mode: %{public}s', messageOf(e));
   }
 }
 
@@ -71,10 +72,10 @@ export function applySystemBarIcons(context: common.Context): void {
         navigationBarContentColor: icons
       });
     }).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not set the bar icons: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'could not set the bar icons: %{public}s', messageOf(e));
     });
   } catch (e) {
-    hilog.warn(DOMAIN, TAG, 'could not read the colour mode: %{public}s', JSON.stringify(e));
+    hilog.warn(DOMAIN, TAG, 'could not read the colour mode: %{public}s', messageOf(e));
   }
 }
 

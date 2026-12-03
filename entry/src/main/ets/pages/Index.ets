@@ -37,6 +37,7 @@ import { ConfigManager, ServerConfig, StoredPeer, UserProfile, emptyProfile } fr
 import { getOption } from '../platform/RustDeskBridge';
 import { logout as accountLogout, isSignedIn, syncAddressBook, refreshCurrentUser } from '../platform/AccountService';
 import { bookDisplayName } from '../common/BookNames';
+import { messageOf } from '../common/errors';
 
 const DOMAIN = 0x0000;
 
@@ -359,13 +360,13 @@ struct Index {
     // precisely the failure this app has hit before. Every other startup read is guarded the
     // same way.
     this.loadServerConfig().catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'server config unavailable: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'server config unavailable: %{public}s', messageOf(e));
     });
     this.loadUserProfile().catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'user profile unavailable: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'user profile unavailable: %{public}s', messageOf(e));
     });
     this.refreshAccount().catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'account refresh failed: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'account refresh failed: %{public}s', messageOf(e));
     });
   }
 
@@ -390,7 +391,7 @@ struct Index {
     try {
       this.userProfile = await refreshCurrentUser();
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'account refresh: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'account refresh: %{public}s', messageOf(e));
     }
     const result = await syncAddressBook();
     if (!result.success) {
@@ -496,7 +497,7 @@ struct Index {
       }
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'core option %{public}s unavailable: %{public}s', key,
-        JSON.stringify(e));
+        messageOf(e));
     }
     return (stored || '').trim();
   }
@@ -513,7 +514,7 @@ struct Index {
     try {
       await this.loadServerConfig();
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not load the server configuration: %{public}s', JSON.stringify(e));
+      hilog.warn(DOMAIN, TAG, 'could not load the server configuration: %{public}s', messageOf(e));
     }
     this.serverSettingsDialogController.open();
   }
@@ -561,7 +562,7 @@ struct Index {
       // Started from a tap handler, so nothing above catches it: an unhandled rejection here
       // would surface as a crash rather than as a failed action. Bookkeeping the peer is not
       // worth that, so report and carry on to the password step.
-      hilog.error(DOMAIN, TAG, 'could not record the peer: %{public}s', JSON.stringify(e));
+      hilog.error(DOMAIN, TAG, 'could not record the peer: %{public}s', messageOf(e));
       this.openPasswordDialog(targetId);
     });
   }
@@ -581,7 +582,7 @@ struct Index {
     try {
       this.passwordDialogController.open();
     } catch (e) {
-      hilog.error(DOMAIN, TAG, 'could not open the password dialog: %{public}s', JSON.stringify(e));
+      hilog.error(DOMAIN, TAG, 'could not open the password dialog: %{public}s', messageOf(e));
     }
   }
 
@@ -627,7 +628,7 @@ struct Index {
       }
       this.openPasswordDialog(targetId);
     }).catch((e: Object) => {
-      hilog.error(DOMAIN, TAG, 'could not read the saved password: %{public}s', JSON.stringify(e));
+      hilog.error(DOMAIN, TAG, 'could not read the saved password: %{public}s', messageOf(e));
       this.openPasswordDialog(targetId);
     });
   }
@@ -666,7 +667,7 @@ struct Index {
     save.then(() => {
       this.setSessionOpen(true);
     }).catch((e: Object) => {
-      hilog.error(DOMAIN, TAG, 'could not store the peer password: %{public}s', JSON.stringify(e));
+      hilog.error(DOMAIN, TAG, 'could not store the peer password: %{public}s', messageOf(e));
       // The password was accepted; only remembering it failed, so continue into the session.
       this.setSessionOpen(true);
     });
@@ -676,7 +677,7 @@ struct Index {
     try {
       await accountLogout();
     } catch (e) {
-      hilog.error(DOMAIN, TAG, 'logout failed: %{public}s', JSON.stringify(e));
+      hilog.error(DOMAIN, TAG, 'logout failed: %{public}s', messageOf(e));
     }
     // Clear the UI state regardless: leaving the profile on screen after the user asked to sign
     // out would contradict the action they took.
