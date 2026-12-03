@@ -1,0 +1,80 @@
+name: Bug 报告
+description: 功能异常、崩溃、界面/交互不符合预期
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。贴日志前请先读 `SECURITY.md`：
+        **不要贴对端密码、他人设备 ID、剪贴板内容**（设备 ID 请手工打码）。
+
+  - type: textarea
+    id: what
+    attributes:
+      label: 现象
+      description: 实际发生了什么？期望是什么？
+      placeholder: 连上后画面停住不再刷新；期望持续刷新。
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      value: |
+        1.
+        2.
+        3.
+      render: text
+    validations:
+      required: true
+
+  - type: dropdown
+    id: form-factor
+    attributes:
+      label: 设备形态
+      options:
+        - 手机
+        - 平板
+        - 折叠屏（展开）
+        - 折叠屏（半折叠）
+        - 2in1 / 键鼠
+    validations:
+      required: true
+
+  - type: input
+    id: device
+    attributes:
+      label: 设备与系统版本
+      placeholder: LMR-AL10 / HarmonyOS NEXT / API 26
+
+  - type: input
+    id: peer
+    attributes:
+      label: 对端
+      placeholder: Windows 11 / 2560×1440 / 局域网直连或中继
+
+  - type: dropdown
+    id: verification
+    attributes:
+      label: 验证方式
+      options:
+        - 真机
+        - 模拟器
+        - 仅阅读代码/文档（未复现）
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志与证据
+      description: hilog 片段、rs_rCURRENT.log 关键行、截图（打码设备 ID）。可用 `hdc file recv` 取日志。
+      render: text
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: 其他补充
+      description: 是否稳定复现、是否与某次改动相关、是否阻塞上架。

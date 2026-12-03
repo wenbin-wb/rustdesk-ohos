@@ -1,0 +1,63 @@
+name: 功能请求
+description: 缺失能力、体验改进、平台适配
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前请先看 [#1 总跟踪](https://github.com/wenbin-wb/rustdesk-ohos/issues/1)
+        与 `FEATURE_PARITY.md`，避免与已排期项重复。
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 要解决什么问题
+      description: 描述场景与痛点，而不是先给方案。
+      placeholder: 在平板上接鼠标时右键/滚轮不可用，只能用触屏。
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的形态
+      description: 交互上希望怎样？有参考产品（RustDesk 桌面/移动端、系统应用）也可以写。
+
+  - type: dropdown
+    id: upstream
+    attributes:
+      label: 原版 RustDesk 是否有
+      options:
+        - 有（桌面端）
+        - 有（移动端）
+        - 没有（本移植独有想法）
+        - 不确定
+    validations:
+      required: true
+
+  - type: dropdown
+    id: blocking
+    attributes:
+      label: 是否阻塞上架
+      options:
+        - 阻塞（不修不能上架）
+        - 不阻塞，但会明显影响口碑
+        - 上架后可做
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收标准
+      description: 怎么判断"做完了"？尽量写成可勾选的条目。
+      value: |
+        - [ ]
+        - [ ]
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: 实现线索
+      description: 相关文件/函数/API（如果知道）。涉及 HarmonyOS 权限或系统限制的请注明。

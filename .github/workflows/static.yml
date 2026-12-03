@@ -1,0 +1,80 @@
+name: Static checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: static-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static:
+    # 仓库里的检查脚本按 Windows 路径拼接（entry\src\main\ets），并且需要 PowerShell 7
+    # （check_pure_helpers.ps1 读 UTF-8 的 string.json，Windows PowerShell 5.1 会按 ANSI 解析失败）。
+    runs-on: windows-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # secret scan 需要完整历史
+          fetch-depth: 0
+
+      - name: Bridge surface（三层导出数量一致）
+        shell: pwsh
+        run: ./check_bridge_surface.ps1
+
+      - name: UI consistency（样式字面量归零）
+        shell: pwsh
+        run: ./check_ui_consistency.ps1
+
+      - name: Pure helpers（纯函数断言）
+        shell: pwsh
+        run: ./check_pure_helpers.ps1
+
+      - name: JSON5 配置可解析
+        shell: pwsh
+        run: |
+          npm i -g json5
+          # 全局安装的包不在 node 的默认搜索路径里，显式给 NODE_PATH
+          $env:NODE_PATH = (npm root -g)
+          $bad = @()
+          Get-ChildItem -Recurse -Filter *.json5 |
+            Where-Object { $_.FullName -notmatch '\\core\\|\\build\\|\\oh_modules\\|\\node_modules\\' } |
+            ForEach-Object {
+              node -e "const fs=require('fs');const J=require('json5');J.parse(fs.readFileSync(process.argv[1],'utf8'))" $_.FullName
+              if ($LASTEXITCODE -ne 0) { $bad += $_.FullName }
+            }
+          if ($bad.Count -gt 0) { throw ("$($bad.Count) 个 json5 文件无法解析：" + ($bad -join ', ')) }
+
+      # --- 以下三项首轮用 advisory（continue-on-error）。
+      # 存量代码/文档还有历史风格问题，清理完成后把 continue-on-error 改成 false，
+      # 它们才真正成为"门禁"。追踪：issue #64。
+      - name: EditorConfig（advisory）
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          npm i -g editorconfig-checker
+          editorconfig-checker
+
+      - name: rustfmt（仅 native，advisory）
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          rustup component add rustfmt
+          cargo fmt -p rustdesk-ohos-bridge -- --check
+
+      - name: Secret scan（advisory 首轮）
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          choco install gitleaks -y --no-progress
+          # choco 装完当前进程的 PATH 可能还没刷新
+          $env:Path = [System.Environment]::GetEnvironmentVariable('Path','Machine') + ';' +
+                      [System.Environment]::GetEnvironmentVariable('Path','User') + ';' + $env:Path
+          gitleaks detect --source . --config .gitleaks.toml --redact --no-banner

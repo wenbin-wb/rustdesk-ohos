@@ -1,0 +1,18 @@
+# gitleaks 配置（CI 的 secret scan 使用）
+#
+# 规则集沿用默认规则；只排除两类必然出现"疑似密钥"的位置：
+#   1. core/libs/** —— vendored 上游 crate 自带的测试密钥/示例证书；
+#   2. licenses/** —— 第三方许可证全文里偶尔出现的示例字符串。
+#
+# 本项目真正要防的是签名材料：`build-profile.json5` 里的 keyPassword / storePassword、
+# 以及任何 *.p12 / *.p7b / *.cer。这些**不允许**以白名单方式放行。
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "上游 vendored 代码与许可证文本中的示例密钥"
+paths = [
+  '''core/libs/.*''',
+  '''licenses/.*''',
+]

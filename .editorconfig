@@ -1,0 +1,29 @@
+# 统一编辑器行为（DevEco Studio / VS Code / 命令行工具）
+# 目标：换机器、换编辑器、换人，缩进与行尾都不漂。
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+# Rust 侧沿用 rustfmt 的 4 空格
+[*.rs]
+indent_size = 4
+
+# 构建与验证脚本
+[*.ps1]
+indent_size = 4
+
+[*.{json,json5}]
+indent_size = 2
+
+# Markdown 里手写对齐的空格不裁
+[*.md]
+trim_trailing_whitespace = false
+
+[Makefile]
+indent_style = tab
