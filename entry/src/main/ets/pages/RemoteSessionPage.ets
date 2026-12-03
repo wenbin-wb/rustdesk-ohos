@@ -2029,7 +2029,7 @@ export struct RemoteSessionPage {
       // Until a picture reaches the surface it is a black rectangle, which says nothing about
       // whether the connection is still coming or has already failed. This says which.
       if (!this.firstFrame) {
-        Column({ space: 16 }) {
+        Column({ space: $r('app.float.space_lg') }) {
           LoadingProgress()
             .width(48)
             .height(48)
@@ -2094,7 +2094,7 @@ export struct RemoteSessionPage {
         .enabled(false)
 
       if (this.disconnectedOpen) {
-        Column({ space: 12 }) {
+        Column({ space: $r('app.float.space_md') }) {
           Text($r('app.string.session_disconnected_title'))
             .fontSize($r('app.float.font_title'))
             .fontWeight(FontWeight.Bold)
@@ -2104,7 +2104,7 @@ export struct RemoteSessionPage {
             .fontSize($r('app.float.font_body'))
             .fontColor($r('app.color.text_body'))
             .lineHeight(22)
-          Row({ space: 12 }) {
+          Row({ space: $r('app.float.space_md') }) {
             Button($r('app.string.session_leave'))
               .layoutWeight(1)
               .height(44)
@@ -2138,7 +2138,7 @@ export struct RemoteSessionPage {
       }
 
       if (this.gestureGuide) {
-        Column({ space: 12 }) {
+        Column({ space: $r('app.float.space_md') }) {
           Text($r('app.string.session_gesture_hint_title'))
             .fontSize($r('app.float.font_title'))
             .fontWeight(FontWeight.Bold)
@@ -2185,7 +2185,7 @@ export struct RemoteSessionPage {
       //
       // Hidden rather than removed: the strip keeps its measured size and its transition, and the
       // action bar is not rebuilt every time the chrome returns.
-      Column({ space: 12 }) {
+      Column({ space: $r('app.float.space_md') }) {
         if (this.keyboardOpen) {
           this.buildKeyboardPanel()
         }
@@ -2342,7 +2342,7 @@ export struct RemoteSessionPage {
           this.submitPassword();
         })
 
-      Row({ space: 12 }) {
+      Row({ space: $r('app.float.space_md') }) {
         Button($r('app.string.common_cancel'))
           .layoutWeight(1)
           .height(44)
@@ -2467,7 +2467,7 @@ export struct RemoteSessionPage {
    */
   @Builder
   private buildNoteSheet() {
-    Column({ space: 12 }) {
+    Column({ space: $r('app.float.space_md') }) {
       Text($r('app.string.action_note'))
         .fontSize($r('app.float.font_title'))
         .fontWeight(FontWeight.Bold)
@@ -2535,7 +2535,7 @@ export struct RemoteSessionPage {
    */
   @Builder
   private buildScaleSheet() {
-    Column({ space: 12 }) {
+    Column({ space: $r('app.float.space_md') }) {
       Text($r('app.string.display_custom'))
         .fontSize($r('app.float.font_title'))
         .fontWeight(FontWeight.Bold)
@@ -2742,7 +2742,7 @@ export struct RemoteSessionPage {
    */
   @Builder
   private buildQualityMonitor() {
-    Column({ space: 2 }) {
+    Column({ space: $r('app.float.space_xxs') }) {
       ForEach(this.statRows(), (row: StatRow) => {
         // Two spans rather than one concatenation: the label is a resource and the value is the
         // peer's own string, and adding them would have required reading the resource back into a
@@ -2857,7 +2857,7 @@ export struct RemoteSessionPage {
   /** The picture quality, including the custom pair. */
   @Builder
   private buildQualitySheet() {
-    Column({ space: 4 }) {
+    Column({ space: $r('app.float.space_xs') }) {
       this.buildChoiceSheet($r('app.string.session_quality'), [
         { key: QUALITY_BEST, label: $r('app.string.quality_best'),
           chosen: this.imageQuality === QUALITY_BEST,
@@ -2926,7 +2926,7 @@ export struct RemoteSessionPage {
    */
   @Builder
   private buildDisplayChooser() {
-    Column({ space: 8 }) {
+    Column({ space: $r('app.float.space_sm') }) {
       Text($r('app.string.session_monitor'))
         .fontSize($r('app.float.font_caption'))
         .fontColor($r('app.color.text_secondary'))
@@ -2960,7 +2960,7 @@ export struct RemoteSessionPage {
   /** How the desktop is fitted, and whether the system bars are hidden. */
   @Builder
   private buildDisplaySheet() {
-    Column({ space: 4 }) {
+    Column({ space: $r('app.float.space_xs') }) {
       if (this.displays.length > 1) {
         this.buildDisplayChooser()
       }
@@ -3100,7 +3100,7 @@ export struct RemoteSessionPage {
    */
   @Builder
   private buildActionSheet() {
-    Column({ space: 4 }) {
+    Column({ space: $r('app.float.space_xs') }) {
       this.buildChoiceSheet($r('app.string.session_actions'), [
         { key: 'trackpad', label: $r('app.string.action_trackpad'),
           chosen: this.trackpad,
@@ -3320,7 +3320,7 @@ export struct RemoteSessionPage {
 
       // The combinations a phone keyboard cannot express, one tap each. Modifiers can also be
       // latched and combined by hand below; this row is for the four or five that are used daily.
-      Row({ space: 8 }) {
+      Row({ space: $r('app.float.space_sm') }) {
         ForEach(SHORTCUTS, (item: Shortcut) => {
           Button(item.label)
             .layoutWeight(1)
@@ -3337,7 +3337,7 @@ export struct RemoteSessionPage {
       .width('100%')
 
       // Modifiers latch for one key, which is how a phone can express Ctrl+C at all.
-      Row({ space: 8 }) {
+      Row({ space: $r('app.float.space_sm') }) {
         ForEach(['Ctrl', 'Alt', 'Shift'], (label: string) => {
           Button(label)
             .layoutWeight(1)

@@ -86,7 +86,7 @@ export struct ServerSettingsDialog {
    */
   @Builder
   private field(field: ServerField, label: ResourceStr, placeholder: ResourceStr) {
-    Column({ space: 4 }) {
+    Column({ space: $r('app.float.space_xs') }) {
       Text(label)
         .fontSize($r('app.float.font_caption'))
         .fontWeight(FontWeight.Medium)
@@ -162,7 +162,7 @@ export struct ServerSettingsDialog {
           .width('100%')
       }
 
-      Row({ space: 12 }) {
+      Row({ space: $r('app.float.space_md') }) {
         Button($r('app.string.dialog_server_reset'))
           .layoutWeight(1)
           .height(40)

@@ -384,7 +384,7 @@ export struct SettingsTab {
           ForEach(this.qualityOptions(), (option: QualityOption) => {
             ListItem() {
               Row({ space: $r('app.float.space_md') }) {
-                Column({ space: 2 }) {
+                Column({ space: $r('app.float.space_xxs') }) {
                   Text(option.label)
                     .fontSize($r('app.float.font_body'))
                     .fontColor($r('app.color.text_title'))
@@ -647,7 +647,7 @@ export struct SettingsTab {
   private switchRow(label: ResourceStr, on: boolean, hint: ResourceStr,
                     onToggle: (value: boolean) => void) {
     Row({ space: $r('app.float.space_md') }) {
-      Column({ space: 2 }) {
+      Column({ space: $r('app.float.space_xxs') }) {
         Text(label)
           .fontSize($r('app.float.font_body'))
           .fontColor($r('app.color.text_title'))
@@ -714,7 +714,7 @@ export struct SettingsTab {
     Row({ space: $r('app.float.space_md') }) {
       this.buildAvatar()
 
-      Column({ space: 2 }) {
+      Column({ space: $r('app.float.space_xxs') }) {
         Row({ space: $r('app.float.space_xs') }) {
           Text(this.accountTitle())
             .fontSize($r('app.float.font_body'))

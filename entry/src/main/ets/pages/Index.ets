@@ -948,7 +948,7 @@ struct Index {
         .padding({ top: $r('app.float.sheet_top_inset') })
 
       Scroll() {
-        Column({ space: 8 }) {
+        Column({ space: $r('app.float.space_sm') }) {
           if (this.currentTab === 1) {
             this.sectionLabel($r('app.string.ab_view'))
             ForEach(this.viewChoices(), (choice: ViewChoice) => {
@@ -1050,7 +1050,7 @@ struct Index {
    */
   @Builder
   private buildBookPicker() {
-    Column({ space: 12 }) {
+    Column({ space: $r('app.float.space_md') }) {
       // The top inset is not decoration: the sheet draws its own close control in this corner.
       Text($r('app.string.ab_switch_book'))
         .fontSize($r('app.float.font_title'))

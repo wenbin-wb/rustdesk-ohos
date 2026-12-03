@@ -74,7 +74,7 @@ export struct LoginDialog {
   @Builder
   private field(label: ResourceStr, placeholder: ResourceStr, value: string, isPassword: boolean,
                 onText: (v: string) => void) {
-    Column({ space: 4 }) {
+    Column({ space: $r('app.float.space_xs') }) {
       Text(label)
         .fontSize($r('app.float.font_caption'))
         .fontWeight(FontWeight.Medium)
@@ -94,7 +94,7 @@ export struct LoginDialog {
   }
 
   build() {
-    Column({ space: 16 }) {
+    Column({ space: $r('app.float.space_lg') }) {
       Row() {
         Text($r('app.string.dialog_login_title'))
           .fontSize($r('app.float.font_subtitle'))
@@ -116,7 +116,7 @@ export struct LoginDialog {
         .fontColor($r('app.color.text_hint'))
         .width('100%')
 
-      Column({ space: 12 }) {
+      Column({ space: $r('app.float.space_md') }) {
         this.field($r('app.string.dialog_login_account'),
           $r('app.string.dialog_login_account_placeholder'), this.account, false,
           (v: string) => { this.account = v; })

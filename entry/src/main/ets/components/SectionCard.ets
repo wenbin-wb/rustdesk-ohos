@@ -26,7 +26,7 @@ export struct SectionCard {
   build() {
     Column({ space: $r('app.float.space_md') }) {
       if (this.title !== '') {
-        Row({ space: 6 }) {
+        Row({ space: $r('app.float.space_tight') }) {
           if (this.statusColor !== Color.Transparent) {
             Row()
               .width($r('app.float.status_dot'))

@@ -626,7 +626,7 @@ export struct FileTransferPage {
   /** The sheet that takes a name, for a rename and for a new folder alike. */
   @Builder
   private buildNameSheet() {
-    Column({ space: 12 }) {
+    Column({ space: $r('app.float.space_md') }) {
       Text(this.nameSheetTitle)
         .fontSize($r('app.float.font_title'))
         .fontWeight(FontWeight.Bold)
@@ -693,7 +693,7 @@ export struct FileTransferPage {
 
   @Builder
   private buildPathBar() {
-    Row({ space: 8 }) {
+    Row({ space: $r('app.float.space_sm') }) {
       Button({ type: ButtonType.Normal, stateEffect: true }) {
         SymbolGlyph($r('sys.symbol.arrow_up'))
           .fontSize($r('app.float.font_title'))
@@ -755,7 +755,7 @@ export struct FileTransferPage {
   /** Which end of the transfer is on screen. */
   @Builder
   private buildSideSwitch() {
-    Row({ space: 8 }) {
+    Row({ space: $r('app.float.space_sm') }) {
       this.sideButton($r('app.string.files_remote'), SIDE_REMOTE)
       this.sideButton($r('app.string.files_local'), SIDE_LOCAL)
     }
@@ -789,7 +789,7 @@ export struct FileTransferPage {
               .fontSize($r('app.float.font_title'))
               .fontColor([isDirectory(entry)
                 ? $r('app.color.brand') : $r('app.color.text_secondary')])
-            Column({ space: 2 }) {
+            Column({ space: $r('app.float.space_xxs') }) {
               Text(entry.name)
                 .fontSize($r('app.float.font_body'))
                 .fontColor($r('app.color.text_title'))
@@ -851,12 +851,12 @@ export struct FileTransferPage {
 
   @Builder
   private buildActionBar() {
-    Column({ space: 6 }) {
+    Column({ space: $r('app.float.space_tight') }) {
       // No progress bar. The core reports which file of the set is being transferred and how many
       // bytes of it have gone, and not what the whole set weighs -- so a bar would have to invent a
       // denominator, and one drawn from the file number is full from the first byte. The numbers
       // themselves are shown instead: they are the truth, and a bar that lies is worse than none.
-      Row({ space: 8 }) {
+      Row({ space: $r('app.float.space_sm') }) {
         Text(this.progress !== null ? this.progress.text : this.selected.length.toString())
           .fontSize($r('app.float.font_caption'))
           .fontColor($r('app.color.text_secondary'))
@@ -865,7 +865,7 @@ export struct FileTransferPage {
         // A symbol and a word: the arrow says which way the files go at a glance, and the word
         // says it in the user's language.
         Button({ type: ButtonType.Normal, stateEffect: true }) {
-          Row({ space: 6 }) {
+          Row({ space: $r('app.float.space_tight') }) {
             SymbolGlyph(this.side === SIDE_REMOTE
               ? $r('sys.symbol.arrow_down') : $r('sys.symbol.arrow_up'))
               .fontSize($r('app.float.font_title'))

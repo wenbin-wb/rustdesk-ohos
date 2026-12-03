@@ -81,7 +81,7 @@ export struct SessionToolbar {
   @Prop compact: boolean = false;
 
   build() {
-    Row({ space: 6 }) {
+    Row({ space: $r('app.float.space_tight') }) {
       this.buildIdentity()
 
       // What the picture looks like, on the bar rather than in the menu.
@@ -141,8 +141,8 @@ export struct SessionToolbar {
 
   @Builder
   private buildIdentity() {
-    Column({ space: 2 }) {
-      Row({ space: 6 }) {
+    Column({ space: $r('app.float.space_xxs') }) {
+      Row({ space: $r('app.float.space_tight') }) {
         Circle()
           .width($r('app.float.status_dot'))
           .height($r('app.float.status_dot'))

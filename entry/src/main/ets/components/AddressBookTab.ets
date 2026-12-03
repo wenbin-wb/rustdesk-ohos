@@ -659,7 +659,7 @@ export struct AddressBookTab {
         Scroll() {
           Row({ space: $r('app.float.space_sm') }) {
             ForEach(this.tagChoiceLabels(), (label: string) => {
-              Row({ space: 6 }) {
+              Row({ space: $r('app.float.space_tight') }) {
                 Circle()
                   .width(10)
                   .height(10)

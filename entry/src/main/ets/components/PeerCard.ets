@@ -118,7 +118,7 @@ export struct PeerCard {
         .accessibilityLevel('no')
 
       Column({ space: 3 }) {
-        Row({ space: 6 }) {
+        Row({ space: $r('app.float.space_tight') }) {
           Text(this.title)
             .fontSize($r('app.float.font_body'))
             .fontWeight(FontWeight.Medium)

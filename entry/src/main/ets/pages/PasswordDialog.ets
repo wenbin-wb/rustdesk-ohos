@@ -80,7 +80,7 @@ export struct PasswordDialog {
         .fontColor($r('app.color.brand'))
         .width('100%')
 
-      Column({ space: 6 }) {
+      Column({ space: $r('app.float.space_tight') }) {
         TextInput({
           text: this.passwordInput,
           placeholder: $r('app.string.dialog_password_placeholder')
@@ -123,7 +123,7 @@ export struct PasswordDialog {
       }
       .width('100%')
 
-      Row({ space: 12 }) {
+      Row({ space: $r('app.float.space_md') }) {
         Button($r('app.string.common_cancel'))
           .layoutWeight(1)
           .height(42)

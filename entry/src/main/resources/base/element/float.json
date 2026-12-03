@@ -25,7 +25,9 @@
     { "name": "radius_round", "value": "20vp" },
     { "name": "radius_sheet", "value": "20vp" },
 
+    { "name": "space_xxs", "value": "2vp" },
     { "name": "space_xs", "value": "4vp" },
+    { "name": "space_tight", "value": "6vp" },
     { "name": "space_sm", "value": "8vp" },
     { "name": "space_md", "value": "12vp" },
     { "name": "space_lg", "value": "16vp" },
