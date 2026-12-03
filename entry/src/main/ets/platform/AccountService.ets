@@ -55,6 +55,42 @@ export interface LoginResult {
   secret?: string;
 }
 
+/**
+ * The body of a login request.
+ *
+ * Every field is optional because the second step sends the same credentials again with two
+ * additions, and the server reads whichever of the two code fields is present.
+ */
+interface LoginBody {
+  username?: string;
+  password?: string;
+  id?: string;
+  uuid?: string;
+  autoLogin?: boolean;
+  type?: string;
+  /** An authenticator (TOTP) code. */
+  tfaCode?: string;
+  /** A code the server emailed. */
+  verificationCode?: string;
+  /** What ties a second-step code to the login it belongs to. */
+  secret?: string;
+}
+
+/**
+ * The code from a login's second step.
+ *
+ * A server can answer a correct password with "I need one more thing", and there are two kinds:
+ * an authenticator code (`tfa`) and an emailed code (`email`). Both are proved the same way -- the
+ * code plus the `secret` from the first response -- but they travel in different fields, so which
+ * one is being answered has to be carried rather than inferred from the code's shape.
+ */
+export interface LoginStep {
+  kind: 'tfa' | 'email';
+  code: string;
+  /** The `secret` the first response returned. */
+  secret: string;
+}
+
 export interface SyncResult {
   success: boolean;
   message: ResourceStr;
@@ -203,7 +239,9 @@ const MAX_PAGES = 50;
 export async function login(
   account: string,
   password: string,
-  apiServerOverride?: string
+  apiServerOverride?: string,
+  /** The code from a second step, when the server asked for one. See LoginStep. */
+  step?: LoginStep
 ): Promise<LoginResult> {
   if (!account.trim() || !password.trim()) {
     return { success: false, message: $r('app.string.account_need_credentials') };
@@ -226,14 +264,33 @@ export async function login(
     hilog.warn(DOMAIN, TAG, 'device identity unavailable: %{public}s', messageOf(e));
   }
 
-  const payload = JSON.stringify({
+  // The two-step fields travel with the same credentials on the second call.
+  //
+  // The server remembers the half-finished login against `secret`, which the first response
+  // returned; the code is what proves the second factor. The two kinds use different field names
+  // -- `tfaCode` for an authenticator, `verificationCode` for an emailed code -- and sending one
+  // in the other's field is silently ignored, so the kind is carried rather than guessed.
+  //
+  // A declared interface rather than a Record: ArkTS refuses an object literal that does not
+  // correspond to a named type, and Record is not enough for it to accept the mixed value types.
+  const body: LoginBody = {
     username: account.trim(),
     password: password.trim(),
     id: id,
     uuid: uuid,
     autoLogin: true,
     type: 'account'
-  });
+  };
+  if (step !== undefined) {
+    const code = step.code.trim();
+    if (step.kind === 'tfa') {
+      body.tfaCode = code;
+    } else {
+      body.verificationCode = code;
+    }
+    body.secret = step.secret;
+  }
+  const payload = JSON.stringify(body);
 
   const request = http.createHttp();
   try {

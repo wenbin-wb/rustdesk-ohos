@@ -3,7 +3,7 @@
  * Copyright (C) 2026 wenbin
  * SPDX-License-Identifier: AGPL-3.0
  */
-import { login as accountLogin } from '../platform/AccountService';
+import { login as accountLogin, LoginStep } from '../platform/AccountService';
 import { UserProfile } from '../platform/ConfigStorage';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { messageOf } from '../common/errors';
@@ -25,6 +25,19 @@ export struct LoginDialog {
    */
   @State errorMsg: ResourceStr = '';
   @State hasError: boolean = false;
+
+  /**
+   * The second step, when the server asked for one.
+   *
+   * Empty kind means the dialog is still asking for the password. Once set, the password fields
+   * give way to a code field: repeating them would invite the user to retype a password that has
+   * already been accepted, and the server would then treat the call as a fresh first step.
+   */
+  @State stepKind: string = '';
+  @State stepCode: string = '';
+  /** The secret that ties the code to the half-finished login. */
+  private stepSecret: string = '';
+
   onLoginSuccess?: (profile: UserProfile) => void;
 
   /**
@@ -41,12 +54,17 @@ export struct LoginDialog {
   }
 
   async doLogin(): Promise<void> {
-    if (!this.account.trim()) {
-      this.fail($r('app.string.login_need_account'));
-      return;
-    }
-    if (!this.password.trim()) {
-      this.fail($r('app.string.login_need_password'));
+    if (this.stepKind.length === 0) {
+      if (!this.account.trim()) {
+        this.fail($r('app.string.login_need_account'));
+        return;
+      }
+      if (!this.password.trim()) {
+        this.fail($r('app.string.login_need_password'));
+        return;
+      }
+    } else if (!this.stepCode.trim()) {
+      this.fail($r('app.string.login_need_code'));
       return;
     }
 
@@ -54,15 +72,29 @@ export struct LoginDialog {
     this.hasError = false;
 
     try {
-      const res = await accountLogin(this.account, this.password);
+      const step: LoginStep | undefined = this.stepKind.length > 0
+        ? { kind: this.stepKind === 'tfa' ? 'tfa' : 'email', code: this.stepCode, secret: this.stepSecret }
+        : undefined;
+      const res = await accountLogin(this.account, this.password, undefined, step);
       if (res.success && res.user) {
         if (this.onLoginSuccess) {
           this.onLoginSuccess(res.user);
         }
         this.controller.close();
-      } else {
-        this.fail(res.message);
+        return;
       }
+      // The password was accepted and the server wants a second factor. Asking here is the whole
+      // point: the previous build reported this as a plain failure, so an account with 2FA on
+      // could not sign in at all and the message gave no way forward.
+      if (res.requires2fa === true || res.requiresVerification === true) {
+        this.stepKind = res.requires2fa === true ? 'tfa' : 'email';
+        this.stepSecret = res.secret ?? '';
+        this.stepCode = '';
+        this.hasError = false;
+        this.errorMsg = res.message;
+        return;
+      }
+      this.fail(res.message);
     } catch (e) {
       hilog.error(DOMAIN, TAG, 'login failed: %{public}s', messageOf(e));
       this.fail($r('app.string.account_sign_in_failed'));
@@ -116,26 +148,51 @@ export struct LoginDialog {
         .fontColor($r('app.color.text_hint'))
         .width('100%')
 
-      Column({ space: $r('app.float.space_md') }) {
-        this.field($r('app.string.dialog_login_account'),
-          $r('app.string.dialog_login_account_placeholder'), this.account, false,
-          (v: string) => { this.account = v; })
-        this.field($r('app.string.dialog_login_password'),
-          $r('app.string.dialog_login_password_placeholder'), this.password, true,
-          (v: string) => { this.password = v; })
+      if (this.stepKind.length === 0) {
+        Column({ space: $r('app.float.space_md') }) {
+          this.field($r('app.string.dialog_login_account'),
+            $r('app.string.dialog_login_account_placeholder'), this.account, false,
+            (v: string) => { this.account = v; })
+          this.field($r('app.string.dialog_login_password'),
+            $r('app.string.dialog_login_password_placeholder'), this.password, true,
+            (v: string) => { this.password = v; })
+        }
+        .width('100%')
+      } else {
+        // The second step: only the code. The password fields are gone on purpose -- it has been
+        // accepted, and retyping it would make the server treat the call as a first step again.
+        Column({ space: $r('app.float.space_md') }) {
+          Text(this.stepKind === 'tfa'
+            ? $r('app.string.login_tfa_title')
+            : $r('app.string.login_email_title'))
+            .fontSize($r('app.float.font_body'))
+            .fontColor($r('app.color.text_title'))
+            .width('100%')
+          this.field($r('app.string.login_code_label'),
+            $r('app.string.login_code_placeholder'), this.stepCode, false,
+            (v: string) => { this.stepCode = v; })
+        }
+        .width('100%')
       }
-      .width('100%')
 
       if (this.hasError) {
         Text(this.errorMsg)
           .fontSize($r('app.float.font_caption'))
           .fontColor($r('app.color.danger'))
           .width('100%')
+      } else if (this.stepKind.length > 0) {
+        // The server's own words for what it wants ("enter the code from your authenticator"),
+        // shown as information rather than as an error.
+        Text(this.errorMsg)
+          .fontSize($r('app.float.font_caption'))
+          .fontColor($r('app.color.text_secondary'))
+          .width('100%')
       }
 
       Button(this.isLoading
         ? $r('app.string.dialog_login_submitting')
-        : $r('app.string.dialog_login_submit'))
+        : (this.stepKind.length > 0 ? $r('app.string.login_code_submit')
+          : $r('app.string.dialog_login_submit')))
         .width('100%')
         .height($r('app.float.control_height'))
         .fontSize($r('app.float.font_body'))
