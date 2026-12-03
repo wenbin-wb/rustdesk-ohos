@@ -2,6 +2,13 @@
   "string": [
     { "name": "home_scan", "value": "Scan a code" },
     { "name": "session_disconnected_title", "value": "Disconnected" },
+    { "name": "stat_fps", "value": "FPS" },
+    { "name": "stat_speed", "value": "Speed" },
+    { "name": "stat_delay", "value": "Delay" },
+    { "name": "stat_codec", "value": "Codec" },
+    { "name": "stat_chroma", "value": "Chroma" },
+    { "name": "stat_bitrate", "value": "Bitrate" },
+    { "name": "stat_ms", "value": "%s ms" },
     { "name": "session_disconnected_body", "value": "The remote connection has ended." },
     { "name": "session_reconnect", "value": "Reconnect" },
     { "name": "session_leave", "value": "Leave session" },

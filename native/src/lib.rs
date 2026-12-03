@@ -97,23 +97,15 @@ pub fn main_is_using_public_server() -> bool {
     librustdesk::flutter_ffi::main_is_using_public_server()
 }
 
-/// Whether a proxy is currently in use.
-#[napi(js_name = "mainGetProxyStatus")]
-pub fn main_get_proxy_status() -> bool {
-    librustdesk::flutter_ffi::main_get_proxy_status()
-}
-
 // --- strings the UI polls -----------------------------------------------------
 
 passthrough_string! {
     main_get_app_name        => "mainGetAppName",
-    main_get_license         => "mainGetLicense",
     main_get_connect_status  => "mainGetConnectStatus",
     main_get_api_server      => "mainGetApiServer",
     main_get_last_remote_id  => "mainGetLastRemoteId",
     main_get_lan_peers       => "mainGetLanPeers",
     main_get_new_stored_peers => "mainGetNewStoredPeers",
-    main_get_options         => "mainGetOptions",
 }
 
 // --- SyncReturn family --------------------------------------------------------
@@ -175,17 +167,11 @@ sync_string_2! {
 
 /// Options and identity reads that the Flutter side takes synchronously.
 sync_string_0! {
-    main_get_options_sync     => "mainGetOptionsSync",
-    main_get_app_name_sync    => "mainGetAppNameSync",
-    main_uri_prefix_sync      => "mainUriPrefixSync",
-    main_get_login_device_info => "mainGetLoginDeviceInfo",
-    get_local_kb_layout_type  => "getLocalKbLayoutType",
 }
 
 /// ...and the same reads keyed by an argument.
 sync_string_1! {
     main_get_option_sync => "mainGetOptionSync",
-    main_get_peer_sync   => "mainGetPeerSync",
 }
 
 /// The next texture key the renderer wants to register an XComponent surface under.
@@ -218,47 +204,11 @@ fn parse_session(id: &str) -> Option<uuid::Uuid> {
     uuid::Uuid::parse_str(id).ok()
 }
 
-/// Whether the session spans more than one UI window.
-#[napi(js_name = "sessionIsMultiUiSession")]
-pub fn session_is_multi_ui_session(session_id: String) -> bool {
-    match parse_session(&session_id) {
-        Some(id) => librustdesk::flutter_ffi::session_is_multi_ui_session(id).0,
-        None => false,
-    }
-}
-
 /// Whether the session is currently being recorded.
 #[napi(js_name = "sessionGetIsRecording")]
 pub fn session_get_is_recording(session_id: String) -> bool {
     match parse_session(&session_id) {
         Some(id) => librustdesk::flutter_ffi::session_get_is_recording(id).0,
-        None => false,
-    }
-}
-
-/// Whether the peer allows trusted devices for this session.
-#[napi(js_name = "sessionGetEnableTrustedDevices")]
-pub fn session_get_enable_trusted_devices(session_id: String) -> bool {
-    match parse_session(&session_id) {
-        Some(id) => librustdesk::flutter_ffi::session_get_enable_trusted_devices(id).0,
-        None => false,
-    }
-}
-
-/// Whether closing the window will also close the session.
-#[napi(js_name = "willSessionCloseCloseSession")]
-pub fn will_session_close_close_session(session_id: String) -> bool {
-    match parse_session(&session_id) {
-        Some(id) => librustdesk::flutter_ffi::will_session_close_close_session(id).0,
-        None => false,
-    }
-}
-
-/// Whether the peer supports the given keyboard mode.
-#[napi(js_name = "sessionIsKeyboardModeSupported")]
-pub fn session_is_keyboard_mode_supported(session_id: String, mode: String) -> bool {
-    match parse_session(&session_id) {
-        Some(id) => librustdesk::flutter_ffi::session_is_keyboard_mode_supported(id, mode).0,
         None => false,
     }
 }
@@ -464,17 +414,6 @@ pub fn session_change_resolution(session_id: String, display: i32, width: i32, h
     }
 }
 
-/// The session's reverse-mouse-wheel setting, empty when unset or unknown.
-#[napi(js_name = "sessionGetReverseMouseWheelSync")]
-pub fn session_get_reverse_mouse_wheel_sync(session_id: String) -> String {
-    match parse_session(&session_id) {
-        Some(id) => librustdesk::flutter_ffi::session_get_reverse_mouse_wheel_sync(id)
-            .0
-            .unwrap_or_default(),
-        None => String::new(),
-    }
-}
-
 // --- writing options ----------------------------------------------------------
 //
 // Without these the app could read the core's configuration but never change it, so
@@ -488,16 +427,6 @@ pub fn session_get_reverse_mouse_wheel_sync(session_id: String) -> String {
 #[napi(js_name = "mainSetOption")]
 pub fn main_set_option(key: String, value: String) {
     librustdesk::flutter_ffi::main_set_option(key, value)
-}
-
-/// Set several core options at once, from a JSON object of key to value.
-///
-/// Not used by this bridge and kept only because the native module declares it: it assigns the
-/// core's whole option map rather than merging, so setting options through it would drop every
-/// option it does not mention. Use [`main_set_option`] per key.
-#[napi(js_name = "mainSetOptions")]
-pub fn main_set_options(json: String) {
-    librustdesk::flutter_ffi::main_set_options(json)
 }
 
 // --- local options ------------------------------------------------------------
@@ -758,22 +687,10 @@ pub fn session_forget(session_id: String) {
     }
 }
 
-/// Stop rendering. The render thread exits on its next poll.
-#[napi(js_name = "videoStop")]
-pub fn video_stop() {
-    surface::stop()
-}
-
 /// Release the surface and stop rendering. Call when the XComponent goes away.
 #[napi(js_name = "videoSurfaceDetach")]
 pub fn video_surface_detach() {
     surface::detach()
-}
-
-/// Whether a surface is currently bound.
-#[napi(js_name = "videoIsAttached")]
-pub fn video_is_attached() -> bool {
-    surface::is_attached()
 }
 
 // --- input --------------------------------------------------------------------
@@ -1182,17 +1099,5 @@ pub fn query_onlines(ids: Vec<String>) {
 #[napi(js_name = "mainSetPeerOption")]
 pub fn main_set_peer_option(id: String, key: String, value: String) {
     librustdesk::flutter_ffi::main_set_peer_option(id, key, value)
-}
-
-/// Whether the address book is disabled for this build or configuration.
-#[napi(js_name = "isDisableAb")]
-pub fn is_disable_ab() -> bool {
-    librustdesk::flutter_ffi::is_disable_ab().0
-}
-
-/// Whether accounts are disabled, in which case there is nothing to sign in to.
-#[napi(js_name = "isDisableAccount")]
-pub fn is_disable_account() -> bool {
-    librustdesk::flutter_ffi::is_disable_account().0
 }
 

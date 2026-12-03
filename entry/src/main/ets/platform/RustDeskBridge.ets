@@ -35,7 +35,6 @@ interface RustDeskNative {
   mainGetVersion(): string;
   mainGetBuildDate(): string;
   mainGetAppName(): string;
-  mainGetLicense(): string;
 
   // --- local device ----------------------------------------------------------
   /** This device's RustDesk ID, i.e. what a peer types to reach it. */
@@ -44,7 +43,6 @@ interface RustDeskNative {
 
   // --- connection state ------------------------------------------------------
   mainIsUsingPublicServer(): boolean;
-  mainGetProxyStatus(): boolean;
   mainGetConnectStatus(): string;
   mainGetApiServer(): string;
   mainGetLastRemoteId(): string;
@@ -54,16 +52,8 @@ interface RustDeskNative {
   mainGetLanPeers(): string;
   /** Serialised JSON: the stored address book. */
   mainGetNewStoredPeers(): string;
-  mainGetOptions(): string;
-  mainGetOptionsSync(): string;
-  mainGetAppNameSync(): string;
-  mainUriPrefixSync(): string;
-  mainGetLoginDeviceInfo(): string;
-  getLocalKbLayoutType(): string;
   mainGetOptionSync(key: string): string;
-  mainGetPeerSync(id: string): string;
   mainSetOption(key: string, value: string): void;
-  mainSetOptions(json: string): void;
   mainGetLocalOption(key: string): string;
   mainSetLocalOption(key: string, value: string): void;
   mainLoadAb(): string;
@@ -86,8 +76,6 @@ interface RustDeskNative {
   mainStoreFavPeerIds(ids: string[]): void;
   mainGetPeerOption(id: string, key: string): string;
   mainSetPeerOption(id: string, key: string, value: string): void;
-  isDisableAb(): boolean;
-  isDisableAccount(): boolean;
   queryOnlines(ids: string[]): void;
   mainSetHomeDir(home: string): void;
   mainGetHomeDir(): string;
@@ -132,10 +120,8 @@ interface RustDeskNative {
   videoSetDisplayMode(mode: number): void;
   videoSetDisplayScale(percent: number): void;
   videoDrawnScalePercent(): number;
-  videoStop(): void;
   sessionForget(sessionId: string): void;
   videoSurfaceDetach(): void;
-  videoIsAttached(): boolean;
   sessionGetDisplaySize(sessionId: string, display: number): DisplaySize | undefined;
   sessionGetReverseMouseWheel(sessionId: string): string;
   sessionSetReverseMouseWheel(sessionId: string, value: string): void;
@@ -169,11 +155,7 @@ interface RustDeskNative {
 
   // --- sessions --------------------------------------------------------------
   peerGetSessionsCount(id: string, connType: number): number;
-  sessionIsMultiUiSession(sessionId: string): boolean;
   sessionGetIsRecording(sessionId: string): boolean;
-  sessionGetEnableTrustedDevices(sessionId: string): boolean;
-  willSessionCloseCloseSession(sessionId: string): boolean;
-  sessionIsKeyboardModeSupported(sessionId: string, mode: string): boolean;
   sessionGetToggleOptionSync(sessionId: string, arg: string): boolean;
   sessionToggleOption(sessionId: string, value: string): void;
   sessionSetImageQuality(sessionId: string, value: string): void;
@@ -194,7 +176,6 @@ interface RustDeskNative {
   sessionTakeScreenshot(sessionId: string, display: number): void;
   sessionSwitchSides(sessionId: string): void;
   sessionSendNote(sessionId: string, note: string): void;
-  sessionGetReverseMouseWheelSync(sessionId: string): string;
 }
 
 const native: RustDeskNative = nativeModule as RustDeskNative;

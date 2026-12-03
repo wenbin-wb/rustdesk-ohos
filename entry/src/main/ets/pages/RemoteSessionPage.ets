@@ -275,7 +275,8 @@ interface PeerDisplay {
 
 /** One line of the quality monitor. */
 interface StatRow {
-  label: string;
+  /** A resource, not a string: these are the only labels in the app that were literal English. */
+  label: ResourceStr;
   value: string;
 }
 
@@ -2699,10 +2700,18 @@ export struct RemoteSessionPage {
   private buildQualityMonitor() {
     Column({ space: 2 }) {
       ForEach(this.statRows(), (row: StatRow) => {
-        Text(row.label + ' ' + row.value)
-          .fontSize($r('app.float.font_caption'))
-          .fontColor($r('app.color.on_brand'))
-      }, (row: StatRow) => row.label)
+        // Two spans rather than one concatenation: the label is a resource and the value is the
+        // peer's own string, and adding them would have required reading the resource back into a
+        // string for no reason. They share a line so the monitor still reads as one column.
+        Row({ space: $r('app.float.space_xs') }) {
+          Text(row.label)
+            .fontSize($r('app.float.font_caption'))
+            .fontColor($r('app.color.on_brand'))
+          Text(row.value)
+            .fontSize($r('app.float.font_caption'))
+            .fontColor($r('app.color.on_brand'))
+        }
+      }, (row: StatRow) => String(row.label) + row.value)
     }
     .alignItems(HorizontalAlign.Start)
     .padding({ left: 8, right: 8, top: 6, bottom: 6 })
@@ -2711,26 +2720,41 @@ export struct RemoteSessionPage {
     .margin({ left: 12, top: 12 })
   }
 
+  /**
+   * A millisecond figure with its unit.
+   *
+   * The unit comes from the resource because it is not spelled the same in every language; a
+   * bare " ms" appended in code is the one thing that cannot be translated.
+   */
+  private msText(value: string): string {
+    try {
+      const format = getContext(this).resourceManager.getStringSync($r('app.string.stat_ms').id);
+      return format.replace('%s', value);
+    } catch (e) {
+      return value + ' ms';
+    }
+  }
+
   /** The rows worth showing: the ones the peer has actually sent something for. */
   private statRows(): StatRow[] {
     const rows: StatRow[] = [];
     if (this.stats.fps.length > 0) {
-      rows.push({ label: 'FPS', value: this.stats.fps });
+      rows.push({ label: ('app.string.stat_fps'), value: this.stats.fps });
     }
     if (this.stats.speed.length > 0) {
-      rows.push({ label: 'Speed', value: this.stats.speed });
+      rows.push({ label: ('app.string.stat_speed'), value: this.stats.speed });
     }
     if (this.stats.delay.length > 0) {
-      rows.push({ label: 'Delay', value: this.stats.delay + ' ms' });
+      rows.push({ label: ('app.string.stat_delay'), value: this.msText(this.stats.delay) });
     }
     if (this.stats.codec.length > 0) {
-      rows.push({ label: 'Codec', value: this.stats.codec });
+      rows.push({ label: ('app.string.stat_codec'), value: this.stats.codec });
     }
     if (this.stats.chroma.length > 0) {
-      rows.push({ label: 'Chroma', value: this.stats.chroma });
+      rows.push({ label: ('app.string.stat_chroma'), value: this.stats.chroma });
     }
     if (this.stats.bitrate.length > 0) {
-      rows.push({ label: 'Bitrate', value: this.stats.bitrate });
+      rows.push({ label: ('app.string.stat_bitrate'), value: this.stats.bitrate });
     }
     return rows;
   }
@@ -3111,6 +3135,17 @@ export struct RemoteSessionPage {
               cancel: () => {}
             });
             this.activeSheet = 'none';
+          } },
+        { key: 'gestures', label: $r('app.string.session_gesture_hint_title'),
+          chosen: false,
+          action: () => {
+            // The guide is shown on its own the first time a session gets a picture, and until now
+            // that was the only time it could ever be read. Nothing on screen said which gestures
+            // existed after the note was dismissed, and the ones that matter -- single-finger
+            // scroll, long press for right click -- are not discoverable by trying. This repeats it
+            // on demand; dismissing it below does not touch the stored flag.
+            this.activeSheet = 'none';
+            this.gestureGuide = true;
           } },
         { key: 'note', label: $r('app.string.action_note'),
           chosen: false,

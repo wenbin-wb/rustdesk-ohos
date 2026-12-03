@@ -2,6 +2,13 @@
   "string": [
     { "name": "home_scan", "value": "扫描二维码填入 ID" },
     { "name": "session_disconnected_title", "value": "连接已断开" },
+    { "name": "stat_fps", "value": "帧率" },
+    { "name": "stat_speed", "value": "速度" },
+    { "name": "stat_delay", "value": "延迟" },
+    { "name": "stat_codec", "value": "编码" },
+    { "name": "stat_chroma", "value": "色度" },
+    { "name": "stat_bitrate", "value": "码率" },
+    { "name": "stat_ms", "value": "%s 毫秒" },
     { "name": "session_disconnected_body", "value": "远端连接已经结束。" },
     { "name": "session_reconnect", "value": "重新连接" },
     { "name": "session_leave", "value": "退出会话" },

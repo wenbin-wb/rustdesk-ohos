@@ -14,7 +14,6 @@ export const bridgeVersion: () => string;
 export const mainGetVersion: () => string;
 export const mainGetBuildDate: () => string;
 export const mainGetAppName: () => string;
-export const mainGetLicense: () => string;
 
 // Local device
 export const mainGetMyId: () => string;
@@ -22,7 +21,6 @@ export const mainGetUuid: () => string;
 
 // Connection state
 export const mainIsUsingPublicServer: () => boolean;
-export const mainGetProxyStatus: () => boolean;
 export const mainGetConnectStatus: () => string;
 export const mainGetApiServer: () => string;
 export const mainGetLastRemoteId: () => string;
@@ -30,14 +28,7 @@ export const mainGetLastRemoteId: () => string;
 // Peers and options
 export const mainGetLanPeers: () => string;
 export const mainGetNewStoredPeers: () => string;
-export const mainGetOptions: () => string;
-export const mainGetOptionsSync: () => string;
-export const mainGetAppNameSync: () => string;
-export const mainUriPrefixSync: () => string;
-export const mainGetLoginDeviceInfo: () => string;
-export const getLocalKbLayoutType: () => string;
 export const mainGetOptionSync: (key: string) => string;
-export const mainGetPeerSync: (id: string) => string;
 
 // Translates a text the core has handed the UI. The core sends its messages in English -- that
 // wording is the key into its own language tables -- so every string it produces has to come
@@ -47,7 +38,6 @@ export const translate: (name: string, locale: string) => string;
 // Writing options. Without these the UI could read the core's configuration but never
 // change it, so a self-hosted server set in the app would never reach the core.
 export const mainSetOption: (key: string, value: string) => void;
-export const mainSetOptions: (json: string) => void;
 
 // Local options: this device's own settings, separate from the synchronised configuration. The
 // account token lives here, which is where the core looks for it when building an authenticated
@@ -79,8 +69,6 @@ export const mainGetFavPeerIds: () => string[];
 export const mainStoreFavPeerIds: (ids: string[]) => void;
 export const mainGetPeerOption: (id: string, key: string) => string;
 export const mainSetPeerOption: (id: string, key: string, value: string) => void;
-export const isDisableAb: () => boolean;
-export const isDisableAccount: () => boolean;
 /**
  * Ask the server which of these peers are online.
  *
@@ -134,11 +122,9 @@ export const videoSetDisplayScale: (percent: number) => void;
 /// The scale the last drawn frame was converted at, as a percentage of one to one. The front end
 /// waits for this to become the scale it asked for before taking a pinch preview off.
 export const videoDrawnScalePercent: () => number;
-export const videoStop: () => void;
 /// Forget a session id so the same id can connect again.
 export const sessionForget: (sessionId: string) => void;
 export const videoSurfaceDetach: () => void;
-export const videoIsAttached: () => boolean;
 
 // Input. Positions are in the peer's coordinate space, which is why the display size is exposed
 // first: a touch on the surface has to be scaled by displaySize / surfaceSize before it is sent.
@@ -199,14 +185,9 @@ export const getNextTextureKey: () => number;
 
 // Sessions
 export const peerGetSessionsCount: (id: string, connType: number) => number;
-export const sessionIsMultiUiSession: (sessionId: string) => boolean;
 export const sessionGetIsRecording: (sessionId: string) => boolean;
-export const sessionGetEnableTrustedDevices: (sessionId: string) => boolean;
-export const willSessionCloseCloseSession: (sessionId: string) => boolean;
-export const sessionIsKeyboardModeSupported: (sessionId: string, mode: string) => boolean;
 export const sessionGetToggleOptionSync: (sessionId: string, arg: string) => boolean;
 export const sessionToggleOption: (sessionId: string, value: string) => void;
-export const sessionGetReverseMouseWheelSync: (sessionId: string) => string;
 
 // Picture quality, size and displays -- what the session toolbar is built from.
 export const sessionSetImageQuality: (sessionId: string, value: string) => void;
