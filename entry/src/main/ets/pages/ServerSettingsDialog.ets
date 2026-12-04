@@ -115,6 +115,20 @@ export struct ServerSettingsDialog {
     }
   }
 
+  /**
+   * Whether the API address as typed would travel unencrypted.
+   *
+   * A bare host gets the http scheme when it is used (see AccountService), so it counts as
+   * cleartext too. An empty field means the built-in server, which is https and does not warn.
+   */
+  private apiIsCleartext(): boolean {
+    const api = this.serverCfg.apiServer.trim();
+    if (api.length === 0) {
+      return false;
+    }
+    return !api.startsWith('https://');
+  }
+
   private setField(field: ServerField, value: string): void {
     switch (field) {
       case ServerField.Id: this.serverCfg.idServer = value; break;
@@ -154,6 +168,19 @@ export struct ServerSettingsDialog {
         this.field(ServerField.Key, $r('app.string.dialog_server_key'), 'Base64')
       }
       .width('100%')
+
+      // Said only when it is true, and said rather than changed.
+      //
+      // A self-hosted server usually speaks plain HTTP -- the core's own `get_api_server` builds
+      // `http://host:21114` -- and rewriting the scheme to https would quietly cut off every
+      // deployment that does not have TLS. But signing in over it sends the password in clear, and
+      // that is worth a line on the screen where the address is entered.
+      if (this.apiIsCleartext()) {
+        Text($r('app.string.dialog_server_cleartext_warning'))
+          .fontSize($r('app.float.font_caption'))
+          .fontColor($r('app.color.warning'))
+          .width('100%')
+      }
 
       if (this.hasStatus) {
         Text(this.statusMsg)

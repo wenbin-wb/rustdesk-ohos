@@ -31,6 +31,7 @@
     { "name": "status_online_bg", "value": "#1A64BB5C" },
 
     { "name": "danger", "value": "#C9361D" },
+    { "name": "warning", "value": "#A05E05" },
 
     { "name": "overlay_scrim", "value": "#99000000" },
     { "name": "bar_fade_tint", "value": "#66F1F3F5" },

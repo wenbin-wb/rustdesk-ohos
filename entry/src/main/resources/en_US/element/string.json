@@ -109,6 +109,7 @@
     { "name": "dialog_server_id", "value": "ID server" },
     { "name": "dialog_server_relay", "value": "Relay server" },
     { "name": "dialog_server_api", "value": "API server" },
+    { "name": "dialog_server_cleartext_warning", "value": "This address uses plain HTTP; your password is sent unencrypted. Use https:// if the server supports it." },
     { "name": "dialog_server_key", "value": "Public key" },
     { "name": "dialog_server_reset", "value": "Reset" },
     { "name": "dialog_server_save", "value": "Save" },

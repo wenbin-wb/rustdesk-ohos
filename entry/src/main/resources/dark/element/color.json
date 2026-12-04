@@ -23,6 +23,7 @@
     { "name": "status_offline", "value": "#E84026" },
     { "name": "status_online_bg", "value": "#3364BB5C" },
     { "name": "danger", "value": "#F0604C" },
+    { "name": "warning", "value": "#E8A23D" },
     { "name": "overlay_scrim", "value": "#99000000" },
     { "name": "bar_fade_tint", "value": "#66000000" },
     { "name": "avatar_1", "value": "#317AF7" },

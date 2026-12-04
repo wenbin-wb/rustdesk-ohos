@@ -312,7 +312,17 @@ export class ConfigManager {
     }
     const username = (await this.pref.get('user_name', '')) as string;
     const email = (await this.pref.get('user_email', '')) as string;
-    const token = (await this.pref.get('user_token', '')) as string;
+    // The token lives in the encrypted store, with the peer passwords: it is a bearer credential
+    // for the account, and the address book it protects is the same information a saved password
+    // is. Falls back to the old place when the encrypted store could not be opened.
+    let token = '';
+    const secure = await this.passwordStore();
+    if (secure) {
+      token = (await secure.get('user_token', '')) as string;
+    }
+    if (token.length === 0) {
+      token = (await this.pref.get('user_token', '')) as string;
+    }
     const avatar = (await this.pref.get('user_avatar', '')) as string;
     const displayName = (await this.pref.get('user_display_name', '')) as string;
     const isAdmin = (await this.pref.get('user_is_admin', false)) as boolean;
@@ -328,7 +338,17 @@ export class ConfigManager {
     }
     await this.pref.put('user_name', profile.username);
     await this.pref.put('user_email', profile.email);
-    await this.pref.put('user_token', profile.token);
+    // See getUserProfile: the token belongs in the encrypted store, not beside the display name.
+    const secure = await this.passwordStore();
+    if (secure) {
+      await secure.put('user_token', profile.token);
+      await secure.flush();
+      // A plaintext copy left behind would defeat the move.
+      await this.pref.delete('user_token');
+    } else {
+      await this.pref.put('user_token', profile.token);
+    }
+    await this.pref.flush();
     await this.pref.put('user_avatar', profile.avatar);
     await this.pref.put('user_display_name', profile.displayName);
     await this.pref.put('user_is_admin', profile.isAdmin);
@@ -346,6 +366,13 @@ export class ConfigManager {
     await this.pref.delete('user_token');
     await this.pref.delete('user_avatar');
     await this.pref.flush();
+    // The encrypted copy is where the token actually lives; signing out has to clear it too, or
+    // the next read finds a token for an account the user has left.
+    const secure = await this.passwordStore();
+    if (secure) {
+      await secure.delete('user_token');
+      await secure.flush();
+    }
   }
 
   public async getRecentPeers(): Promise<StoredPeer[]> {
