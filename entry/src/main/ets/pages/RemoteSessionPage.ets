@@ -5,6 +5,7 @@
  */
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
+import { common } from '@kit.AbilityKit';
 import { image } from '@kit.ImageKit';
 import { VideoSurface } from '../components/VideoSurface';
 import { RemoteCursor, CursorFeed, CursorShape } from '../components/RemoteCursor';
@@ -771,7 +772,13 @@ export struct RemoteSessionPage {
       this.report($r('app.string.session_connecting'), false);
       // Clipboard sync follows the session's life: it needs a session to send to, and a sync
       // running without one would silently do nothing.
+      //
+      // The permission is asked for first, because a granted one is what makes the reads work at
+      // all; holding the dialog until the user copies something would put it up at the moment
+      // they are least able to deal with it. Refused is not fatal -- sync simply does not send,
+      // and the option in the session's own settings still turns it off.
       ClipboardSync.getInstance().start();
+      this.requestClipboardPermission();
       hilog.info(DOMAIN, TAG, 'session %{public}s started', this.sessionId);
     } catch (e) {
       hilog.error(DOMAIN, TAG, 'could not begin the session: %{public}s', messageOf(e));
@@ -2673,6 +2680,27 @@ export struct RemoteSessionPage {
    * UNSPECIFIED rather than a portrait request: this page never owned the orientation, it only
    * asked for one, and asking for a different fixed one would be the same mistake in the other
    * direction -- on a tablet, or a phone held sideways at the device list, portrait is wrong too.
+   */
+  /**
+   * Ask for the pasteboard permission for this run.
+   *
+   * Fire-and-forget: a session that starts without it is still a working session, and blocking the
+   * connect on a permission dialog would put a question in front of the user before they have seen
+   * anything. The clipboard simply does not send until it is granted.
+   */
+  private requestClipboardPermission(): void {
+    try {
+      const context = getContext(this) as common.UIAbilityContext;
+      ClipboardBridge.getInstance().requestPermission(context).catch((e: Object) => {
+        hilog.warn(DOMAIN, TAG, 'clipboard permission request failed: %{public}s', messageOf(e));
+      });
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'no context for the clipboard permission: %{public}s', messageOf(e));
+    }
+  }
+
+  /**
+   * Release the orientation.
    */
   private releaseOrientation(): void {
     try {
