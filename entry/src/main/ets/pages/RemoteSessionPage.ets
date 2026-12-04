@@ -28,7 +28,7 @@ import {
   setDisplayMode, setDisplayScale,
   DISPLAY_FIT, DISPLAY_FILL, DISPLAY_ORIGINAL, DISPLAY_CUSTOM,
   switchDisplay, refreshVideo, setCodecPreference, restartRemoteDevice, changeResolution,
-  lockRemoteScreen, takeScreenshot, switchSides, sendNote,
+  lockRemoteScreen, takeScreenshot, switchSides, sendNote, sendCtrlAltDel,
   getAlternativeCodecs, getSessionOption, debugLog,
   getReverseMouseWheel, setReverseMouseWheel
 } from '../platform/RustDeskBridge';
@@ -146,10 +146,18 @@ const HANDLE_VP = 44;
  */
 interface Shortcut {
   label: ResourceStr;
+  /** The key the core sends, or empty for one of the specials below. */
   key: string;
   ctrl: boolean;
   alt: boolean;
   shift: boolean;
+  /**
+   * A keystroke that is not expressible as modifiers plus a key.
+   *
+   * Ctrl+Alt+Del is the one: Windows only treats the combination as a secure attention sequence
+   * when it arrives through its own path, so the core has a dedicated call for it.
+   */
+  special?: string;
 }
 
 const SHORTCUTS: Shortcut[] = [
@@ -159,6 +167,8 @@ const SHORTCUTS: Shortcut[] = [
   { label: $r('app.string.session_shortcut_undo'), key: 'VK_Z', ctrl: true, alt: false, shift: false },
   { label: $r('app.string.session_shortcut_select_all'), key: 'VK_A', ctrl: true, alt: false, shift: false },
   { label: $r('app.string.session_shortcut_switch'), key: 'VK_TAB', ctrl: false, alt: true, shift: false },
+  { label: $r('app.string.session_shortcut_ctrl_alt_del'), key: '', ctrl: false, alt: false,
+    shift: false, special: 'ctrl-alt-del' },
 ];
 
 /**
@@ -442,6 +452,13 @@ export struct RemoteSessionPage {
   @State private modCtrl: boolean = false;
   @State private modAlt: boolean = false;
   @State private modShift: boolean = false;
+  /**
+   * The Windows/Command key.
+   *
+   * The core calls it "command" (VK_COMMAND); on a Windows peer it is the Windows key, on a Mac
+   * the Command key. Same modifier either way, which is why one latch serves both.
+   */
+  @State private modCmd: boolean = false;
   /** What the field currently holds, so only the difference is sent. */
   @State private typed: string = '';
 
@@ -1555,6 +1572,7 @@ export struct RemoteSessionPage {
     m.ctrl = this.modCtrl;
     m.alt = this.modAlt;
     m.shift = this.modShift;
+    m.command = this.modCmd;
     return m;
   }
 
@@ -1578,6 +1596,7 @@ export struct RemoteSessionPage {
     this.modCtrl = false;
     this.modAlt = false;
     this.modShift = false;
+    this.modCmd = false;
   }
 
   /**
@@ -1639,12 +1658,18 @@ export struct RemoteSessionPage {
   }
 
   /** Send one of the common combinations a phone keyboard cannot express. */
-  private sendShortcut(key: string, ctrl: boolean, alt: boolean, shift: boolean): void {
+  private sendShortcut(item: Shortcut): void {
+    if (item.special === 'ctrl-alt-del') {
+      // Its own call, and not through the key path: see the note on the entry in SHORTCUTS.
+      sendCtrlAltDel(this.sessionId);
+      this.showChrome();
+      return;
+    }
     const input = this.input();
     if (input === null) {
       return;
     }
-    input.key(key, true, { ctrl: ctrl, alt: alt, shift: shift, command: false });
+    input.key(item.key, true, { ctrl: item.ctrl, alt: item.alt, shift: item.shift, command: false });
     this.showChrome();
   }
 
@@ -3365,7 +3390,7 @@ export struct RemoteSessionPage {
             .fontColor($r('app.color.text_body'))
             .borderRadius($r('app.float.radius_control'))
             .onClick(() => {
-              this.sendShortcut(item.key, item.ctrl, item.alt, item.shift);
+              this.sendShortcut(item);
             })
         }, (item: Shortcut) => item.key + item.ctrl.toString() + item.alt.toString())
       }
@@ -3373,7 +3398,7 @@ export struct RemoteSessionPage {
 
       // Modifiers latch for one key, which is how a phone can express Ctrl+C at all.
       Row({ space: $r('app.float.space_sm') }) {
-        ForEach(['Ctrl', 'Alt', 'Shift'], (label: string) => {
+        ForEach(['Ctrl', 'Alt', 'Shift', 'Win'], (label: string) => {
           Button(label)
             .layoutWeight(1)
             .height($r('app.float.control_height'))
@@ -3417,6 +3442,9 @@ export struct RemoteSessionPage {
     if (label === 'Alt') {
       return this.modAlt;
     }
+    if (label === 'Win') {
+      return this.modCmd;
+    }
     return this.modShift;
   }
 
@@ -3425,6 +3453,8 @@ export struct RemoteSessionPage {
       this.modCtrl = !this.modCtrl;
     } else if (label === 'Alt') {
       this.modAlt = !this.modAlt;
+    } else if (label === 'Win') {
+      this.modCmd = !this.modCmd;
     } else {
       this.modShift = !this.modShift;
     }

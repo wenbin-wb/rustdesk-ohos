@@ -13,6 +13,8 @@ import {
   pushEventOwner, popEventOwner
 } from '../platform/RustDeskBridge';
 import { messageOf } from '../common/errors';
+import { common } from '@kit.AbilityKit';
+import { FilePickerBridge } from '../platform/FilePickerBridge';
 const DOMAIN = 0x0000;
 const EVENT_OWNER = 'file-transfer';
 const TAG = 'RustDeskFiles';
@@ -612,6 +614,60 @@ export struct FileTransferPage {
   }
 
   /**
+   * Pick files through the system picker and send them to the other side.
+   *
+   * The picker is the only way to reach anything outside this app's own directory, and what it
+   * hands back is a path the transfer can use directly. Sending happens after the pick returns, so
+   * the destination is whatever the other pane is showing at that moment.
+   */
+  private async pickAndSend(): Promise<void> {
+    const destination = this.otherSidePath();
+    if (destination.length === 0) {
+      this.fail($r('app.string.files_error_no_target'));
+      return;
+    }
+    let uris: string[] = [];
+    try {
+      // The picker needs the ability context, and this page only has the UI context.
+      const context = getContext(this) as common.UIAbilityContext;
+      uris = await new FilePickerBridge(context).pickFiles();
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'file picker unavailable: %{public}s', messageOf(e));
+      this.fail($r('app.string.files_pick_failed'));
+      return;
+    }
+    if (uris.length === 0) {
+      // Cancelled. Not an error, and saying so would be noise.
+      return;
+    }
+    const isRemote = this.side === SIDE_REMOTE;
+    let sent = 0;
+    for (const uri of uris) {
+      const name = this.fileNameOf(uri);
+      if (name.length === 0) {
+        continue;
+      }
+      // The picked path is already absolute and belongs to the side being sent FROM; the
+      // destination is the other pane's directory plus the picked file's own name.
+      sendFiles(this.sessionId, nextTransferJobId(), uri,
+        joinPath(destination, name, this.peerIsWindows()), 0, false, isRemote, false);
+      sent += 1;
+    }
+    if (sent === 0) {
+      return;
+    }
+    this.busy = true;
+    this.progress = { fileNum: sent, speed: 0, finished: 0, text: sent.toString() };
+    this.status = $r('app.string.files_status_transferring');
+  }
+
+  /** A picked URI's last path segment. */
+  private fileNameOf(uri: string): string {
+    const cut = Math.max(uri.lastIndexOf('/'), uri.lastIndexOf('\\'));
+    return cut >= 0 ? uri.substring(cut + 1) : uri;
+  }
+
+  /**
    * Whether the peer names its paths the Windows way.
    *
    * The destination path is built for the peer, so it has to be the peer's separator and not this
@@ -935,6 +991,31 @@ export struct FileTransferPage {
           .fontSize($r('app.float.font_caption'))
           .fontColor($r('app.color.text_secondary'))
           .layoutWeight(1)
+
+        // Choose from the system picker rather than only from this app's own sandbox.
+        //
+        // The browser above can only walk directories this app can read, which for a file manager
+        // is nearly nothing: downloads, photos and documents all live in other apps' areas. The
+        // picker hands back a URI this app may read, and the transfer path takes a full path, so
+        // what the picker returns is exactly what is needed.
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Row({ space: $r('app.float.space_tight') }) {
+            SymbolGlyph($r('sys.symbol.folder'))
+              .fontSize($r('app.float.font_title'))
+              .fontColor([$r('app.color.brand')])
+            Text($r('app.string.files_pick_from_device'))
+              .fontSize($r('app.float.font_caption'))
+              .fontColor($r('app.color.brand'))
+          }
+        }
+        .height($r('app.float.control_height'))
+        .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
+        .backgroundColor($r('app.color.bg_subtle'))
+        .borderRadius($r('app.float.radius_control'))
+        .enabled(!this.busy)
+        .onClick(() => {
+          this.pickAndSend();
+        })
 
         // A symbol and a word: the arrow says which way the files go at a glance, and the word
         // says it in the user's language.

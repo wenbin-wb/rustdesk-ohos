@@ -374,6 +374,19 @@ pub fn session_lock_screen(session_id: String) {
     }
 }
 
+/// Send Ctrl+Alt+Del to the peer.
+///
+/// Not expressible as three latched modifiers followed by Del. Windows only treats the combination
+/// as a secure attention sequence when it arrives through a path it trusts, and the peer recognises
+/// it by the core's own `CtrlAltDel` key rather than by three key events happening to overlap. The
+/// desktop client has a dedicated entry for the same reason.
+#[napi(js_name = "sessionCtrlAltDel")]
+pub fn session_ctrl_alt_del(session_id: String) {
+    if let Some(id) = parse_session(&session_id) {
+        librustdesk::flutter_ffi::session_ctrl_alt_del(id);
+    }
+}
+
 /// Ask the peer to capture its screen and save it. The peer decides where the file goes.
 #[napi(js_name = "sessionTakeScreenshot")]
 pub fn session_take_screenshot(session_id: String, display: u32) {

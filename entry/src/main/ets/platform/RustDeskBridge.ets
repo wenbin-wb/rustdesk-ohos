@@ -174,6 +174,7 @@ interface RustDeskNative {
   sessionRestartRemoteDevice(sessionId: string): void;
   sessionLockScreen(sessionId: string): void;
   sessionTakeScreenshot(sessionId: string, display: number): void;
+  sessionCtrlAltDel(sessionId: string): void;
   sessionSwitchSides(sessionId: string): void;
   sessionSendNote(sessionId: string, note: string): void;
 }
@@ -1120,6 +1121,21 @@ export function takeScreenshot(sessionId: string, display: number): void {
 export function switchSides(sessionId: string): void {
   try {
     native.sessionSwitchSides(sessionId);
+  } catch (e) {
+    // As above.
+  }
+}
+
+/**
+ * Send Ctrl+Alt+Del to the peer.
+ *
+ * Its own call rather than three latched modifiers and a Del: Windows treats the combination
+ * differently from the same three keys pressed by a program, and the peer recognises the core's
+ * dedicated key. See `sessionCtrlAltDel` in the native module.
+ */
+export function sendCtrlAltDel(sessionId: string): void {
+  try {
+    native.sessionCtrlAltDel(sessionId);
   } catch (e) {
     // As above.
   }

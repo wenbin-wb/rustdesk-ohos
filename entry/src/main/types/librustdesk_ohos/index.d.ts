@@ -210,5 +210,6 @@ export const sessionGetOption: (sessionId: string, arg: string) => string;
 export const sessionRestartRemoteDevice: (sessionId: string) => void;
 export const sessionLockScreen: (sessionId: string) => void;
 export const sessionTakeScreenshot: (sessionId: string, display: number) => void;
+export const sessionCtrlAltDel: (sessionId: string) => void;
 export const sessionSwitchSides: (sessionId: string) => void;
 export const sessionSendNote: (sessionId: string, note: string) => void;
