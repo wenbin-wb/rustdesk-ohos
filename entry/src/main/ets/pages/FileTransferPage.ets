@@ -255,6 +255,9 @@ export struct FileTransferPage {
     } catch (e) {
       // The session is going away either way.
     }
+    // Cleared, not just closed: the id is what every later bridge call is keyed on, and a pick
+    // resuming from the system modal would otherwise send files to a session that is gone.
+    this.sessionId = '';
   }
 
   /** A fresh session id; see newUuid. */
@@ -624,6 +627,12 @@ export struct FileTransferPage {
    * the destination is whatever the other pane is showing at that moment.
    */
   private async pickAndSend(): Promise<void> {
+    // The picker is a modal of the system's: the page can be torn down while it is up -- the user
+    // backs out, the session drops -- and this would then resume against a session that is gone.
+    // Checked before and after the await, since the wait is the whole window.
+    if (this.sessionId.length === 0) {
+      return;
+    }
     // Always local to remote, whatever pane is open.
     //
     // The picker only ever returns files from this device -- it cannot see the peer's file system
@@ -638,10 +647,6 @@ export struct FileTransferPage {
       // Nothing has asked the peer for a directory yet. Ask for the root and come back once it
       // arrives, rather than failing: the user pressed "add from device" on a page they have only
       // just opened, and "the peer has not opened this folder" is not something they can act on.
-      if (this.sessionId.length === 0) {
-        this.fail($r('app.string.files_error_no_target'));
-        return;
-      }
       this.pendingPick = true;
       this.askRemote('');
       this.setStatus($r('app.string.files_status_loading'));
@@ -655,6 +660,10 @@ export struct FileTransferPage {
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'file picker unavailable: %{public}s', messageOf(e));
       this.fail($r('app.string.files_pick_failed'));
+      return;
+    }
+    // Back from the modal: the page may have gone while it was open.
+    if (this.sessionId.length === 0) {
       return;
     }
     if (uris.length === 0) {
