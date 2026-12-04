@@ -2395,11 +2395,11 @@ export struct RemoteSessionPage {
               title: $r('app.string.session_disconnect'),
               message: $r('app.string.session_disconnect_confirm'),
               primaryButton: {
-                value: $r('app.string.cancel'),
+                value: $r('app.string.common_cancel'),
                 action: () => {}
               },
               secondaryButton: {
-                value: $r('app.string.confirm'),
+                value: $r('app.string.common_confirm'),
                 action: () => {
                   if (this.onDisconnect) {
                     this.onDisconnect();
@@ -3352,11 +3352,11 @@ export struct RemoteSessionPage {
               title: $r('app.string.action_restart_peer'),
               message: $r('app.string.action_restart_confirm'),
               primaryButton: {
-                value: $r('app.string.cancel'),
+                value: $r('app.string.common_cancel'),
                 action: () => {}
               },
               secondaryButton: {
-                value: $r('app.string.confirm'),
+                value: $r('app.string.common_confirm'),
                 action: () => {
                   restartRemoteDevice(this.sessionId);
                 }
@@ -3391,11 +3391,11 @@ export struct RemoteSessionPage {
               title: $r('app.string.action_switch_sides'),
               message: $r('app.string.action_switch_sides_confirm'),
               primaryButton: {
-                value: $r('app.string.cancel'),
+                value: $r('app.string.common_cancel'),
                 action: () => {}
               },
               secondaryButton: {
-                value: $r('app.string.confirm'),
+                value: $r('app.string.common_confirm'),
                 action: () => {
                   switchSides(this.sessionId);
                 }

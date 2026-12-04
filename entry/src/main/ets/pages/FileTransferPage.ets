@@ -735,11 +735,11 @@ export struct FileTransferPage {
       title: $r('app.string.files_delete'),
       message: entry.name,
       primaryButton: {
-        value: $r('app.string.cancel'),
+        value: $r('app.string.common_cancel'),
         action: () => {}
       },
       secondaryButton: {
-        value: $r('app.string.confirm'),
+        value: $r('app.string.common_confirm'),
         action: () => {
           const isRemote = this.side === SIDE_REMOTE;
           const full = joinPath(this.path, entry.name, this.peerIsWindows());
@@ -795,7 +795,7 @@ export struct FileTransferPage {
           this.nameInput = value;
         })
 
-      Button($r('app.string.confirm'))
+      Button($r('app.string.common_confirm'))
         .width('100%')
         .height($r('app.float.touch_target_min'))
         .fontSize($r('app.float.font_body'))

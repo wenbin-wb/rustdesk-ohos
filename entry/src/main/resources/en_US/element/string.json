@@ -263,8 +263,6 @@
     { "name": "action_reset_view", "value": "Reset view" },
     { "name": "action_restart_peer", "value": "Restart remote device" },
     { "name": "action_restart_confirm", "value": "This restarts the remote device and ends the session. Continue?" },
-    { "name": "cancel", "value": "Cancel" },
-    { "name": "confirm", "value": "OK" },
     { "name": "session_more", "value": "More" },
     { "name": "display_custom", "value": "Custom scale" },
     { "name": "quality_best", "value": "Good image quality" },

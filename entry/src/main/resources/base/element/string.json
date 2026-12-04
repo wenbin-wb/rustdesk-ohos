@@ -263,8 +263,6 @@
     { "name": "action_reset_view", "value": "重置视图" },
     { "name": "action_restart_peer", "value": "重启远端设备" },
     { "name": "action_restart_confirm", "value": "将重启远端设备，当前会话会中断。确定继续吗？" },
-    { "name": "cancel", "value": "取消" },
-    { "name": "confirm", "value": "确定" },
     { "name": "session_more", "value": "更多" },
     { "name": "display_custom", "value": "自定义缩放" },
     { "name": "quality_best", "value": "高画质" },
