@@ -50,7 +50,8 @@ RustDesk 鸿蒙端（HarmonyOS API 26，ArkTS + Rust 核心）**视频已上屏�
 | 拖动时每个触摸事件都查一次对端尺寸 | `input.displaySize()` 每事件一次同步 napi | 一次手势只查一次，Down 时刷新 |
 
 **接口变化**：删掉了 `sessionTakeRgba` / `sessionReleaseRgba`（全仓库无调用者，且帧已不再是
-RGBA，留着就是骗人的 API）。三层导出数 109 → **107**，`build_bridge.ps1` 的一致性检查仍然通过。
+RGBA，留着就是骗人的 API）。三层导出数 109 → **107**（本轮再降到 **97**：删掉 19 个无调用者的导出，又新增了 9 个
+UserDefault/忘记密码等实际需要的），`build_bridge.ps1` 的一致性检查仍然通过。
 
 **真机待验见 `DEVICE_TESTS.md` 的「六、本轮远程体验优化」。**
 
@@ -399,8 +400,9 @@ $hdc = "D:\Program Files\Huawei\DevEco Studio\sdk\default\openharmony\toolchains
 ```
 
 **导出三层一致性检查**：`native/src/lib.rs` 的 `#[napi(js_name)]` == `index.d.ts` 的 `export const`
-== `RustDeskBridge.ets` 的 `interface RustDeskNative` 成员。当前 **107 = 107 = 107**
-（本轮删掉 `sessionTakeRgba` / `sessionReleaseRgba` 后从 109 降到 107，`build_bridge.ps1` 末尾的检查会打印实测值）。
+== `RustDeskBridge.ets` 的 `interface RustDeskNative` 成员。当前 **97 = 97 = 97**
+（109 → 107 删掉 `sessionTakeRgba` / `sessionReleaseRgba`；107 → 97 是删除 19 个无调用者的导出、
+新增 UserDefault/忘记密码等真实需要的。`build_bridge.ps1` 末尾的检查会打印实测值）。
 
 ---
 

@@ -52,7 +52,7 @@ entryability/   应用入口
 ## 已经做过的结构处理
 
 - **桥接三层纪律**：`check_bridge_surface.ps1` 双向校验
-  （导出的都声明了、声明的都调用了）。当前 **109 = 109 = 109**。
+  （导出的都声明了、声明的都调用了）。当前 **97 = 97 = 97**，以脚本输出为准。
 - **诊断走核心日志**：ArkTS 的 hilog 这边读不到，`debugLog()` 交给核心写。
 - **死路径清理**：`onUserActivity` 整条链、`reportInputStateOnce`、
   以及写死数字的 `SectionCard`（见提交 80500bc9a）。
