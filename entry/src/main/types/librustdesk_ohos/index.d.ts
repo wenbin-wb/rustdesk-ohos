@@ -56,6 +56,8 @@ export const mainLoadPeers: (filter: string) => string;
 export const mainSetPeerAlias: (id: string, alias: string) => void;
 export const mainPeerExists: (id: string) => boolean;
 export const mainPeerHasPassword: (id: string) => boolean;
+/** Forget the password the core holds for a peer; see the native doc for why there are two. */
+export const mainForgetPassword: (id: string) => void;
 /**
  * Forget this device's local record of a peer: alias, note and saved password.
  *
@@ -69,6 +71,9 @@ export const mainGetFavPeerIds: () => string[];
 export const mainStoreFavPeerIds: (ids: string[]) => void;
 export const mainGetPeerOption: (id: string, key: string) => string;
 export const mainSetPeerOption: (id: string, key: string, value: string) => void;
+/** Default options: what a new session starts from, a store separate from mainGetOptionSync. */
+export const mainGetUserDefaultOption: (key: string) => string;
+export const mainSetUserDefaultOption: (key: string, value: string) => void;
 /**
  * Ask the server which of these peers are online.
  *

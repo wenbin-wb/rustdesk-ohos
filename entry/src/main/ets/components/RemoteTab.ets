@@ -21,7 +21,7 @@ import { getMyId, LanPeer, getLanPeerList } from '../platform/RustDeskBridge';
 import { ConfigManager, StoredPeer } from '../platform/ConfigStorage';
 import {
   loadStoredPeers, StoredPeerInfo, loadAddressBook, AddressBook, AbPeer,
-  queryOnlines, pollUiEvents, mayDrainEvents, peerHasPassword, removePeer
+  queryOnlines, pollUiEvents, mayDrainEvents, peerHasPassword, removePeer, forgetPeerPassword
 } from '../platform/RustDeskBridge';
 import { PeerTextDialog, applyAlias, readNote, writeNote } from './PeerTextDialog';
 import { EmptyState } from './ui/EmptyState';
@@ -692,7 +692,13 @@ export struct RemoteTab {
         fontColor: $r('app.color.danger'),
         action: () => {
           try {
+            // Both stores, as with forget: the core's peer record and this app's own password
+            // entry. Leaving the latter behind means a later reconnect to the same id still skips
+            // the password prompt -- for a device the user just removed.
             removePeer(id);
+            ConfigManager.getInstance().removePeerPassword(id).catch((e: Object) => {
+              hilog.warn(DOMAIN, TAG, 'could not clear the saved password: %{public}s', messageOf(e));
+            });
             this.recentDevices = this.recentDevices.filter(
               (d: StoredPeer): boolean => idKey(d.id) !== id);
           } catch (e) {
@@ -708,6 +714,14 @@ export struct RemoteTab {
 
   /** Forget the saved password for a device. */
   private forgetPassword(id: string): void {
+    // Both copies. The core holds one -- that is what the key glyph reports -- and this app keeps
+    // its own under a preferences key, which is the one a session sends. Clearing only the app's
+    // copy left the glyph showing a password that no longer existed.
+    try {
+      forgetPeerPassword(id);
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'could not clear the core password: %{public}s', messageOf(e));
+    }
     ConfigManager.getInstance().removePeerPassword(id).then(() => {
       this.recentDevices = this.withCoreDetails(this.recentDevices);
     }).catch((e: Object) => {

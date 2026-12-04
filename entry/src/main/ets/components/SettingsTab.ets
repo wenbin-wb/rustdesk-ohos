@@ -22,7 +22,8 @@
 
 import { ConfigManager, UserProfile, ThemeChoice } from '../platform/ConfigStorage';
 import {
-  getCoreVersion, getBridgeVersion, getCoreBuildDate, getApiServer, getOption, setOption,
+  getCoreVersion, getBridgeVersion, getCoreBuildDate, getApiServer,
+  getUserDefaultOption, setUserDefaultOption,
   QUALITY_BEST, QUALITY_BALANCED, QUALITY_LOW, QUALITY_CUSTOM
 } from '../platform/RustDeskBridge';
 import { common } from '@kit.AbilityKit';
@@ -44,13 +45,15 @@ const TAG = 'RustDeskSettings';
 const LIST_GAP = 12;
 
 /**
- * The core's option keys for the two preferences this page can actually set.
+ * The core's default-option keys for the two preferences this page can set.
  *
- * The strings are the core's, not this page's: the same key is read by the client when it builds
- * a session, so writing it here is what makes the next connection behave differently.
+ * These live in the *default* option store, not the global one, and the core spells them with
+ * underscores there. A session's starting state comes from `UserDefaultConfig` -- see
+ * `getUserDefaultOption` in RustDeskBridge -- so writing them as global options looked saved and
+ * changed nothing about the next connection.
  */
-const OPTION_DISABLE_CLIPBOARD = 'disable-clipboard';
-const OPTION_LOCK_AFTER_SESSION_END = 'lock-after-session-end';
+const OPTION_DISABLE_CLIPBOARD = 'disable_clipboard';
+const OPTION_LOCK_AFTER_SESSION_END = 'lock_after_session_end';
 /** The key the session's own quality menu writes; see chooseQuality. */
 const OPTION_IMAGE_QUALITY = 'image_quality';
 
@@ -122,7 +125,7 @@ export struct SettingsTab {
     }
 
     try {
-      const quality = getOption(OPTION_IMAGE_QUALITY);
+      const quality = getUserDefaultOption(OPTION_IMAGE_QUALITY);
       if (quality.length > 0) {
         this.imageQuality = quality;
       }
@@ -135,8 +138,8 @@ export struct SettingsTab {
     // an intention. The toggle API needs a live session; the option store does not, and it is what
     // the core falls back to when a session has no explicit value.
     try {
-      this.clipboardOff = isOptionOn(getOption(OPTION_DISABLE_CLIPBOARD));
-      this.lockAfterEnd = isOptionOn(getOption(OPTION_LOCK_AFTER_SESSION_END));
+      this.clipboardOff = isOptionOn(getUserDefaultOption(OPTION_DISABLE_CLIPBOARD));
+      this.lockAfterEnd = isOptionOn(getUserDefaultOption(OPTION_LOCK_AFTER_SESSION_END));
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'session preferences unavailable: %{public}s', messageOf(e));
     }
@@ -461,8 +464,8 @@ export struct SettingsTab {
    */
   private chooseQuality(value: string): void {
     try {
-      setOption(OPTION_IMAGE_QUALITY, value);
-      this.imageQuality = getOption(OPTION_IMAGE_QUALITY);
+      setUserDefaultOption(OPTION_IMAGE_QUALITY, value);
+      this.imageQuality = getUserDefaultOption(OPTION_IMAGE_QUALITY);
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'could not store the quality: %{public}s', messageOf(e));
       promptAction.showToast({ message: $r('app.string.settings_save_failed') });
@@ -685,8 +688,8 @@ export struct SettingsTab {
    */
   private setPreference(key: string, on: boolean, apply: (stored: boolean) => void): void {
     try {
-      setOption(key, optionValue(on));
-      const stored = isOptionOn(getOption(key));
+      setUserDefaultOption(key, optionValue(on));
+      const stored = isOptionOn(getUserDefaultOption(key));
       apply(stored);
       if (stored === on) {
         promptAction.showToast({ message: $r('app.string.settings_saved') });

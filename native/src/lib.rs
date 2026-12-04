@@ -1064,6 +1064,18 @@ pub fn main_peer_has_password(id: String) -> bool {
     librustdesk::flutter_ffi::main_peer_has_password(id)
 }
 
+/// Forget the password the core holds for a peer.
+///
+/// The password exists in two places and this clears one of them. The core keeps it in
+/// `PeerConfig::password` -- that is what `main_peer_has_password` reports, and what the key glyph
+/// on a device card means -- while this app keeps its own copy under a preferences key that the
+/// session actually sends. Forgetting only the app's copy left the glyph showing a password that
+/// was no longer there. The caller clears both.
+#[napi(js_name = "mainForgetPassword")]
+pub fn main_forget_password(id: String) {
+    librustdesk::flutter_ffi::main_forget_password(id)
+}
+
 /// Forget everything stored against a peer on this device: its alias, note and saved password.
 ///
 /// This is the local half of "remove this device". It touches only this device's own store; the
@@ -1112,5 +1124,22 @@ pub fn query_onlines(ids: Vec<String>) {
 #[napi(js_name = "mainSetPeerOption")]
 pub fn main_set_peer_option(id: String, key: String, value: String) {
     librustdesk::flutter_ffi::main_set_peer_option(id, key, value)
+}
+
+/// Read a *default* option: the value a new session starts from.
+///
+/// A separate store from the one `mainGetOptionSync` reads, and not interchangeable with it. The
+/// core's `default_disable_clipboard()` and friends are `UserDefaultConfig::read(key) == "Y"`, so
+/// a setting written through `mainSetOption` is never seen by a new session -- it looks saved and
+/// changes nothing. This is the call the desktop client's settings page uses for the same reason.
+#[napi(js_name = "mainGetUserDefaultOption")]
+pub fn main_get_user_default_option(key: String) -> String {
+    librustdesk::flutter_ffi::main_get_user_default_option(key).0
+}
+
+/// Write a default option; see `main_get_user_default_option`.
+#[napi(js_name = "mainSetUserDefaultOption")]
+pub fn main_set_user_default_option(key: String, value: String) {
+    librustdesk::flutter_ffi::main_set_user_default_option(key, value)
 }
 

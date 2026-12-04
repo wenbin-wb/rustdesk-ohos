@@ -11,6 +11,7 @@ import {
   peerHasPassword, AddressBook, AbEntry, AbPeer, StoredPeerInfo
 } from '../platform/RustDeskBridge';
 import { syncAddressBook, deleteAddressBookPeers } from '../platform/AccountService';
+import { ConfigManager } from '../platform/ConfigStorage';
 import { PeerTextDialog, applyAlias, readNote, writeNote } from './PeerTextDialog';
 import { PeerCard, derivedTagColor } from './PeerCard';
 import { EmptyState } from './ui/EmptyState';
@@ -1134,6 +1135,12 @@ export struct AddressBookTab {
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'could not clear the local peer record: %{public}s', messageOf(e));
     }
+    // And the password, which lives in a second place: the app's own preferences key, the one a
+    // session sends. Removing only the core's record left that behind, so reconnecting to the same
+    // id skipped the password prompt for a device the user had just deleted.
+    ConfigManager.getInstance().removePeerPassword(id).catch((e: Object) => {
+      hilog.warn(DOMAIN, TAG, 'could not clear the saved password: %{public}s', messageOf(e));
+    });
     try {
       const favourites = loadFavouritePeerIds().map((fav: string) => idKey(fav));
       if (favourites.indexOf(id) >= 0) {

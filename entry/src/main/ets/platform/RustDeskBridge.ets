@@ -63,6 +63,8 @@ interface RustDeskNative {
   mainSetPeerAlias(id: string, alias: string): void;
   mainPeerExists(id: string): boolean;
   mainPeerHasPassword(id: string): boolean;
+  /** Forget the password the core holds for a peer. The app keeps its own copy separately. */
+  mainForgetPassword(id: string): void;
   /**
    * Forget this device's local record of a peer: alias, note and saved password.
    *
@@ -76,6 +78,9 @@ interface RustDeskNative {
   mainStoreFavPeerIds(ids: string[]): void;
   mainGetPeerOption(id: string, key: string): string;
   mainSetPeerOption(id: string, key: string, value: string): void;
+  /** Default options: what a new session starts from. A different store from mainGetOptionSync. */
+  mainGetUserDefaultOption(key: string): string;
+  mainSetUserDefaultOption(key: string, value: string): void;
   queryOnlines(ids: string[]): void;
   mainSetHomeDir(home: string): void;
   mainGetHomeDir(): string;
@@ -303,6 +308,27 @@ export function setOption(key: string, value: string): void {
   native.mainSetOption(key, value);
 }
 
+/**
+ * Read a default option: the value a new session starts from.
+ *
+ * A different store from {@link getOption}, and not interchangeable with it. The core derives a
+ * session's starting state from `UserDefaultConfig` -- `default_disable_clipboard()` is
+ * `UserDefaultConfig::read("disable_clipboard") == "Y"` -- so writing through {@link setOption}
+ * looks saved and changes nothing about the next session. The desktop client's settings page uses
+ * this pair for its own defaults for exactly that reason.
+ *
+ * Keys here use the core's own spelling, which differs between the two stores: this one has
+ * `disable_clipboard`, the global option has `disable-clipboard`.
+ */
+export function getUserDefaultOption(key: string): string {
+  return native.mainGetUserDefaultOption(key);
+}
+
+/** Write a default option; see {@link getUserDefaultOption}. */
+export function setUserDefaultOption(key: string, value: string): void {
+  native.mainSetUserDefaultOption(key, value);
+}
+
 // --- local options ------------------------------------------------------------
 
 /** Read a local option: this device's own settings, not the synchronised configuration. */
@@ -459,6 +485,21 @@ export function peerExists(id: string): boolean {
 /** Whether a password is stored for a peer, so the UI can skip asking for one. */
 export function peerHasPassword(id: string): boolean {
   return native.mainPeerHasPassword(id);
+}
+
+/**
+ * Forget the password the core holds for a peer.
+ *
+ * There are two copies: the core's `PeerConfig::password` -- which is what {@link peerHasPassword}
+ * reports and what the key glyph means -- and this app's own preferences entry, which is the one a
+ * session actually sends. Forgetting has to clear both, and only this one was reachable before.
+ */
+export function forgetPeerPassword(id: string): void {
+  try {
+    native.mainForgetPassword(id);
+  } catch (e) {
+    // As above: a session that is already gone has nothing to forget.
+  }
 }
 
 /**
