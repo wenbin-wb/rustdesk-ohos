@@ -826,6 +826,19 @@ export struct RemoteSessionPage {
       sessionClose(this.sessionId);
       this.sessionId = '';
     }
+    // The pointer bitmaps, which are the one thing this page allocates outside ArkUI's own tree.
+    //
+    // They are kept for the life of the session on purpose -- see applyCursor -- so nothing else
+    // releases them; a page that exits leaves a few decoded images behind for as long as the
+    // process lives, and connecting again decodes the same shapes over the old ones.
+    this.cursorCache.forEach((entry: CursorBitmap) => {
+      try {
+        entry.bitmap.release();
+      } catch (e) {
+        debugLog('cursor release failed ' + messageOf(e));
+      }
+    });
+    this.cursorCache.clear();
   }
 
   /** A fresh session id; see newUuid for why it is not a local random. */
