@@ -72,7 +72,12 @@ Report "borderRadius(<number>)" @($radius)
 Write-Host "logging"
 
 # An Error's message is not enumerable, so this logs "{}".
-$logs = $files | Select-String -Pattern 'JSON\.stringify\(e\)'
+#
+# `errors.ets` is the one place allowed to call it: messageOf() uses it for a *non-Error* object,
+# which is the opposite case -- a plain object's fields are enumerable and are the whole
+# description. Everywhere else must go through messageOf.
+$logs = $files | Select-String -Pattern 'JSON\.stringify\(e\)' |
+  Where-Object { $_.Filename -ne 'errors.ets' }
 Report "JSON.stringify(e)" @($logs)
 
 Write-Host "resources"

@@ -52,17 +52,22 @@ Check "messageOf handles Error before String()" {
   $i -ge 0 -and $j -gt $i
 }
 Check "messageOf never yields an empty description" { $errors -match "length > 0 \? " }
-Check "no JSON.stringify call in the helper" {
-  # The doc comment names the anti-pattern on purpose; a call is what must not exist, so comment
-  # lines are excluded rather than the word itself.
-  $calls = (Get-Content (Join-Path $common "errors.ets") |
-    Where-Object { $_ -notmatch '^\s*(\*|//|/\*)' } |
-    Select-String -Pattern 'JSON\.stringify\(')
-  -not $calls
+Check "messageOf stringifies only non-Error values" {
+  # The helper is the one place allowed to call it, and only after the Error branch has been ruled
+  # out: there, a plain object's enumerable fields are the whole description, while an Error's are
+  # not enumerable at all. The call must come after both the `instanceof Error` test and the
+  # `[object Object]` test that decides it is worth trying.
+  $text = Get-Content -Raw (Join-Path $common "errors.ets")
+  $call = $text.IndexOf('JSON.stringify(e)')
+  $guard = $text.IndexOf('instanceof Error')
+  $guardForObject = $text.IndexOf('[object Object]')
+  $call -gt $guard -and $call -gt $guardForObject
 }
 
 Write-Host "no bad error logging anywhere"
+# errors.ets is the documented exception: it calls it for a non-Error value, not for an Error.
 $bad = Get-ChildItem (Join-Path $here "entry\src\main\ets") -Recurse -File -Include *.ets |
+  Where-Object { $_.Name -ne 'errors.ets' } |
   Select-String -Pattern 'JSON\.stringify\(e\)'
 if ($bad) {
   Write-Host "  FAIL  JSON.stringify(e) still present in $($bad.Count) places" -ForegroundColor Red

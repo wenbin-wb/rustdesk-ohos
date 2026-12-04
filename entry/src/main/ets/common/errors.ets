@@ -26,6 +26,22 @@ export function messageOf(e: Object | null | undefined): string {
     return text.length > 0 ? `${e.name}: ${text}` : e.name;
   }
   const text = String(e).trim();
+  // A plain object stringifies to "[object Object]", which says less than the JSON it replaced.
+  // The bridge and a few libraries throw objects rather than Errors, and their fields are the whole
+  // description, so try the structured form before giving up on it.
+  if (text === '[object Object]') {
+    try {
+      const json = JSON.stringify(e);
+      if (json && json !== '{}' && json.length > 0) {
+        return json;
+      }
+    } catch (ignored) {
+      // Cyclic or otherwise unserialisable: the plain form is all there is.
+    }
+    // No enumerable fields either, so at least say what kind of value it was. `typeof` rather than
+    // `Object.prototype.toString.call`, which ArkTS does not allow.
+    return `unreadable ${typeof e} value`;
+  }
   return text.length > 0 ? text : 'unknown error';
 }
 
