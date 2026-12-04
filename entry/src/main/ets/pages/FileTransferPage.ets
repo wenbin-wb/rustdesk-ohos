@@ -169,6 +169,14 @@ export struct FileTransferPage {
   private peerPlatform: string = '';
   /** Where each side was last looking, so switching back returns there rather than to the root. */
   private remotePath: string = '';
+  /**
+   * A "pick from device" was waiting for the peer's directory to arrive.
+   *
+   * The picker needs a destination, and the destination is the remote pane's directory -- which is
+   * empty until the peer has answered once. Instead of failing the user's tap, the pick is held and
+   * resumed when that first listing arrives.
+   */
+  private pendingPick: boolean = false;
   private localPath: string = '';
 
   aboutToAppear(): void {
@@ -386,6 +394,12 @@ export struct FileTransferPage {
       return;
     }
     this.remotePath = listing.path;
+    // A pick that was waiting for this listing can go ahead now.
+    if (this.pendingPick) {
+      this.pendingPick = false;
+      this.pickAndSend();
+      return;
+    }
     if (this.side === SIDE_REMOTE) {
       this.path = listing.path;
       this.entries = listing.entries;
@@ -630,9 +644,18 @@ export struct FileTransferPage {
     // The destination is the remote pane's directory. It used to be `otherSidePath()`, which is the
     // local directory when the local pane is open -- and the local side has no way to receive, so
     // the transfer would have gone nowhere or, worse, overwritten a local file with itself.
-    const destination = this.remotePath;
+    let destination = this.remotePath;
     if (destination.length === 0) {
-      this.fail($r('app.string.files_error_no_target'));
+      // Nothing has asked the peer for a directory yet. Ask for the root and come back once it
+      // arrives, rather than failing: the user pressed "add from device" on a page they have only
+      // just opened, and "the peer has not opened this folder" is not something they can act on.
+      if (this.sessionId.length === 0) {
+        this.fail($r('app.string.files_error_no_target'));
+        return;
+      }
+      this.pendingPick = true;
+      this.askRemote('');
+      this.setStatus($r('app.string.files_status_loading'));
       return;
     }
     let uris: string[] = [];
