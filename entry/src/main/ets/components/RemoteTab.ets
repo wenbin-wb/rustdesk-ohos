@@ -21,11 +21,12 @@ import { getMyId, LanPeer, getLanPeerList } from '../platform/RustDeskBridge';
 import { ConfigManager, StoredPeer } from '../platform/ConfigStorage';
 import {
   loadStoredPeers, StoredPeerInfo, loadAddressBook, AddressBook, AbPeer,
-  queryOnlines, pollUiEvents, mayDrainEvents, peerHasPassword, removePeer, forgetPeerPassword
+  queryOnlines, peerHasPassword, removePeer, forgetPeerPassword
 } from '../platform/RustDeskBridge';
 import { PeerTextDialog, applyAlias, readNote, writeNote } from './PeerTextDialog';
 import { EmptyState } from './ui/EmptyState';
 import { formatId, idKey } from '../common/PeerId';
+import { EventBus } from '../common/event-bus';
 import { messageOf } from '../common/errors';
 
 const DOMAIN = 0x0000;
@@ -33,13 +34,10 @@ const TAG = 'RustDeskRemote';
 
 /** How often the server is asked which listed devices are online. */
 const ONLINE_POLL_MS = 15000;
-/** How often the queue is checked for the answer. Much shorter, since the answer is prompt. */
-const EVENT_POLL_MS = 500;
 /**
- * This tab's name on the shared event queue.
+ * This tab's name on the event bus.
  *
- * The queue is handed around between screens -- see mayDrainEvents -- and a screen that is not in
- * front must not take answers meant for the one that is.
+ * The bus delivers to subscribers in registration order, and the name is how it reports a fault.
  */
 const PRESENCE_OWNER = 'remote-tab';
 
@@ -127,7 +125,6 @@ export struct RemoteTab {
    */
   @State private online: Record<string, boolean> = {};
   private onlineTimerId: number = -1;
-  private eventTimerId: number = -1;
   /** The rename/note dialog, rebuilt per open so it captures the device being edited. */
   private editDialog: CustomDialogController | null = null;
   private editTargetId: string = '';
@@ -143,15 +140,12 @@ export struct RemoteTab {
         this.loadLanPeers();
       }
     }, 2000);
-    // Presence: ask periodically, and collect the answer promptly. The same pair of intervals the
-    // address book uses -- 15s is what the server expects to be asked, 500ms is how soon the reply
-    // should stop looking like a stale list.
+    // Presence: ask periodically; the answer comes back through the shared bus. The 15s is what
+    // the server expects to be asked, and the bus decides how soon the reply is read.
     this.onlineTimerId = setInterval(() => {
       this.askWhoIsOnline();
     }, ONLINE_POLL_MS);
-    this.eventTimerId = setInterval(() => {
-      this.drainPresence();
-    }, EVENT_POLL_MS);
+    EventBus.getInstance().subscribe(PRESENCE_OWNER, (event: string) => this.onBusEvent(event));
   }
 
   aboutToDisappear(): void {
@@ -163,10 +157,7 @@ export struct RemoteTab {
       clearInterval(this.onlineTimerId);
       this.onlineTimerId = -1;
     }
-    if (this.eventTimerId !== -1) {
-      clearInterval(this.eventTimerId);
-      this.eventTimerId = -1;
-    }
+    EventBus.getInstance().unsubscribe(PRESENCE_OWNER);
   }
 
   /** Ask the server which of the listed devices are up. The answer arrives as an event. */
@@ -193,38 +184,31 @@ export struct RemoteTab {
   /**
    * Take the presence answer off the queue.
    *
-   * Guarded by `mayDrainEvents` for the same reason the address book is: the queue is shared, and a
-   * screen that is not in front would take answers meant for the one that is.
+  /**
+   * Take the presence answer, and only that.
+   *
+   * Returns whether the event was taken; everything else moves on to the next subscriber. The
+   * queue hand-off this used to need (mayDrainEvents) went away with the per-page polling.
    */
-  private drainPresence(): void {
-    if (!mayDrainEvents(PRESENCE_OWNER)) {
-      return;
+  private onBusEvent(event: string): boolean {
+    if (event.indexOf('callback_query_onlines') < 0) {
+      return false;
     }
-    let events: string[] = [];
     try {
-      events = pollUiEvents();
+      const parsed = JSON.parse(event) as PresenceEvent;
+      // Rebuilt, not merged: a device that went offline must lose its old state.
+      const next: Record<string, boolean> = {};
+      for (const id of splitIds(parsed.onlines)) {
+        next[id] = true;
+      }
+      for (const id of splitIds(parsed.offlines)) {
+        next[id] = false;
+      }
+      this.online = next;
     } catch (e) {
-      return;
+      hilog.warn(DOMAIN, TAG, 'could not read presence: %{public}s', messageOf(e));
     }
-    for (const event of events) {
-      if (event.indexOf('callback_query_onlines') < 0) {
-        continue;
-      }
-      try {
-        const parsed = JSON.parse(event) as PresenceEvent;
-        // Rebuilt, not merged: a device that went offline must lose its old state.
-        const next: Record<string, boolean> = {};
-        for (const id of splitIds(parsed.onlines)) {
-          next[id] = true;
-        }
-        for (const id of splitIds(parsed.offlines)) {
-          next[id] = false;
-        }
-        this.online = next;
-      } catch (e) {
-        hilog.warn(DOMAIN, TAG, 'could not read presence: %{public}s', messageOf(e));
-      }
-    }
+    return true;
   }
 
   private loadLanPeers(): void {

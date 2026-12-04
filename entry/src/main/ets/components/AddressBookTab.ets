@@ -6,12 +6,13 @@
 import { ChipGroup, ChipGroupItemOptions, promptAction } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
-  loadAddressBook, loadFavouritePeerIds, loadStoredPeers, queryOnlines, pollUiEvents,
-  mayDrainEvents, removePeer, getFavouritePeerIds, storeFavouritePeerIds,
+  loadAddressBook, loadFavouritePeerIds, loadStoredPeers, queryOnlines,
+  removePeer, getFavouritePeerIds, storeFavouritePeerIds,
   peerHasPassword, AddressBook, AbEntry, AbPeer, StoredPeerInfo
 } from '../platform/RustDeskBridge';
 import { syncAddressBook, deleteAddressBookPeers } from '../platform/AccountService';
 import { ConfigManager } from '../platform/ConfigStorage';
+import { EventBus } from '../common/event-bus';
 import { PeerTextDialog, applyAlias, readNote, writeNote } from './PeerTextDialog';
 import { PeerCard, derivedTagColor } from './PeerCard';
 import { EmptyState } from './ui/EmptyState';
@@ -33,8 +34,6 @@ export const ADDRESS_BOOK_SEARCH_KEY = 'addressBookSearch';
 
 /** How often the server is asked which peers are online. */
 const ONLINE_POLL_MS = 15000;
-/** How often the queue is checked for the answer. Much shorter, since the answer is prompt. */
-const EVENT_POLL_MS = 500;
 
 /**
  * The gap between device cards.
@@ -211,7 +210,6 @@ export struct AddressBookTab {
   @State private online: Record<string, boolean> = {};
 
   private onlineTimerId: number = -1;
-  private eventTimerId: number = -1;
   private editDialog: CustomDialogController | null = null;
   @State private editTitle: ResourceStr = '';
   @State private editInitial: string = '';
@@ -221,9 +219,9 @@ export struct AddressBookTab {
 
   aboutToAppear(): void {
     this.reload();
-    this.eventTimerId = setInterval(() => {
-      this.drainEvents();
-    }, EVENT_POLL_MS);
+    // The presence answer arrives through the shared bus rather than from a queue this page
+    // drains itself: two screens draining one queue took each other's events.
+    EventBus.getInstance().subscribe(EVENT_OWNER, (event: string) => this.onBusEvent(event));
     this.onlineTimerId = setInterval(() => {
       this.askWhoIsOnline();
     }, ONLINE_POLL_MS);
@@ -234,10 +232,7 @@ export struct AddressBookTab {
       clearInterval(this.onlineTimerId);
       this.onlineTimerId = -1;
     }
-    if (this.eventTimerId !== -1) {
-      clearInterval(this.eventTimerId);
-      this.eventTimerId = -1;
-    }
+    EventBus.getInstance().unsubscribe(EVENT_OWNER);
   }
 
   onRevisionChanged(): void {
@@ -328,44 +323,32 @@ export struct AddressBookTab {
   }
 
   /**
-   * Read the core's queued events and apply the presence answer.
+   * Take the presence answer, and only that.
    *
-   * The queue is shared with the remote-session page, which is why everything unrecognised is left
-   * alone rather than discarded. The two screens are never on display at once, so neither can take
-   * an event the other needed.
+   * Returns whether the event was taken: everything else is left for the next subscriber, which is
+   * what stops this page from having to know what the others care about. The queue hand-off that
+   * used to be needed here (mayDrainEvents) is gone with the per-page polling.
    */
-  private drainEvents(): void {
-    // Another screen is in front and owns the queue; see mayDrainEvents. Draining here would take
-    // its events and discard them, which is what made a session lose status updates.
-    if (!mayDrainEvents(EVENT_OWNER)) {
-      return;
+  private onBusEvent(event: string): boolean {
+    if (event.indexOf('callback_query_onlines') < 0) {
+      return false;
     }
-    let events: string[] = [];
     try {
-      events = pollUiEvents();
+      const parsed = JSON.parse(event) as OnlineEvent;
+      // Rebuilt rather than merged, so a device that has gone offline since the last answer is
+      // cleared instead of keeping its old state.
+      const next: Record<string, boolean> = {};
+      for (const id of splitIds(parsed.onlines)) {
+        next[id] = true;
+      }
+      for (const id of splitIds(parsed.offlines)) {
+        next[id] = false;
+      }
+      this.online = next;
     } catch (e) {
-      return;
+      hilog.warn(DOMAIN, TAG, 'could not read presence: %{public}s', messageOf(e));
     }
-    for (const event of events) {
-      if (event.indexOf('callback_query_onlines') < 0) {
-        continue;
-      }
-      try {
-        const parsed = JSON.parse(event) as OnlineEvent;
-        // Rebuilt rather than merged, so a device that has gone offline since the last answer is
-        // cleared instead of keeping its old state.
-        const next: Record<string, boolean> = {};
-        for (const id of splitIds(parsed.onlines)) {
-          next[id] = true;
-        }
-        for (const id of splitIds(parsed.offlines)) {
-          next[id] = false;
-        }
-        this.online = next;
-      } catch (e) {
-        hilog.warn(DOMAIN, TAG, 'could not read presence: %{public}s', messageOf(e));
-      }
-    }
+    return true;
   }
 
   private visibleGroups(): PeerGroup[] {
