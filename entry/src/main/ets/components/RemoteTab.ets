@@ -19,13 +19,53 @@ import { scanBarcode, scanCore } from '@kit.ScanKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { getMyId, LanPeer, getLanPeerList } from '../platform/RustDeskBridge';
 import { ConfigManager, StoredPeer } from '../platform/ConfigStorage';
-import { loadStoredPeers, StoredPeerInfo, loadAddressBook, AddressBook, AbPeer } from '../platform/RustDeskBridge';
+import {
+  loadStoredPeers, StoredPeerInfo, loadAddressBook, AddressBook, AbPeer,
+  queryOnlines, pollUiEvents, mayDrainEvents, peerHasPassword, removePeer
+} from '../platform/RustDeskBridge';
+import { PeerTextDialog, applyAlias, readNote, writeNote } from './PeerTextDialog';
 import { EmptyState } from './ui/EmptyState';
 import { formatId, idKey } from '../common/PeerId';
 import { messageOf } from '../common/errors';
 
 const DOMAIN = 0x0000;
 const TAG = 'RustDeskRemote';
+
+/** How often the server is asked which listed devices are online. */
+const ONLINE_POLL_MS = 15000;
+/** How often the queue is checked for the answer. Much shorter, since the answer is prompt. */
+const EVENT_POLL_MS = 500;
+/**
+ * This tab's name on the shared event queue.
+ *
+ * The queue is handed around between screens -- see mayDrainEvents -- and a screen that is not in
+ * front must not take answers meant for the one that is.
+ */
+const PRESENCE_OWNER = 'remote-tab';
+
+/** The presence answer the core queues, as `callback_query_onlines`. */
+interface PresenceEvent {
+  name?: string;
+  /** Ids that are online, comma separated. */
+  onlines?: string;
+  /** Ids that are not, comma separated. */
+  offlines?: string;
+}
+
+/** Split a comma-separated id list, dropping empties. */
+function splitIds(csv: string | undefined): string[] {
+  if (!csv) {
+    return [];
+  }
+  const out: string[] = [];
+  for (const part of csv.split(',')) {
+    const id = part.trim();
+    if (id.length > 0) {
+      out.push(id);
+    }
+  }
+  return out;
+}
 
 @Component
 export struct RemoteTab {
@@ -71,6 +111,28 @@ export struct RemoteTab {
    */
   @Prop @Watch('onPeersChanged') peersRevision: number = 0;
 
+  /** Called after a device is removed, so the page can tell the address book to reload. */
+  onPeerRemoved: () => void = () => {};
+
+  /**
+   * Which listed devices the server says are reachable.
+   *
+   * Keyed by id rather than written into the rows, because the answer arrives separately and a flag
+   * on each row would rebuild the whole list on every poll.
+   *
+   * This list used to show no presence at all, on the reasoning that it only knows what this device
+   * has connected to. That is true of the store, but not of the answer: `queryOnlines` asks the
+   * rendezvous server about any id, and the address book has used it all along. Two lists of the
+   * same devices, one with dots and one without, read as two different kinds of list.
+   */
+  @State private online: Record<string, boolean> = {};
+  private onlineTimerId: number = -1;
+  private eventTimerId: number = -1;
+  /** The rename/note dialog, rebuilt per open so it captures the device being edited. */
+  private editDialog: CustomDialogController | null = null;
+  private editTargetId: string = '';
+  private editIsNote: boolean = false;
+
   aboutToAppear(): void {
     this.loadDeviceIdentity();
     this.loadPeers();
@@ -81,12 +143,87 @@ export struct RemoteTab {
         this.loadLanPeers();
       }
     }, 2000);
+    // Presence: ask periodically, and collect the answer promptly. The same pair of intervals the
+    // address book uses -- 15s is what the server expects to be asked, 500ms is how soon the reply
+    // should stop looking like a stale list.
+    this.onlineTimerId = setInterval(() => {
+      this.askWhoIsOnline();
+    }, ONLINE_POLL_MS);
+    this.eventTimerId = setInterval(() => {
+      this.drainPresence();
+    }, EVENT_POLL_MS);
   }
 
   aboutToDisappear(): void {
     if (this.lanTimerId !== -1) {
       clearInterval(this.lanTimerId);
       this.lanTimerId = -1;
+    }
+    if (this.onlineTimerId !== -1) {
+      clearInterval(this.onlineTimerId);
+      this.onlineTimerId = -1;
+    }
+    if (this.eventTimerId !== -1) {
+      clearInterval(this.eventTimerId);
+      this.eventTimerId = -1;
+    }
+  }
+
+  /** Ask the server which of the listed devices are up. The answer arrives as an event. */
+  private askWhoIsOnline(): void {
+    const ids: string[] = [];
+    for (const device of this.recentDevices) {
+      const key = this.peerKey(device.id);
+      if (key.length > 0) {
+        ids.push(key);
+      }
+    }
+    if (ids.length === 0) {
+      return;
+    }
+    try {
+      queryOnlines(ids);
+    } catch (e) {
+      // Presence is an addition to the list, not a requirement: a failure here leaves the rows
+      // without a dot rather than breaking the page.
+      hilog.debug(DOMAIN, TAG, 'online query skipped: %{public}s', messageOf(e));
+    }
+  }
+
+  /**
+   * Take the presence answer off the queue.
+   *
+   * Guarded by `mayDrainEvents` for the same reason the address book is: the queue is shared, and a
+   * screen that is not in front would take answers meant for the one that is.
+   */
+  private drainPresence(): void {
+    if (!mayDrainEvents(PRESENCE_OWNER)) {
+      return;
+    }
+    let events: string[] = [];
+    try {
+      events = pollUiEvents();
+    } catch (e) {
+      return;
+    }
+    for (const event of events) {
+      if (event.indexOf('callback_query_onlines') < 0) {
+        continue;
+      }
+      try {
+        const parsed = JSON.parse(event) as PresenceEvent;
+        // Rebuilt, not merged: a device that went offline must lose its old state.
+        const next: Record<string, boolean> = {};
+        for (const id of splitIds(parsed.onlines)) {
+          next[id] = true;
+        }
+        for (const id of splitIds(parsed.offlines)) {
+          next[id] = false;
+        }
+        this.online = next;
+      } catch (e) {
+        hilog.warn(DOMAIN, TAG, 'could not read presence: %{public}s', messageOf(e));
+      }
     }
   }
 
@@ -217,7 +354,23 @@ export struct RemoteTab {
         byId.set(this.peerKey(info.id), info);
       }
     }
-    return peers.map((p: StoredPeer): StoredPeer => {
+    // One row per device, keeping the newest entry for each id.
+    //
+    // The store keys on the id string, and that string changed shape once: it used to be written
+    // grouped ("174 361 862 1") and is now the bare id. Both a grouped and an ungrouped record for
+    // the same machine therefore exist, and mapping the list straight through drew it twice. The
+    // list is already newest-first, so the first record kept is the one that was used last.
+    const seen = new Set<string>();
+    const unique: StoredPeer[] = [];
+    for (const p of peers) {
+      const key = this.peerKey(p.id);
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      unique.push(p);
+    }
+    return unique.map((p: StoredPeer): StoredPeer => {
       const info = byId.get(this.peerKey(p.id));
       if (info === undefined) {
         return p;
@@ -459,12 +612,176 @@ export struct RemoteTab {
       title: this.titleOf(device),
       subtitle: this.subtitleOf(device),
       platform: this.platformOf(device),
-      showPresence: false,
+      // Presence, as the address book shows it. This list knows the same devices and can ask the
+      // same server; leaving the dot off made it look like a different kind of list.
+      online: this.online[idKey(device.id)] === true,
+      hasPassword: this.hasPassword(idKey(device.id)),
+      menuItems: this.peerMenu(idKey(device.id)),
       onConnect: () => {
         this.remoteIdInput = idKey(device.id);
         this.onConnect(idKey(device.id));
       }
     })
+  }
+
+  /** Whether a password is held for this device, which the card marks with a key. */
+  private hasPassword(id: string): boolean {
+    try {
+      return peerHasPassword(id);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /**
+   * The per-device actions.
+   *
+   * The same set the address book offers, because these are the same devices seen through a
+   * different source: the one this device connected to, rather than the account's book. Which
+   * entries apply depends on that difference -- renaming and noting write the core's own record,
+   * which this list has; "add to the address book" only exists where there is an account book to
+   * add to -- but a row that can be removed from one list and not the other was arbitrary.
+   *
+   * The id here is the bare key, not the row's own spelling, so every action addresses the same
+   * record the presence answer does.
+   */
+  private peerMenu(id: string): MenuElement[] {
+    const items: MenuElement[] = [];
+    items.push({
+      value: $r('app.string.peer_rename'),
+      action: () => {
+        this.onRename(id);
+      }
+    });
+    items.push({
+      value: $r('app.string.peer_note'),
+      action: () => {
+        this.onNote(id);
+      }
+    });
+    // Only when one is held: the entry exists to forget it, and offering it on a device with no
+    // saved password would be a menu item that does nothing.
+    if (this.hasPassword(id)) {
+      items.push({
+        value: $r('app.string.peer_forget_password'),
+        action: () => {
+          this.forgetPassword(id);
+        }
+      });
+    }
+    items.push({
+      value: $r('app.string.peer_remove'),
+      action: () => {
+        this.confirmRemove(id);
+      }
+    });
+    return items;
+  }
+
+  /** Remove a recent device, after asking. Local only: this list has no server side. */
+  private confirmRemove(id: string): void {
+    AlertDialog.show({
+      title: $r('app.string.peer_remove_confirm', this.titleOf(this.deviceById(id))),
+      message: $r('app.string.peer_remove_recent_hint'),
+      primaryButton: {
+        value: $r('app.string.common_cancel'),
+        action: () => {}
+      },
+      secondaryButton: {
+        value: $r('app.string.peer_remove'),
+        fontColor: $r('app.color.danger'),
+        action: () => {
+          try {
+            removePeer(id);
+            this.recentDevices = this.recentDevices.filter(
+              (d: StoredPeer): boolean => idKey(d.id) !== id);
+          } catch (e) {
+            hilog.warn(DOMAIN, TAG, 'could not remove the peer: %{public}s', messageOf(e));
+            return;
+          }
+          this.onPeerRemoved();
+        }
+      },
+      cancel: () => {}
+    });
+  }
+
+  /** Forget the saved password for a device. */
+  private forgetPassword(id: string): void {
+    ConfigManager.getInstance().removePeerPassword(id).then(() => {
+      this.recentDevices = this.withCoreDetails(this.recentDevices);
+    }).catch((e: Object) => {
+      hilog.warn(DOMAIN, TAG, 'could not forget the password: %{public}s', messageOf(e));
+    });
+  }
+
+  /** The row for an id, for the dialogs that name the device. */
+  private deviceById(id: string): StoredPeer {
+    for (const device of this.recentDevices) {
+      if (idKey(device.id) === id) {
+        return device;
+      }
+    }
+    return { id: id, username: '', hostname: '', alias: '', platform: '', lastConnectedTime: 0 };
+  }
+
+  /**
+   * Rename a device.
+   *
+   * The same dialog the address book opens, writing the same core record: an alias is the user's
+   * own name for a machine, and which list they happened to be looking at when they set it should
+   * not decide where it lives.
+   */
+  private onRename(id: string): void {
+    this.openTextDialog($r('app.string.peer_rename'), this.titleOf(this.deviceById(id)),
+      $r('app.string.peer_rename_hint'), false, id);
+  }
+
+  /** Write a note against a device, as the address book does. */
+  private onNote(id: string): void {
+    let initial = '';
+    try {
+      initial = readNote(id);
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'could not read the note: %{public}s', messageOf(e));
+    }
+    this.openTextDialog($r('app.string.peer_note'), initial,
+      $r('app.string.peer_note_hint'), true, id);
+  }
+
+  private openTextDialog(title: ResourceStr, initial: string, hint: ResourceStr,
+                         isNote: boolean, id: string): void {
+    this.editIsNote = isNote;
+    this.editTargetId = id;
+    this.editDialog = new CustomDialogController({
+      builder: PeerTextDialog({
+        title: title,
+        initial: initial,
+        hint: hint,
+        onSubmit: (value: string) => {
+          this.saveEdit(value);
+        }
+      }),
+      // Without this the framework wraps the content in its own opaque container, which shows as
+      // a white rim around the dialog.
+      customStyle: true,
+      autoCancel: true,
+      alignment: DialogAlignment.Center
+    });
+    this.editDialog.open();
+  }
+
+  private saveEdit(value: string): void {
+    try {
+      if (this.editIsNote) {
+        writeNote(this.editTargetId, value);
+      } else {
+        applyAlias(this.editTargetId, value);
+      }
+      this.loadPeers();
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'could not save: %{public}s', messageOf(e));
+    }
   }
 
   /**

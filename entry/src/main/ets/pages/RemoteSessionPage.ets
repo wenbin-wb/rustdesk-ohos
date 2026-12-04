@@ -1929,30 +1929,33 @@ export struct RemoteSessionPage {
         .zIndex(2)
         // A tap works the bar; a drag moves the handle out of the way.
         //
-        // Exclusive, as a group, rather than a click alongside a pan. With the pan attached on its
-        // own it claimed the touch sequence and the click never arrived -- the handle could be
-        // dragged and never tapped, which is the opposite of what a control is for. Exclusive lets
-        // the recognisers decide between themselves: no travel is a tap, travel is a drag.
+        // The tap is the Button's own `onClick`, not a TapGesture in a group. Two attempts had
+        // already failed here: a bare `onClick` next to a `PanGesture` never fired (the pan claimed
+        // the sequence), and an exclusive group of TapGesture + PanGesture still did not fire,
+        // while the buttons inside the bar -- which use `onClick` and no gesture -- did.
+        //
+        // That is the clue: this control is a Button, so it already carries the framework's own
+        // click recogniser. Wrapping a TapGesture around it put two recognisers of the same kind in
+        // a competition the group did not arbitrate, and neither won. `onClick` is the recogniser
+        // the Button is built around, so it is the one that fires. The pan stays in a group, on its
+        // own, where it can claim travel without a sibling to argue with.
+        .onClick(() => {
+          this.toggleChrome();
+        })
         .gesture(
-          GestureGroup(GestureMode.Exclusive,
-            TapGesture({ count: 1 })
-              .onAction(() => {
-                this.toggleChrome();
-              }),
-            PanGesture({ fingers: 1, distance: 8 })
-              .onActionStart(() => {
-                this.handleFromX = this.handleX();
-                this.handleFromY = this.handleY();
-              })
-              .onActionUpdate((event: GestureEvent) => {
-                // Clamped so it cannot be pushed off an edge and lost: it is the only way back to
-                // the bar, and a control that can be thrown away is worse than one in the way.
-                this.handlePlaceX = this.clampHandle(this.handleFromX + event.offsetX,
-                  this.surfaceW - HANDLE_VP);
-                this.handlePlaceY = this.clampHandle(this.handleFromY + event.offsetY,
-                  this.surfaceH - HANDLE_VP);
-              })
-          )
+          PanGesture({ fingers: 1, distance: 8 })
+            .onActionStart(() => {
+              this.handleFromX = this.handleX();
+              this.handleFromY = this.handleY();
+            })
+            .onActionUpdate((event: GestureEvent) => {
+              // Clamped so it cannot be pushed off an edge and lost: it is the only way back to
+              // the bar, and a control that can be thrown away is worse than one in the way.
+              this.handlePlaceX = this.clampHandle(this.handleFromX + event.offsetX,
+                this.surfaceW - HANDLE_VP);
+              this.handlePlaceY = this.clampHandle(this.handleFromY + event.offsetY,
+                this.surfaceH - HANDLE_VP);
+            })
         )
     }
   }
