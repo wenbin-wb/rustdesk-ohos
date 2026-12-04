@@ -41,6 +41,13 @@ export struct ServerSettingsDialog {
   @State statusMsg: ResourceStr = '';
   /** Whether there is anything to show: a resource has no emptiness of its own. */
   @State hasStatus: boolean = false;
+  /**
+   * Whether a save is in flight.
+   *
+   * The write is a preferences flush behind an await. A second tap while it was in flight wrote the
+   * configuration twice and called `onSaved` twice, which rebuilt the page under the dialog.
+   */
+  @State saving: boolean = false;
   /** Handed the configuration that was just written, so the page need not read it back. */
   onSaved?: (cfg: ServerConfig) => void;
 
@@ -52,6 +59,10 @@ export struct ServerSettingsDialog {
    * what this used to do, looks like the button did nothing at all.
    */
   private async saveConfig(): Promise<void> {
+    if (this.saving) {
+      return;
+    }
+    this.saving = true;
     this.hasStatus = false;
     const cfg: ServerConfig = {
       idServer: this.serverCfg.idServer.trim(),
@@ -70,7 +81,11 @@ export struct ServerSettingsDialog {
     } catch (e) {
       hilog.error(DOMAIN, TAG, 'could not save the server configuration: %{public}s', messageOf(e));
       this.statusMsg = $r('app.string.settings_save_failed');
-    this.hasStatus = true;
+      this.hasStatus = true;
+    } finally {
+      // Cleared on every path: a closed dialog keeps this object alive until the page rebuilds,
+      // and a stuck flag would make the next open unable to save.
+      this.saving = false;
     }
   }
 
@@ -217,6 +232,8 @@ export struct ServerSettingsDialog {
           .backgroundColor($r('app.color.brand'))
           .fontColor($r('app.color.on_brand'))
           .borderRadius($r('app.float.radius_control'))
+          // A second tap while the write is in flight saved twice and called onSaved twice.
+          .enabled(!this.saving)
           .onClick(() => {
             this.saveConfig();
           })
