@@ -87,6 +87,41 @@ Check "base and en_US have the same key set" {
   $a -eq $b
 }
 
+# The server-address rules decide whether a configuration can be saved at all. They are pure, and
+# restating them here is what lets them be checked without an ArkTS test runner.
+Write-Host "server address rules"
+$dialog = Get-Content -Raw (Join-Path $here "entry\src\main\ets\pages\ServerSettingsDialog.ets")
+
+function Test-Host([string]$v) {
+  if ($v -match '\s') { return $false }
+  if ($v.StartsWith('[')) {
+    $close = $v.IndexOf(']'); if ($close -lt 0) { return $false }
+    $rest = $v.Substring($close + 1)
+    return ($rest.Length -eq 0) -or ($rest -match '^:\d+$')
+  }
+  $colon = $v.LastIndexOf(':')
+  if ($colon -ge 0) {
+    if ($v.Substring($colon + 1) -notmatch '^\d+$') { return $false }
+    $v = $v.Substring(0, $colon)
+  }
+  return ($v.Length -gt 0) -and (-not ($v -match '[/\\]'))
+}
+
+Check "a bare host is valid"                 { Test-Host 'relay.example.com' }
+Check "host:port is valid"                   { Test-Host 'relay.example.com:21117' }
+Check "an IPv6 literal with a port is valid" { Test-Host '[2001:db8::1]:21116' }
+Check "a scheme is NOT a host"               { -not (Test-Host 'http://relay.example.com') }
+Check "a path is NOT a host"                 { -not (Test-Host 'relay.example.com/api') }
+Check "whitespace is NOT a host"             { -not (Test-Host 'relay example.com') }
+Check "a non-numeric port is NOT a host"     { -not (Test-Host 'relay.example.com:abc') }
+
+Check "the dialog validates before writing" {
+  # Order matters: the write must come after the check, not before it.
+  $check = $dialog.IndexOf('invalidServerField(cfg)')
+  $write = $dialog.IndexOf('saveServerConfig(cfg)')
+  $check -ge 0 -and $write -gt $check
+}
+
 if ($failed -gt 0) {
   Write-Host "`n$failed check(s) failed" -ForegroundColor Red
   exit 1
