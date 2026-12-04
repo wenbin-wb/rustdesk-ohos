@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: AGPL-3.0
  */
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { window } from '@kit.ArkUI';
+import { window, KeyboardAvoidMode } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { image } from '@kit.ImageKit';
 import { VideoSurface } from '../components/VideoSurface';
@@ -139,6 +139,32 @@ const SESSION_OPTIONS: string[] = [
 const HANDLE_VP = 44;
 
 /**
+ * The focus key of the keyboard panel's typing field.
+ *
+ * The field is 0x0, so it cannot be tapped; the only way to give it focus is to ask for it by key
+ * once the panel is on screen. Exported nowhere: it is shared by the field and the request.
+ */
+const KEYBOARD_FIELD_KEY = 'remoteKeyboardField';
+
+/**
+ * How long to wait before focusing the field.
+ *
+ * One frame plus a layout pass. Asking in the same frame the panel is added does not work: the
+ * field has not been measured yet, so it cannot take focus and the keyboard never comes up.
+ */
+const KEYBOARD_FOCUS_DELAY_MS = 120;
+
+/**
+ * The keyboard panel's height, in vp.
+ *
+ * Three control rows (44 each) plus two 8vp gaps and the panel's own 8vp padding top and bottom.
+ * Stated as one number: the panel sits above the system keyboard, and when its height was left to
+ * the children the framework gave it whatever space remained, which squeezed the buttons to 28vp
+ * and cut the last row off entirely.
+ */
+const KEYBOARD_PANEL_VP = 3 * 44 + 2 * 8 + 2 * 8;
+
+/**
  * The key combinations worth one tap.
  *
  * Each is a key name the core knows plus its modifiers; the labels are resource keys, so the row
@@ -151,6 +177,8 @@ interface Shortcut {
   ctrl: boolean;
   alt: boolean;
   shift: boolean;
+  /** The Windows/Command key, for Win+E and Win+L. */
+  command?: boolean;
   /**
    * A keystroke that is not expressible as modifiers plus a key.
    *
@@ -165,8 +193,19 @@ const SHORTCUTS: Shortcut[] = [
   { label: $r('app.string.session_shortcut_paste'), key: 'VK_V', ctrl: true, alt: false, shift: false },
   { label: $r('app.string.session_shortcut_cut'), key: 'VK_X', ctrl: true, alt: false, shift: false },
   { label: $r('app.string.session_shortcut_undo'), key: 'VK_Z', ctrl: true, alt: false, shift: false },
+  { label: $r('app.string.session_shortcut_redo'), key: 'VK_Z', ctrl: true, alt: false, shift: true },
   { label: $r('app.string.session_shortcut_select_all'), key: 'VK_A', ctrl: true, alt: false, shift: false },
+  { label: $r('app.string.session_shortcut_find'), key: 'VK_F', ctrl: true, alt: false, shift: false },
+  { label: $r('app.string.session_shortcut_save'), key: 'VK_S', ctrl: true, alt: false, shift: false },
+  { label: $r('app.string.session_shortcut_new'), key: 'VK_N', ctrl: true, alt: false, shift: false },
+  { label: $r('app.string.session_shortcut_open'), key: 'VK_O', ctrl: true, alt: false, shift: false },
+  { label: $r('app.string.session_shortcut_close'), key: 'VK_W', ctrl: true, alt: false, shift: false },
   { label: $r('app.string.session_shortcut_switch'), key: 'VK_TAB', ctrl: false, alt: true, shift: false },
+  // Windows' own two, which a phone keyboard has no way to produce.
+  { label: $r('app.string.session_shortcut_win_e'), key: 'VK_E', ctrl: false, alt: false,
+    shift: false, command: true },
+  { label: $r('app.string.session_shortcut_lock'), key: 'VK_L', ctrl: false, alt: false,
+    shift: false, command: true },
   { label: $r('app.string.session_shortcut_ctrl_alt_del'), key: '', ctrl: false, alt: false,
     shift: false, special: 'ctrl-alt-del' },
 ];
@@ -177,20 +216,91 @@ const SHORTCUTS: Shortcut[] = [
  * A name per character or nothing: the caller only takes this path when every character has one,
  * because half a combination sent as keys and half as text is worse than either.
  */
+/**
+ * The core's key name for a printable character, or empty when there is none.
+ *
+ * Used only when a modifier is latched: the peer has to receive a *key* for a shortcut to mean
+ * anything, and plain text carries no modifier state.
+ *
+ * The first version knew A-Z, 0-9 and space, so Ctrl+punctuation fell back to text and lost the
+ * modifier. The table below covers the printable ASCII range with the key that types each
+ * character, including the shifted ones -- Ctrl+Shift+7 for `&` is exactly what a keyboard sends,
+ * and rebuilding that is the point.
+ */
+function keyNameOf(ch: string): string {
+  if (ch.length !== 1) {
+    return '';
+  }
+  const upper = ch.toUpperCase();
+  if (upper >= 'A' && upper <= 'Z') {
+    return 'VK_' + upper;
+  }
+  if (ch >= '0' && ch <= '9') {
+    return 'VK_' + ch;
+  }
+  switch (ch) {
+    case ' ': return 'VK_SPACE';
+    // Unshifted punctuation, as its own key.
+    case '`': return 'VK_GRAVE';
+    case '-': return 'VK_MINUS';
+    case '=': return 'VK_EQUAL';
+    case '[': return 'VK_LEFT_BRACKET';
+    case ']': return 'VK_RIGHT_BRACKET';
+    case '\\': return 'VK_BACK_SLASH';
+    case ';': return 'VK_SEMICOLON';
+    case '\'': return 'VK_QUOTE';
+    case ',': return 'VK_COMMA';
+    case '.': return 'VK_PERIOD';
+    case '/': return 'VK_SLASH';
+    // Shifted punctuation, as the same key. The caller adds Shift when it differs from the key's
+    // own character, so `!` becomes Shift+1 rather than a key called VK_EXCLAMATION that no
+    // keyboard has.
+    case '~': return 'VK_GRAVE';
+    case '_': return 'VK_MINUS';
+    case '+': return 'VK_EQUAL';
+    case '{': return 'VK_LEFT_BRACKET';
+    case '}': return 'VK_RIGHT_BRACKET';
+    case '|': return 'VK_BACK_SLASH';
+    case ':': return 'VK_SEMICOLON';
+    case '"': return 'VK_QUOTE';
+    case '<': return 'VK_COMMA';
+    case '>': return 'VK_PERIOD';
+    case '?': return 'VK_SLASH';
+    case '!': return 'VK_1';
+    case '@': return 'VK_2';
+    case '#': return 'VK_3';
+    case '$': return 'VK_4';
+    case '%': return 'VK_5';
+    case '^': return 'VK_6';
+    case '&': return 'VK_7';
+    case '*': return 'VK_8';
+    case '(': return 'VK_9';
+    case ')': return 'VK_0';
+    case '\n': return 'VK_RETURN';
+    case '\t': return 'VK_TAB';
+    default: return '';
+  }
+}
+
+/**
+ * Whether the character needs Shift held to be typed on a US layout.
+ *
+ * Every symbol whose key's unshifted character is different. Checked per character rather than per
+ * key, because the same key carries two: `1` and `!`, `-` and `_`.
+ */
+function needsShift(ch: string): boolean {
+  return '~!@#$%^&*()_+{}|:"<>?'.indexOf(ch) >= 0;
+}
+
+/** The key names for a run of text, or an empty list if any character has none. */
 function committedKeyNames(value: string): string[] {
   const names: string[] = [];
   for (let i = 0; i < value.length; i++) {
-    const ch = value.charAt(i);
-    const upper = ch.toUpperCase();
-    if (upper.length === 1 && upper >= 'A' && upper <= 'Z') {
-      names.push('VK_' + upper);
-    } else if (ch >= '0' && ch <= '9') {
-      names.push('VK_' + ch);
-    } else if (ch === ' ') {
-      names.push('VK_SPACE');
-    } else {
+    const name = keyNameOf(value.charAt(i));
+    if (name.length === 0) {
       return [];
     }
+    names.push(name);
   }
   return names;
 }
@@ -498,6 +608,8 @@ export struct RemoteSessionPage {
    */
   @StorageProp('statusBarInsetPx') statusBarInsetPx: number = 0;
   @StorageProp('navIndicatorInsetPx') navIndicatorInsetPx: number = 0;
+  /** The system keyboard's height in px while it is up, published by the ability. */
+  @StorageProp('keyboardInsetPx') keyboardInsetPx: number = 0;
   /** Bumped when the peer names its cursor's position, so the trace can re-seed. */
   @State private pointerRevision: number = 0;
   /** When `pointerRevision` was last bumped, so a stream of reports cannot rebuild the page. */
@@ -640,6 +752,21 @@ export struct RemoteSessionPage {
   /** Guards against starting twice, which would leave a second connection behind. */
   private startAttempted: boolean = false;
   aboutToAppear(): void {
+    // RESIZE rather than the default OFFSET.
+    //
+    // OFFSET moves the page up but leaves its height unchanged, so a stack filling the page keeps
+    // its old, full height and the keyboard covers the bottom of it: the keyboard panel was left
+    // 28px tall, squeezed into whatever the stack still had room for. RESIZE shrinks the page to
+    // what is left, so the stack gets the real remaining height and the panel is laid out with the
+    // 164vp it asks for.
+    //
+    // Set here rather than in the ability because it is this page that has a panel under the
+    // keyboard; the other pages have nothing to resize for.
+    try {
+      this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'could not set the keyboard avoid mode: %{public}s', messageOf(e));
+    }
     // This screen drains the event queue while it is in front; see mayDrainEvents.
     pushEventOwner(EVENT_OWNER);
     this.sessionId = this.newSessionId();
@@ -1618,22 +1745,32 @@ export struct RemoteSessionPage {
     if (input === null || value.length === 0) {
       return true;
     }
-    if (this.modCtrl || this.modAlt || this.modShift) {
+    if (this.anyModifierOn()) {
       // A latched modifier is a request for a key combination, and text cannot carry one: the core
-      // sends plain characters for text and modifier state only for keys. So each printable
-      // character is sent as the key that produces it, with the modifiers attached.
+      // sends plain characters for text and modifier state only for keys. So each character is
+      // sent as the key that produces it, with the modifiers attached.
+      //
+      // The modifier stays latched afterwards. It used to clear after one keystroke, which made a
+      // held Ctrl impossible to keep for a sequence -- and the way to release it was to send
+      // something, which is not how a modifier behaves anywhere else. Tapping it again releases it;
+      // see toggleModifier.
       const mods = this.mods();
       const names = committedKeyNames(value);
       if (names.length === value.length) {
-        for (const name of names) {
-          input.key(name, true, mods);
+        for (let i = 0; i < names.length; i++) {
+          // A shifted character is the same key with Shift held: `!` is Shift+1, not a key of its
+          // own. The latch decides Shift for the whole run; a character that needs it forces it on
+          // for that character only, so Ctrl+Shift+7 still arrives as Ctrl+Shift+7.
+          const modsForChar: Modifiers = needsShift(value.charAt(i))
+            ? { ctrl: mods.ctrl, alt: mods.alt, shift: true, command: mods.command }
+            : mods;
+          input.key(names[i], true, modsForChar);
         }
-        this.clearMods();
         this.showChrome();
         return false;
       }
-      // Something in there has no key name (punctuation, an emoji, a composed word): fall back to
-      // text so the characters still arrive, and keep the modifier latched for the next try.
+      // Something in there has no key name (an emoji, a composed word): fall back to text so the
+      // characters still arrive. The modifier keeps its state for the next try.
       input.text(value);
       this.showChrome();
       return true;
@@ -1641,6 +1778,11 @@ export struct RemoteSessionPage {
     input.text(value);
     this.showChrome();
     return true;
+  }
+
+  /** Whether any modifier is latched. */
+  private anyModifierOn(): boolean {
+    return this.modCtrl || this.modAlt || this.modShift || this.modCmd;
   }
 
   /** Send the backspaces or deletes the user just applied to the field. */
@@ -1669,7 +1811,9 @@ export struct RemoteSessionPage {
     if (input === null) {
       return;
     }
-    input.key(item.key, true, { ctrl: item.ctrl, alt: item.alt, shift: item.shift, command: false });
+    input.key(item.key, true, {
+      ctrl: item.ctrl, alt: item.alt, shift: item.shift, command: item.command === true
+    });
     this.showChrome();
   }
 
@@ -1751,6 +1895,23 @@ export struct RemoteSessionPage {
       return 0;
     }
     return this.getUIContext().px2vp(this.navIndicatorInsetPx);
+  }
+
+  /**
+   * How far up the system keyboard reaches, in vp.
+   *
+   * Published by the ability from the window's avoid areas, because a full-screen window is inset
+   * for nothing -- the keyboard covers the bottom of the page without the framework moving
+   * anything. The keyboard panel is lifted by this so it sits directly above the keyboard rather
+   * than under it.
+   *
+   * 0 when the keyboard is not up, which is also when the panel has nothing to be lifted over.
+   */
+  private keyboardInset(): number {
+    if (this.keyboardInsetPx <= 0) {
+      return 0;
+    }
+    return this.getUIContext().px2vp(this.keyboardInsetPx);
   }
 
   private clampHandle(value: number, limit: number): number {
@@ -2221,9 +2382,6 @@ export struct RemoteSessionPage {
       // Hidden rather than removed: the strip keeps its measured size and its transition, and the
       // action bar is not rebuilt every time the chrome returns.
       Column({ space: $r('app.float.space_md') }) {
-        if (this.keyboardOpen) {
-          this.buildKeyboardPanel()
-        }
         SessionToolbar({
           compact: !atLeast(this.breakpoint, Breakpoint.Md),
           peerId: this.remoteId.length > 0 ? this.remoteId : this.targetId,
@@ -2300,6 +2458,13 @@ export struct RemoteSessionPage {
       // Clear of the gesture indicator when the window is drawn edge to edge, where the framework
       // no longer insets anything and the bottom row of buttons would otherwise sit on top of it.
       .padding({ bottom: this.bottomInset() })
+      // The keyboard panel sits at the top of this column, and the system keyboard is below the
+      // column's own bottom edge. Extending through the keyboard's area is what lets the panel stay
+      // above it instead of being pushed off the top of the screen: with the window laid out full
+      // screen the framework insets nothing, so this has to be asked for.
+      //
+      // Only the bottom edge: the top and the sides are already handled by the page.
+      .expandSafeArea([SafeAreaType.KEYBOARD], [SafeAreaEdge.BOTTOM])
       .opacity(this.chromeVisible ? 1 : 0)
       // Disabled while it is not being drawn, not merely non-hit-testable.
       //
@@ -2313,6 +2478,27 @@ export struct RemoteSessionPage {
 
       // The handle, last so that nothing is over it -- see buildHandle.
       this.buildHandle()
+
+      // The keyboard panel, as its own child of the stack rather than a row of the bar's column.
+      //
+      // In the column it was laid out against the page's bottom edge, and the page's bottom edge
+      // does not move when the system keyboard appears -- the window is laid out full screen, so
+      // the framework insets nothing. The panel stayed where it was and the keyboard came up over
+      // it: only its first row of pixels was left showing.
+      //
+      // Positioned against the keyboard instead. `bottomInset()` grows by the keyboard's height
+      // while it is up (see the avoid-area subscription), so lifting the panel by it puts the panel
+      // directly above the keyboard and the picture above that.
+      if (this.keyboardOpen) {
+        Column() {
+          this.buildKeyboardPanel()
+        }
+        .width('100%')
+        // No manual lift: the page's keyboard avoidance is the SDK's default, OFFSET, which moves
+        // the whole page up when the keyboard appears. Adding the keyboard's height here as well
+        // lifted the panel twice and pushed it off the top of the screen.
+        .align(Alignment.Bottom)
+      }
     }
     .width('100%')
     .height('100%')
@@ -2415,8 +2601,26 @@ export struct RemoteSessionPage {
     this.keyboardOpen = !this.keyboardOpen;
     if (!this.keyboardOpen) {
       this.clearMods();
+      // Dropping the panel is also how the system keyboard is put away; leaving focus in a field
+      // that is no longer drawn keeps it up over a picture it has nothing to do with.
+      try {
+        this.getUIContext().getFocusController().requestFocus(KEYBOARD_FIELD_KEY);
+      } catch (e) {
+        // A key that is not laid out cannot take focus; nothing to do about it.
+      }
+      this.showChrome();
+      return;
     }
     this.showChrome();
+    // After the panel has been laid out, not before: a field that has not been drawn cannot take
+    // focus, and asking during the same frame silently does nothing.
+    setTimeout(() => {
+      try {
+        this.getUIContext().getFocusController().requestFocus(KEYBOARD_FIELD_KEY);
+      } catch (e) {
+        hilog.warn(DOMAIN, TAG, 'could not focus the keyboard field: %{public}s', messageOf(e));
+      }
+    }, KEYBOARD_FOCUS_DELAY_MS);
   }
 
   /**
@@ -3353,15 +3557,27 @@ export struct RemoteSessionPage {
    */
   @Builder
   private buildKeyboardPanel() {
-    Column({ space: $r('app.float.space_md') }) {
-      TextInput({ text: this.typed, placeholder: $r('app.string.session_keyboard_hint') })
-        .height($r('app.float.touch_target_min'))
-        .fontSize($r('app.float.font_body'))
-        .borderRadius($r('app.float.radius_control'))
-        .backgroundColor($r('app.color.input_bg'))
-        .placeholderColor($r('app.color.input_placeholder'))
-        .enterKeyType(EnterKeyType.Send)
-        // Recorded so the field keeps its contents across a rebuild; nothing is sent from here.
+    Column({ space: $r('app.float.space_sm') }) {
+      // The typing field, at zero size.
+      //
+      // It exists only to summon the system keyboard: typing happens there, and every committed
+      // character is forwarded by the handlers below. A visible field took a quarter of the screen
+      // to show text the user can already see on the keyboard above them; the upstream mobile
+      // client does the same thing with a 0x0 box for the same reason.
+      //
+      // It still has to be present and laid out, so it is a real TextInput with a size of zero
+      // rather than a hidden one -- ArkUI does not raise the keyboard for a field it is not
+      // laying out.
+      TextInput({ text: this.typed })
+        .width(0)
+        .height(0)
+        .opacity(0)
+        // No `defaultFocus`: taking focus the moment the panel is built raised the keyboard while
+        // the panel was still being laid out, and the panel then vanished. Focus is asked for once
+        // the panel is on screen; see focusKeyboardField.
+        .key(KEYBOARD_FIELD_KEY)
+        // `typed` is kept so the field's contents survive a rebuild; nothing is read back from it
+        // except through the two handlers below.
         .onChange((value: string) => {
           this.typed = value;
         })
@@ -3379,24 +3595,35 @@ export struct RemoteSessionPage {
         })
 
       // The combinations a phone keyboard cannot express, one tap each. Modifiers can also be
-      // latched and combined by hand below; this row is for the four or five that are used daily.
-      Row({ space: $r('app.float.space_sm') }) {
-        ForEach(SHORTCUTS, (item: Shortcut) => {
-          Button(item.label)
-            .layoutWeight(1)
-            .height($r('app.float.control_height'))
-            .fontSize($r('app.float.font_caption'))
-            .backgroundColor($r('app.color.bg_subtle'))
-            .fontColor($r('app.color.text_body'))
-            .borderRadius($r('app.float.radius_control'))
-            .onClick(() => {
-              this.sendShortcut(item);
-            })
-        }, (item: Shortcut) => item.key + item.ctrl.toString() + item.alt.toString())
+      // latched and combined by hand below; this row is for the ones used daily.
+      //
+      // Scrolling rather than wrapping: eleven shortcuts in a wrapping block were three lines
+      // tall, and every line is picture the user loses. The row is one line and slides sideways.
+      Scroll() {
+        Row({ space: $r('app.float.space_sm') }) {
+          ForEach(SHORTCUTS, (item: Shortcut) => {
+            Button(item.label)
+              .height($r('app.float.control_height'))
+              .flexShrink(0)
+              .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
+              .fontSize($r('app.float.font_caption'))
+              .backgroundColor($r('app.color.bg_subtle'))
+              .fontColor($r('app.color.text_body'))
+              .borderRadius($r('app.float.radius_control'))
+              .onClick(() => {
+                this.sendShortcut(item);
+              })
+          }, (item: Shortcut) => item.key + item.ctrl.toString() + item.alt.toString())
+        }
       }
       .width('100%')
+      .height($r('app.float.control_height'))
+      .scrollable(ScrollDirection.Horizontal)
+      .scrollBar(BarState.Off)
+      .align(Alignment.Start)
 
-      // Modifiers latch for one key, which is how a phone can express Ctrl+C at all.
+      // Modifiers. Tapping one latches it for the next keystroke; tapping it again releases it
+      // without sending anything, which is how a stuck modifier is undone.
       Row({ space: $r('app.float.space_sm') }) {
         ForEach(['Ctrl', 'Alt', 'Shift', 'Win'], (label: string) => {
           Button(label)
@@ -3413,24 +3640,40 @@ export struct RemoteSessionPage {
       }
       .width('100%')
 
-      Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Center }) {
-        ForEach(SPECIAL_KEYS, (name: string) => {
-          Button(this.keyLabel(name))
-            .height($r('app.float.control_height'))
-            .margin(3)
-            .fontSize($r('app.float.font_caption'))
-            .backgroundColor($r('app.color.bg_subtle'))
-            .fontColor($r('app.color.text_body'))
-            .borderRadius($r('app.float.radius_control'))
-            .onClick(() => {
-              this.sendSpecialKey(name);
-            })
-        }, (name: string) => name)
+      // The rest on one scrolling row rather than a wrapping block: with eleven keys the block
+      // was three lines tall on a phone, and every line took picture away.
+      Scroll() {
+        Row({ space: $r('app.float.space_sm') }) {
+          ForEach(SPECIAL_KEYS, (name: string) => {
+            Button(this.keyLabel(name))
+              .height($r('app.float.control_height'))
+              .flexShrink(0)
+              .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
+              .fontSize($r('app.float.font_caption'))
+              .backgroundColor($r('app.color.bg_subtle'))
+              .fontColor($r('app.color.text_body'))
+              .borderRadius($r('app.float.radius_control'))
+              .onClick(() => {
+                this.sendSpecialKey(name);
+              })
+          }, (name: string) => name)
+        }
       }
       .width('100%')
+      .scrollable(ScrollDirection.Horizontal)
+      .scrollBar(BarState.Off)
+      .align(Alignment.Start)
     }
     .width('100%')
-    .padding(12)
+    // Three rows of controls and the gaps between them, stated rather than left to the children:
+    // the panel sits above the system keyboard, and without a height the framework shrank it to
+    // whatever was left -- which squeezed every button to 28vp and cut the last row off.
+    .height(KEYBOARD_PANEL_VP)
+    .flexShrink(0)
+    .padding({
+      left: $r('app.float.space_md'), right: $r('app.float.space_md'),
+      top: $r('app.float.space_sm'), bottom: $r('app.float.space_sm')
+    })
     .backgroundColor($r('app.color.bg_card'))
     .borderRadius({ topLeft: $r('app.float.radius_sheet'), topRight: $r('app.float.radius_sheet') })
   }
