@@ -13,6 +13,7 @@ import {
   pushEventOwner, popEventOwner
 } from '../platform/RustDeskBridge';
 import { messageOf } from '../common/errors';
+import { newUuid } from '../common/uuid';
 import { common } from '@kit.AbilityKit';
 import { FilePickerBridge } from '../platform/FilePickerBridge';
 const DOMAIN = 0x0000;
@@ -256,21 +257,9 @@ export struct FileTransferPage {
     }
   }
 
-  /** A v4 UUID, as the session page does: ArkTS has no crypto.randomUUID. */
+  /** A fresh session id; see newUuid. */
   private newSessionId(): string {
-    const bytes = new Uint8Array(16);
-    for (let i = 0; i < 16; i++) {
-      bytes[i] = Math.floor(Math.random() * 256);
-    }
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    const hex: string[] = [];
-    for (let i = 0; i < 16; i++) {
-      hex.push((bytes[i] < 16 ? '0' : '') + bytes[i].toString(16));
-    }
-    const h = hex.join('');
-    return h.substring(0, 8) + '-' + h.substring(8, 12) + '-' + h.substring(12, 16)
-      + '-' + h.substring(16, 20) + '-' + h.substring(20);
+    return newUuid();
   }
 
   private fail(message: ResourceStr): void {

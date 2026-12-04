@@ -33,6 +33,7 @@ import {
   getReverseMouseWheel, setReverseMouseWheel
 } from '../platform/RustDeskBridge';
 import { messageOf } from '../common/errors';
+import { newUuid } from '../common/uuid';
 
 const DOMAIN = 0x0000;
 const EVENT_OWNER = 'session';
@@ -827,27 +828,9 @@ export struct RemoteSessionPage {
     }
   }
 
-  /**
-   * A v4 UUID, which is what the core's SessionID is.
-   *
-   * Built here rather than pulled from the core because the id has to exist before the session is
-   * registered. `crypto.randomUUID` is not available in ArkTS, so this follows the v4 layout with
-   * the platform's random source.
-   */
+  /** A fresh session id; see newUuid for why it is not a local random. */
   private newSessionId(): string {
-    const bytes = new Uint8Array(16);
-    for (let i = 0; i < 16; i++) {
-      bytes[i] = Math.floor(Math.random() * 256);
-    }
-    // Version 4, variant 1, as the UUID specification requires.
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    const hex: string[] = [];
-    for (let i = 0; i < 16; i++) {
-      hex.push((bytes[i] < 16 ? '0' : '') + bytes[i].toString(16));
-    }
-    const h = hex.join('');
-    return `${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}`;
+    return newUuid();
   }
 
   /**

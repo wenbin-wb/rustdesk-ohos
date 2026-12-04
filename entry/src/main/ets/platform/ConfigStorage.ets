@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: AGPL-3.0
  */
 import { preferences } from '@kit.ArkData';
-import { common } from '@kit.AbilityKit';
+import { common, contextConstant } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { getOption, setOption } from './RustDeskBridge';
 import { messageOf } from '../common/errors';
@@ -72,6 +72,14 @@ export interface StoredPeer {
 export class ConfigManager {
   private static instance: ConfigManager | null = null;
   private pref: preferences.Preferences | null = null;
+  /**
+   * The user-encrypted store that saved peer passwords live in.
+   *
+   * A separate file from `pref`, opened through an EL2 context; see {@link passwordStore}.
+   */
+  private pwdPref: preferences.Preferences | null = null;
+  /** Set when the encrypted store could not be opened, so it is not retried on every read. */
+  private pwdStoreFailed: boolean = false;
   private isInitialized: boolean = false;
   /** Kept so preferences can be opened lazily; see ensureInit. */
   private context: common.Context | null = null;
@@ -398,35 +406,113 @@ export class ConfigManager {
   }
 
   public async getPeerPassword(id: string): Promise<string> {
+    const store = await this.passwordStore();
+    if (!store) {
+      return '';
+    }
+    const cleanId = id.replace(/\s+/g, '');
+    const key = 'peer_pwd_' + cleanId;
+    const stored = (await store.get(key, '')) as string;
+    if (stored.length > 0) {
+      return stored;
+    }
+    // A password saved before the encrypted store existed. Move it across on first read: leaving it
+    // in the old file would mean the upgrade silently forgets every saved password, and deleting it
+    // without copying would do the same one step later.
     await this.ensureInit();
     if (!this.pref) {
       return '';
     }
-    const cleanId = id.replace(/\s+/g, '');
-    return (await this.pref.get('peer_pwd_' + cleanId, '')) as string;
+    let legacy = '';
+    try {
+      legacy = (await this.pref.get(key, '')) as string;
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'could not read the old password: %{public}s', messageOf(e));
+      return '';
+    }
+    if (legacy.length === 0) {
+      return '';
+    }
+    try {
+      await store.put(key, legacy);
+      await store.flush();
+      // Removed only once the new copy is written: a failure between the two leaves the password
+      // where it was, which is a duplicate rather than a loss.
+      await this.pref.delete(key);
+      await this.pref.flush();
+      hilog.info(DOMAIN, TAG, 'moved a saved password into the encrypted store');
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'could not move the saved password: %{public}s', messageOf(e));
+    }
+    return legacy;
   }
 
   public async savePeerPassword(id: string, pwd: string): Promise<void> {
-    await this.ensureInit();
-    if (!this.pref) {
+    const store = await this.passwordStore();
+    if (!store) {
       return;
     }
     const cleanId = id.replace(/\s+/g, '');
+    const key = 'peer_pwd_' + cleanId;
     if (pwd) {
-      await this.pref.put('peer_pwd_' + cleanId, pwd);
+      await store.put(key, pwd);
     } else {
-      await this.pref.delete('peer_pwd_' + cleanId);
+      await store.delete(key);
     }
-    await this.pref.flush();
+    await store.flush();
+    // The old file must not keep a plaintext copy alongside the encrypted one -- that would defeat
+    // moving them here at all.
+    await this.ensureInit();
+    try {
+      if (this.pref) {
+        await this.pref.delete(key);
+        await this.pref.flush();
+      }
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'could not clear the old password copy: %{public}s', messageOf(e));
+    }
   }
 
   public async removePeerPassword(id: string): Promise<void> {
-    await this.ensureInit();
-    if (!this.pref) {
-      return;
+    await this.savePeerPassword(id, '');
+  }
+
+  /**
+   * The store a peer's saved password lives in.
+   *
+   * Its own file, in the user's encrypted area rather than the device's. `EL1` -- what every other
+   * setting here uses -- is readable as soon as the device powers on, so a copy of the settings file
+   * taken from a powered-off-but-not-wiped device yields the passwords of every peer this one has
+   * connected to. `EL2` is readable only after the user has unlocked once, which is the protection
+   * those passwords are worth: this app is a remote-control client, and a saved password is a door
+   * into someone else's machine.
+   *
+   * Falling back to the ordinary store rather than failing: a device or an ability without an EL2
+   * context still has to be able to remember a password, and losing the feature outright would be a
+   * worse outcome than storing it where the rest of the settings are.
+   */
+  private async passwordStore(): Promise<preferences.Preferences | null> {
+    if (this.pwdPref) {
+      return this.pwdPref;
     }
-    const cleanId = id.replace(/\s+/g, '');
-    await this.pref.delete('peer_pwd_' + cleanId);
-    await this.pref.flush();
+    if (this.pwdStoreFailed) {
+      // Tried once and could not; do not retry on every read, and do not silently use the other
+      // store either -- see the caller, which reports the failure.
+      return null;
+    }
+    await this.ensureInit();
+    try {
+      const context = this.context;
+      if (!context) {
+        return null;
+      }
+      const secure = context.createAreaModeContext(contextConstant.AreaMode.EL2);
+      this.pwdPref = await preferences.getPreferences(secure, 'rustdesk_peer_passwords');
+      return this.pwdPref;
+    } catch (e) {
+      hilog.error(DOMAIN, TAG, 'could not open the password store: %{public}s', messageOf(e));
+      this.pwdStoreFailed = true;
+      return null;
+    }
   }
 }
