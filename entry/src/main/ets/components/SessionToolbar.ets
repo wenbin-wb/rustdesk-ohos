@@ -344,33 +344,17 @@ export struct SessionToolbar {
   @Builder
   private buildMenu() {
     Menu() {
-      // Quality and display are not here.
+      // Two entries, and the codec list is not one of them.
       //
-      // They have their own buttons on the bar, and a menu that repeated them ran to seventeen
-      // entries and four headings -- taller than the screen, so its last group was cut off and the
-      // entries in it could not be reached at all. A menu should hold what has nowhere else to be.
-
-      // Only when the peer offered alternatives. A group holding one entry is not a choice.
-      if (this.codecs.length > 0) {
-        MenuItemGroup({ header: $r('app.string.session_codec') }) {
-          MenuItem(this.entry($r('app.string.codec_auto'), this.codec === 'auto'))
-            .onClick(() => {
-              this.onCodec('auto');
-            })
-          ForEach(this.codecs, (name: string) => {
-            MenuItem(this.entry(this.codecLabel(name), this.codec === name))
-              .onClick(() => {
-                this.onCodec(name);
-              })
-          }, (name: string) => name)
-        }
-      }
-
-      // One entry, not eight.
+      // The codec group is a session setting like the ones in the options sheet, and it has been
+      // the largest thing in this menu: five rows above two commands, which together ran past the
+      // top edge of the screen. The commands below it were in the tree and could not be pressed.
+      // Capping the menu's height only clipped them instead of making it scroll.
       //
-      // These were eight rows in this menu and, with the codec list, made it taller than the
-      // screen -- the last group was cut off and its rows could not be pressed at all. They have a
-      // sheet of their own, which scrolls and has room for the labels the menu was abbreviating.
+      // The codec choice lives in the options sheet now, where the other session settings are and
+      // where the sheet has room to scroll. What is left here is what has nowhere else to be.
+      //
+      // Quality and display are not here either: they have their own buttons on the bar.
       MenuItem({ content: $r('app.string.session_actions') })
         .onClick(() => {
           this.onActions();

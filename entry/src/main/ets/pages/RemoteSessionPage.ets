@@ -3534,10 +3534,86 @@ export struct RemoteSessionPage {
           .padding({ left: 16, right: 16 })
         }
       }, (option: SessionOption) => option.name)
+
+      // The codec, moved here from the bar's menu.
+      //
+      // It is a session setting like the rest of this sheet, and in the menu it was five rows that
+      // pushed the two commands after it off the top of the screen. A list that scrolls is what
+      // this sheet already is.
+      //
+      // Drawn only when the peer offered alternatives: with none, "auto" is the only choice and a
+      // row holding one option is not a choice.
+      if (this.codecs.length > 0) {
+        ListItem() {
+          Text($r('app.string.session_codec'))
+            .fontSize($r('app.float.font_caption'))
+            .fontColor($r('app.color.text_secondary'))
+            .width('100%')
+            .padding({ left: 16, right: 16, top: $r('app.float.space_md'), bottom: $r('app.float.space_xs') })
+        }
+        ListItem() {
+          Row() {
+            Text($r('app.string.codec_auto'))
+              .fontSize($r('app.float.font_body'))
+              .fontColor(this.codec === 'auto' ? $r('app.color.brand') : $r('app.color.text_body'))
+              .layoutWeight(1)
+            if (this.codec === 'auto') {
+              SymbolGlyph($r('sys.symbol.checkmark'))
+                .fontSize($r('app.float.font_body'))
+                .fontColor([$r('app.color.brand')])
+            }
+          }
+          .width('100%')
+          .height($r('app.float.field_height'))
+          .padding({ left: 16, right: 16 })
+          .onClick(() => {
+            this.chooseCodec('auto');
+          })
+        }
+        ForEach(this.codecs, (name: string) => {
+          ListItem() {
+            Row() {
+              Text(this.codecLabelOf(name))
+                .fontSize($r('app.float.font_body'))
+                .fontColor(this.codec === name ? $r('app.color.brand') : $r('app.color.text_body'))
+                .layoutWeight(1)
+              if (this.codec === name) {
+                SymbolGlyph($r('sys.symbol.checkmark'))
+                  .fontSize($r('app.float.font_body'))
+                  .fontColor([$r('app.color.brand')])
+              }
+            }
+            .width('100%')
+            .height($r('app.float.field_height'))
+            .padding({ left: 16, right: 16 })
+            .onClick(() => {
+              this.chooseCodec(name);
+            })
+          }
+        }, (name: string) => 'codec-' + name)
+      }
     }
     .width('100%')
     .height('100%')
     .scrollBar(BarState.Auto)
+  }
+
+  /** Choose a codec from the options sheet, and close it. */
+  private chooseCodec(name: string): void {
+    this.codec = name;
+    setCodecPreference(this.sessionId, name);
+    this.activeSheet = 'none';
+  }
+
+  /** A codec as a user reads it. */
+  private codecLabelOf(name: string): Resource {
+    switch (name) {
+      case 'h264': return $r('app.string.codec_h264');
+      case 'h265': return $r('app.string.codec_h265');
+      case 'vp8': return $r('app.string.codec_vp8');
+      case 'av1': return $r('app.string.codec_av1');
+      default: return $r('app.string.codec_auto');
+    }
   }
 
   /**
