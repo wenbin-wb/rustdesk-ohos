@@ -63,8 +63,6 @@ export struct SessionToolbar {
   onOptions: () => void = () => {};
   /** Open the actions sheet: trackpad, refresh, reset view, restart, and the rest. */
   onActions: () => void = () => {};
-  /** The codecs the peer can be asked for, and the one in force. */
-  @Prop codecs: string[] = [];
   /**
    * Whether the bar's menu is showing.
    *
@@ -72,8 +70,6 @@ export struct SessionToolbar {
    * a value the button owns rather than something the framework tracks on its own.
    */
   @State private menuOpen: boolean = false;
-  @Prop codec: string = 'auto';
-  onCodec: (value: string) => void = () => {};
   /** Which control has a finger on it, so its light can come up. */
   @State private pressed: string = '';
   /**
@@ -314,30 +310,6 @@ export struct SessionToolbar {
         this.menuOpen = false;
       }
     })
-  }
-
-  /** A codec as a user reads it, rather than as the core names it. */
-  private codecLabel(name: string): Resource {
-    switch (name) {
-      case 'h264': return $r('app.string.codec_h264');
-      case 'h265': return $r('app.string.codec_h265');
-      case 'vp8': return $r('app.string.codec_vp8');
-      case 'av1': return $r('app.string.codec_av1');
-      default: return $r('app.string.codec_auto');
-    }
-  }
-
-  /**
-   * A menu entry, marked when it is the one in force.
-   *
-   * The original client's menus are radio buttons rather than commands, and a list of five ways to
-   * fit a picture with nothing saying which is in use is a list the user has to remember the
-   * meaning of. MenuItem takes a symbol only through the modifier, not through startIcon.
-   */
-  private entry(label: Resource, chosen: boolean): MenuItemOptions {
-    return chosen
-      ? { content: label, symbolStartIcon: new SymbolGlyphModifier($r('sys.symbol.checkmark')) }
-      : { content: label };
   }
 
   /** The commands, grouped the way the original client groups them. */

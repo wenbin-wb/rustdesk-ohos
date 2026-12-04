@@ -129,9 +129,7 @@ export default class EntryAbility extends UIAbility {
       // the ability and the layout in the page.
       this.publishAvoidArea(win, window.AvoidAreaType.TYPE_SYSTEM, 'statusBarInsetPx');
       this.publishAvoidArea(win, window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR, 'navIndicatorInsetPx');
-      // The system keyboard, which a full-screen window is also not inset for. The session page
       // lifts its keyboard panel by this, and needs the number as it changes, not at launch.
-      this.publishAvoidArea(win, window.AvoidAreaType.TYPE_KEYBOARD, 'keyboardInsetPx');
 
       // And again whenever they change. Reading them once was enough for a launch in one
       // orientation and no more: a rotation, the keyboard coming up or the system bars coming back
@@ -141,7 +139,6 @@ export default class EntryAbility extends UIAbility {
         this.publishAvoidArea(win, window.AvoidAreaType.TYPE_SYSTEM, 'statusBarInsetPx');
         this.publishAvoidArea(win, window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR,
           'navIndicatorInsetPx');
-        this.publishAvoidArea(win, window.AvoidAreaType.TYPE_KEYBOARD, 'keyboardInsetPx');
       });
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'immersive window setup skipped: %{public}s', messageOf(e));

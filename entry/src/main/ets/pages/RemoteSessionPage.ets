@@ -609,7 +609,6 @@ export struct RemoteSessionPage {
   @StorageProp('statusBarInsetPx') statusBarInsetPx: number = 0;
   @StorageProp('navIndicatorInsetPx') navIndicatorInsetPx: number = 0;
   /** The system keyboard's height in px while it is up, published by the ability. */
-  @StorageProp('keyboardInsetPx') keyboardInsetPx: number = 0;
   /** Bumped when the peer names its cursor's position, so the trace can re-seed. */
   @State private pointerRevision: number = 0;
   /** When `pointerRevision` was last bumped, so a stream of reports cannot rebuild the page. */
@@ -1715,7 +1714,11 @@ export struct RemoteSessionPage {
       return;
     }
     input.key(name, true, this.mods());
-    this.clearMods();
+    // The modifier stays latched, as it does for typed characters.
+    //
+    // It used to clear here and nowhere else, so Ctrl+Tab released Ctrl while Ctrl+`a` did not --
+    // the same gesture meaning two different things depending on which control sent the key. A
+    // latched modifier is released by tapping it again; see toggleModifier.
     this.showChrome();
   }
 
@@ -1769,8 +1772,13 @@ export struct RemoteSessionPage {
         this.showChrome();
         return false;
       }
-      // Something in there has no key name (an emoji, a composed word): fall back to text so the
-      // characters still arrive. The modifier keeps its state for the next try.
+      // Something in there has no key name: Chinese, an emoji, a composed word. Text cannot carry
+      // a modifier, so the modifier is released rather than silently ignored.
+      //
+      // Leaving it latched looked like a stuck key: the user had pressed Ctrl expecting a shortcut,
+      // typed a Chinese character, and got the character with Ctrl seemingly still on. Releasing it
+      // makes what happened match what the button now shows.
+      this.clearMods();
       input.text(value);
       this.showChrome();
       return true;
@@ -1897,22 +1905,6 @@ export struct RemoteSessionPage {
     return this.getUIContext().px2vp(this.navIndicatorInsetPx);
   }
 
-  /**
-   * How far up the system keyboard reaches, in vp.
-   *
-   * Published by the ability from the window's avoid areas, because a full-screen window is inset
-   * for nothing -- the keyboard covers the bottom of the page without the framework moving
-   * anything. The keyboard panel is lifted by this so it sits directly above the keyboard rather
-   * than under it.
-   *
-   * 0 when the keyboard is not up, which is also when the panel has nothing to be lifted over.
-   */
-  private keyboardInset(): number {
-    if (this.keyboardInsetPx <= 0) {
-      return 0;
-    }
-    return this.getUIContext().px2vp(this.keyboardInsetPx);
-  }
 
   private clampHandle(value: number, limit: number): number {
     return Math.min(Math.max(value, 0), Math.max(limit, 0));
@@ -2455,12 +2447,6 @@ export struct RemoteSessionPage {
           onActions: () => {
             this.activeSheet = 'actions';
           },
-          codecs: this.codecs,
-          codec: this.codec,
-          onCodec: (value: string) => {
-            this.codec = value;
-            setCodecPreference(this.sessionId, value);
-          }
         })
         .width('100%')
       }

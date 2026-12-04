@@ -621,7 +621,16 @@ export struct FileTransferPage {
    * the destination is whatever the other pane is showing at that moment.
    */
   private async pickAndSend(): Promise<void> {
-    const destination = this.otherSidePath();
+    // Always local to remote, whatever pane is open.
+    //
+    // The picker only ever returns files from this device -- it cannot see the peer's file system
+    // -- so the transfer is local to remote by definition. `isRemote` means "the direction is
+    // remote to local" in the core's terms, so it is false here regardless of `this.side`.
+    //
+    // The destination is the remote pane's directory. It used to be `otherSidePath()`, which is the
+    // local directory when the local pane is open -- and the local side has no way to receive, so
+    // the transfer would have gone nowhere or, worse, overwritten a local file with itself.
+    const destination = this.remotePath;
     if (destination.length === 0) {
       this.fail($r('app.string.files_error_no_target'));
       return;
@@ -640,17 +649,16 @@ export struct FileTransferPage {
       // Cancelled. Not an error, and saying so would be noise.
       return;
     }
-    const isRemote = this.side === SIDE_REMOTE;
     let sent = 0;
     for (const uri of uris) {
       const name = this.fileNameOf(uri);
       if (name.length === 0) {
         continue;
       }
-      // The picked path is already absolute and belongs to the side being sent FROM; the
-      // destination is the other pane's directory plus the picked file's own name.
+      // The picked path is already absolute and on this device; the destination is the remote
+      // pane's directory plus the picked file's own name.
       sendFiles(this.sessionId, nextTransferJobId(), uri,
-        joinPath(destination, name, this.peerIsWindows()), 0, false, isRemote, false);
+        joinPath(destination, name, this.peerIsWindows()), 0, false, false, false);
       sent += 1;
     }
     if (sent === 0) {
