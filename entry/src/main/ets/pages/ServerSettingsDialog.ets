@@ -71,6 +71,19 @@ export struct ServerSettingsDialog {
       key: this.serverCfg.key.trim(),
       webClientUrl: (this.serverCfg.webClientUrl || '').trim()
     };
+    // Checked before the write, not after the first failed connection.
+    //
+    // These fields end up as hosts and URLs. A value with a space, a scheme written twice, or a
+    // path where a host belongs is accepted by the store and then fails silently when the core
+    // tries to use it -- the app simply never connects, with nothing pointing at the field that
+    // caused it. An empty field means "built-in", which is why empty is allowed.
+    const invalid = invalidServerField(cfg);
+    if (invalid !== NO_PROBLEM) {
+      this.statusMsg = invalid;
+      this.hasStatus = true;
+      this.saving = false;
+      return;
+    }
     try {
       await ConfigManager.getInstance().saveServerConfig(cfg);
       this.serverCfg = cfg;
@@ -246,5 +259,85 @@ export struct ServerSettingsDialog {
     .backgroundColor($r('app.color.dialog_bg'))
     .borderRadius($r('app.float.radius_card'))
   }
+}
+
+/**
+ * What is wrong with a server configuration, or empty when nothing is.
+ *
+ * A host is a host: no scheme, no path, no whitespace. The API address is the one that takes a URL,
+ * and it may be written with or without a scheme -- the connection path adds `http://` when it is
+ * missing -- so it is only checked for the characters that cannot appear in one.
+ *
+ * Empty means the built-in server, on every field, so empty is always valid.
+ */
+/**
+ * The 'nothing is wrong' answer.
+ *
+ * The validator answers with a message, and there is no empty one -- so the absence of a problem
+ * needs a value of its own. Identity comparison against this is what the caller does.
+ */
+const NO_PROBLEM: Resource = $r('app.string.app_name');
+
+function invalidServerField(cfg: ServerConfig): Resource {
+  const hosts: string[] = [cfg.idServer, cfg.relayServer];
+  for (const host of hosts) {
+    if (host.length > 0 && !isHost(host)) {
+      return $r('app.string.dialog_server_bad_host');
+    }
+  }
+  if (cfg.apiServer.length > 0 && !isApiAddress(cfg.apiServer)) {
+    return $r('app.string.dialog_server_bad_api');
+  }
+  if (cfg.key.length > 0 && /\s/.test(cfg.key)) {
+    return $r('app.string.dialog_server_bad_key');
+  }
+  return NO_PROBLEM;
+}
+
+/** `host`, `host:port` or `[v6]:port` -- the forms a rendezvous or relay address takes. */
+
+/** `host`, `host:port` or `[v6]:port` -- the forms a rendezvous or relay address takes. */
+function isHost(value: string): boolean {
+  if (/\s/.test(value)) {
+    return false;
+  }
+  let rest = value;
+  if (rest.startsWith('[')) {
+    // A bracketed IPv6 literal, optionally with a port.
+    const close = rest.indexOf(']');
+    if (close < 0) {
+      return false;
+    }
+    rest = rest.substring(close + 1);
+    return rest.length === 0 || /^:\d+$/.test(rest);
+  }
+  const colon = rest.lastIndexOf(':');
+  if (colon >= 0) {
+    const port = rest.substring(colon + 1);
+    if (!/^\d+$/.test(port)) {
+      return false;
+    }
+    rest = rest.substring(0, colon);
+  }
+  // No scheme and no path: a host is a name, not a URL.
+  return rest.length > 0 && !/[/\\]/.test(rest);
+}
+
+/** A host or an http(s) URL, with nothing in it that a URL cannot contain. */
+function isApiAddress(value: string): boolean {
+  if (/\s/.test(value)) {
+    return false;
+  }
+  let rest = value;
+  if (rest.startsWith('https://')) {
+    rest = rest.substring('https://'.length);
+  } else if (rest.startsWith('http://')) {
+    rest = rest.substring('http://'.length);
+  }
+  // Anything left that names a scheme again means the field was written twice.
+  if (rest.indexOf('://') >= 0) {
+    return false;
+  }
+  return isHost(rest.split('/')[0]) && rest.length > 0;
 }
 
