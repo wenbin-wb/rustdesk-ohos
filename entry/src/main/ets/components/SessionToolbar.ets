@@ -65,6 +65,13 @@ export struct SessionToolbar {
   onActions: () => void = () => {};
   /** The codecs the peer can be asked for, and the one in force. */
   @Prop codecs: string[] = [];
+  /**
+   * Whether the bar's menu is showing.
+   *
+   * The menu is opened by the same tap that lights the button -- see moreButton -- so it has to be
+   * a value the button owns rather than something the framework tracks on its own.
+   */
+  @State private menuOpen: boolean = false;
   @Prop codec: string = 'auto';
   onCodec: (value: string) => void = () => {};
   /** Which control has a finger on it, so its light can come up. */
@@ -293,7 +300,20 @@ export struct SessionToolbar {
       }
     })
     .accessibilityText($r('app.string.session_more'))
-    .bindMenu(this.buildMenu())
+    // The controlled form of bindMenu, driven by this button's own click.
+    //
+    // The uncontrolled `bindMenu(this.buildMenu())` never opened. Every other control in this bar
+    // calls `onClick` and works, and this was the only one that did not -- so the menu was waiting
+    // for a click recogniser the Button never got. Having the click set the flag, and the flag open
+    // the menu, removes the guesswork: the same tap that lights the button opens the menu.
+    .onClick(() => {
+      this.menuOpen = !this.menuOpen;
+    })
+    .bindMenu(this.menuOpen, this.buildMenu(), {
+      onDisappear: () => {
+        this.menuOpen = false;
+      }
+    })
   }
 
   /** A codec as a user reads it, rather than as the core names it. */

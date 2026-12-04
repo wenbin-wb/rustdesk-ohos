@@ -2382,6 +2382,18 @@ export struct RemoteSessionPage {
       // Hidden rather than removed: the strip keeps its measured size and its transition, and the
       // action bar is not rebuilt every time the chrome returns.
       Column({ space: $r('app.float.space_md') }) {
+        // The panel and the bar are one strip: panel above, bar below.
+        //
+        // As a separate stack child the panel and this column both aligned to the bottom, so the
+        // panel covered the bar -- the bar was still there, under the panel, and every tap meant
+        // for it landed on a key.
+        //
+        // Below the bar's own comments about `expandSafeArea` is the reason this can sit here at
+        // all: the page's keyboard avoidance is RESIZE, so by the time this strip is laid out the
+        // stack already ends above the keyboard.
+        if (this.keyboardOpen) {
+          this.buildKeyboardPanel()
+        }
         SessionToolbar({
           compact: !atLeast(this.breakpoint, Breakpoint.Md),
           peerId: this.remoteId.length > 0 ? this.remoteId : this.targetId,
@@ -2478,27 +2490,6 @@ export struct RemoteSessionPage {
 
       // The handle, last so that nothing is over it -- see buildHandle.
       this.buildHandle()
-
-      // The keyboard panel, as its own child of the stack rather than a row of the bar's column.
-      //
-      // In the column it was laid out against the page's bottom edge, and the page's bottom edge
-      // does not move when the system keyboard appears -- the window is laid out full screen, so
-      // the framework insets nothing. The panel stayed where it was and the keyboard came up over
-      // it: only its first row of pixels was left showing.
-      //
-      // Positioned against the keyboard instead. `bottomInset()` grows by the keyboard's height
-      // while it is up (see the avoid-area subscription), so lifting the panel by it puts the panel
-      // directly above the keyboard and the picture above that.
-      if (this.keyboardOpen) {
-        Column() {
-          this.buildKeyboardPanel()
-        }
-        .width('100%')
-        // No manual lift: the page's keyboard avoidance is the SDK's default, OFFSET, which moves
-        // the whole page up when the keyboard appears. Adding the keyboard's height here as well
-        // lifted the panel twice and pushed it off the top of the screen.
-        .align(Alignment.Bottom)
-      }
     }
     .width('100%')
     .height('100%')
