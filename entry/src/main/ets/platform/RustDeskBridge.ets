@@ -679,20 +679,19 @@ function deviceLanguage(): string {
 }
 
 /**
- * Who is allowed to drain the core's UI events right now.
+ * Which screen the core's UI events are being drained for.
  *
- * `pollUiEvents` empties one queue for the whole process, and three screens poll it on their own
- * timers -- the address book every 500 ms, the file page every 200, the session page every 20. The
- * first of them to run takes everything, so while a session was open the address book's timer was
- * stealing the session's events and dropping them (it keeps only `callback_query_onlines`).
+ * The core has one queue for the whole process. The app now has one reader for it --
+ * `common/event-bus.ets` -- and this pair is how that reader tells the core who it is currently
+ * working for, which the core uses to attribute the events it is asked to produce.
  *
- * A screen that is not in front claims nothing: the page in front sets itself as the owner when it
- * appears and clears it when it leaves. Empty means nobody has claimed it, and then anyone may
- * drain -- which is what happens before the first session.
+ * It used to be a way of arbitrating between three screens that each drained the queue on their own
+ * timer: whoever ran first took everything, so an open session lost its events to the address
+ * book's poll. That arbitration is gone with the per-page polling; what remains is the claim.
  */
 let eventOwnerStack: string[] = [];
 
-/** Claim the right to drain, for as long as this screen is in front. */
+/** Claim the queue for a screen. Called by the event bus, not by pages. */
 export function pushEventOwner(owner: string): void {
   eventOwnerStack.push(owner);
 }
@@ -701,22 +700,14 @@ export function pushEventOwner(owner: string): void {
  * Give the claim back.
  *
  * A stack rather than a single value: a file page can be opened on top of a session, and when it
- * closes the session is still in front and still owns the queue. The last match is removed, so a
- * screen that is opened twice does not take the claim with it the first time it closes.
+ * closes the session is still in front. The last match is removed, so a screen that is opened twice
+ * does not take the claim with it the first time it closes.
  */
 export function popEventOwner(owner: string): void {
   const at = eventOwnerStack.lastIndexOf(owner);
   if (at >= 0) {
     eventOwnerStack.splice(at, 1);
   }
-}
-
-/** Whether this screen may drain: it is in front, or nobody has claimed the queue. */
-export function mayDrainEvents(me: string): boolean {
-  if (eventOwnerStack.length === 0) {
-    return true;
-  }
-  return eventOwnerStack[eventOwnerStack.length - 1] === me;
 }
 
 /**

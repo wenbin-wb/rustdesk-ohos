@@ -9,19 +9,16 @@ import { Breakpoint, observeBreakpoint, maxContentWidth } from '../common/Breakp
 import {
   addFileTransferSession, readRemoteDir, readLocalDir, sendFiles,
   createDir, removeFile, removeDirAll, renameFile, confirmOverrideFile,
-  pollUiEvents, sessionClose, sessionStart, nextTransferJobId, getHomeDir,
-  pushEventOwner, popEventOwner
+  sessionClose, sessionStart, nextTransferJobId, getHomeDir,
 } from '../platform/RustDeskBridge';
 import { messageOf } from '../common/errors';
+import { EventBus } from '../common/event-bus';
 import { newUuid } from '../common/uuid';
 import { common } from '@kit.AbilityKit';
 import { FilePickerBridge } from '../platform/FilePickerBridge';
 const DOMAIN = 0x0000;
 const EVENT_OWNER = 'file-transfer';
 const TAG = 'RustDeskFiles';
-
-/** How often the core's queue is drained. */
-const POLL_MS = 200;
 
 /** The core's FileType, from libs/base/protos/message.proto. */
 const TYPE_DIR = 0;
@@ -155,7 +152,6 @@ export struct FileTransferPage {
   /** The entry being renamed, or null when the sheet is making a new folder. */
   private renameTarget: FileEntry | null = null;
 
-  private timerId: number = -1;
   /** The window's width band, which decides how wide this page may be. */
   @State private breakpoint: Breakpoint = Breakpoint.Sm;
   private stopObservingBreakpoint: () => void = () => {};
@@ -181,11 +177,10 @@ export struct FileTransferPage {
   private localPath: string = '';
 
   aboutToAppear(): void {
-    pushEventOwner(EVENT_OWNER);
     this.openSession();
-    this.timerId = setInterval(() => {
-      this.poll();
-    }, POLL_MS);
+    // Through the shared bus rather than a queue of its own: two pages reading one queue take
+    // each other's events, and this one shares it with the session and the address book.
+    EventBus.getInstance().subscribe(EVENT_OWNER, (event: string) => this.handleEvent(event));
     // The page is a full screen of its own, so nothing above it decides its width.
     this.stopObservingBreakpoint = observeBreakpoint(this.getUIContext(), (bp: Breakpoint) => {
       this.breakpoint = bp;
@@ -193,11 +188,7 @@ export struct FileTransferPage {
   }
 
   aboutToDisappear(): void {
-    popEventOwner(EVENT_OWNER);
-    if (this.timerId !== -1) {
-      clearInterval(this.timerId);
-      this.timerId = -1;
-    }
+    EventBus.getInstance().unsubscribe(EVENT_OWNER);
     this.stopObservingBreakpoint();
     this.closeSession();
   }
@@ -279,48 +270,45 @@ export struct FileTransferPage {
     this.status = message;
   }
 
-  /** Drain the core's queue: the listings and the transfer's progress both arrive here. */
-  private poll(): void {
-    try {
-      const events = pollUiEvents();
-      for (const e of events) {
-        this.handleEvent(e);
-      }
-    } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not read the core events: %{public}s', messageOf(e));
-    }
-  }
-
-  private handleEvent(event: string): void {
+  /**
+   * Take one event from the bus, and say whether it was this page's.
+   *
+   * Returning false lets the next subscriber see it: the session's pointer data and the address
+   * book's presence answers share this queue, and a page that swallowed everything would starve
+   * them.
+   */
+  private handleEvent(event: string): boolean {
     let parsed: FileDirEvent;
     try {
       parsed = JSON.parse(event) as FileDirEvent;
     } catch (e) {
-      return;
+      return false;
     }
     // JSON.parse succeeds on "null", on numbers and on bare strings, and reading a field off null
-    // throws -- out of the poll's loop, abandoning every remaining event in the batch.
+    // throws -- out of the bus's delivery loop, abandoning every remaining event in the batch.
     if (parsed === null || typeof parsed !== 'object') {
-      return;
+      return false;
     }
     if (parsed.name === 'peer_info') {
       // Needed before anything is sent: the destination path is written the way the peer writes
       // paths, and a Windows peer needs backslashes this device would never produce.
       this.peerPlatform = parsed.platform ?? '';
-      return;
+      return true;
     }
     if (parsed.name === 'file_dir') {
       this.applyRemoteListing(parsed.value ?? '');
-      return;
+      return true;
     }
     if (parsed.name === 'job_progress' || parsed.name === 'job_done' || parsed.name === 'job_error') {
       this.applyJobEvent(parsed as JobEvent);
-      return;
+      return true;
     }
     if (parsed.name === 'override_file_confirm') {
       this.askOverride(parsed as JobEvent);
-      return;
+      return true;
     }
+    // Not this page's: a pointer position, a presence answer, a status line.
+    return false;
   }
 
   /**

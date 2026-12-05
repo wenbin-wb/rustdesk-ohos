@@ -16,8 +16,8 @@ import { ClipboardSync } from '../platform/ClipboardSync';
 import { ClipboardBridge } from '../platform/ClipboardBridge';
 import { ConfigManager } from '../platform/ConfigStorage';
 import {
-  sessionAdd, sessionStart, sessionClose, sessionLogin, pollUiEvents, drawnScalePercent,
-  pushEventOwner, popEventOwner, forgetSession,
+  sessionAdd, sessionStart, sessionClose, sessionLogin, drawnScalePercent,
+  forgetSession,
   getConnectStatus, getLastRemoteId, translateCore, DisplaySize
 } from '../platform/RustDeskBridge';
 import { RemoteInput, noModifiers, Modifiers, desktopScale } from '../platform/RemoteInput';
@@ -34,6 +34,7 @@ import {
 } from '../platform/RustDeskBridge';
 import { messageOf } from '../common/errors';
 import { newUuid } from '../common/uuid';
+import { EventBus } from '../common/event-bus';
 
 const DOMAIN = 0x0000;
 const EVENT_OWNER = 'session';
@@ -767,8 +768,12 @@ export struct RemoteSessionPage {
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'could not set the keyboard avoid mode: %{public}s', messageOf(e));
     }
-    // This screen drains the event queue while it is in front; see mayDrainEvents.
-    pushEventOwner(EVENT_OWNER);
+    // A subscriber that drives the queue itself.
+    //
+    // The pointer position arrives through this queue and has to be read at 20ms; the bus's own
+    // timer runs at 100ms, which made aiming in mouse mode feel stuck. So this page registers for
+    // delivery but asks the bus not to poll for it, and its timer calls drainAs instead.
+    EventBus.getInstance().subscribe(EVENT_OWNER, (event: string) => this.handleBusEvent(event), true);
     this.sessionId = this.newSessionId();
     this.beginSession();
     this.timerId = setInterval(() => {
@@ -787,7 +792,7 @@ export struct RemoteSessionPage {
   }
 
   aboutToDisappear(): void {
-    popEventOwner(EVENT_OWNER);
+    EventBus.getInstance().unsubscribe(EVENT_OWNER);
     if (this.timerId !== -1) {
       clearInterval(this.timerId);
       this.timerId = -1;
@@ -1188,62 +1193,74 @@ export struct RemoteSessionPage {
       this.firstFrame = true;
       this.askGestureGuide();
     }
+    // The queue is drained by the bus, on this page's own 20ms tick; see handleBusEvent.
     try {
-      const events = pollUiEvents();
-      for (const e of events) {
-        if (e === 'close') {
-          // The peer's end of the connection is gone. Nothing on this page can bring it back by
-          // waiting, so it stops pretending: the status line is replaced by a question with an
-          // answer attached. A close this page caused itself (`closing`) is not worth asking about.
-          this.report($r('app.string.session_status_closed'), true);
-          if (!this.closing && this.sessionId.length > 0) {
-            this.disconnectedOpen = true;
-          }
-        } else if (e.startsWith('rgba:')) {
-          // A frame is on its way into the surface, so the session is up -- which is also the only
-          // proof that the last password was accepted, and therefore the moment to remember it.
-          //
-          // Reported only while nothing has been said yet. Every frame carries one of these, and
-          // there are thirty a second: reporting each one re-assigned a fresh string resource and
-          // rebuilt the page for a line that had not changed, and it overwrote any real message
-          // that arrived in the same drain.
-          if (!this.statusReported || this.statusIsError) {
-            this.report($r('app.string.session_status_connected'), false);
-          }
-          this.rememberAcceptedPassword();
-          // The mode outlives the session, so the peer is told again on every connect.
-          this.syncRemoteCursor(this.trackpad);
-          // Once, when the session is up: the system rotates on request, and asking every poll
-          // would fight a user who turned the device over.
-          if (!this.orientationApplied) {
-            this.orientationApplied = true;
-            this.applyOrientation();
-          }
-        } else if (this.handleSessionEvent(e)) {
-          // Consumed by one of the events that describe the session rather than announce
-          // something. They share this queue with the status messages, and one of them reaching
-          // the status strip would put a coordinate pair on screen as if it were news.
-          continue;
-        } else if (e.length > 0) {
-          const message = this.coreMessage(e);
-          if (message === null) {
-            continue;
-          }
-          if (this.isPasswordChallenge(message.type)) {
-            // A challenge is not a status line: the peer is waiting for a password and the
-            // connection does not go further until one arrives. Reporting it and moving on -- which
-            // is what this did -- leaves the user looking at a session that has quietly stopped,
-            // with the core's own question on screen and no way to answer it. The prompt is opened
-            // instead.
-            this.openPasswordPrompt(message.text);
-          } else {
-            this.report(message.text, message.isError);
-          }
-        }
-      }
+      EventBus.getInstance().drainAs(EVENT_OWNER);
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'core events unavailable: %{public}s', messageOf(e));
     }
+  }
+
+  /**
+   * Take one event from the bus.
+   *
+   * Everything on this queue is this page's -- the session is the only thing that produces pointer
+   * positions and status lines -- so it always returns true. It is a plain handler rather than a
+   * filter for that reason: turning the branches below into booleans would be a rewrite for no
+   * behaviour.
+   */
+  private handleBusEvent(event: string): boolean {
+    const e = event;
+    if (e === 'close') {
+      // The peer's end of the connection is gone. Nothing on this page can bring it back by
+      // waiting, so it stops pretending: the status line is replaced by a question with an
+      // answer attached. A close this page caused itself (`closing`) is not worth asking about.
+      this.report($r('app.string.session_status_closed'), true);
+      if (!this.closing && this.sessionId.length > 0) {
+        this.disconnectedOpen = true;
+      }
+    } else if (e.startsWith('rgba:')) {
+      // A frame is on its way into the surface, so the session is up -- which is also the only
+      // proof that the last password was accepted, and therefore the moment to remember it.
+      //
+      // Reported only while nothing has been said yet. Every frame carries one of these, and
+      // there are thirty a second: reporting each one re-assigned a fresh string resource and
+      // rebuilt the page for a line that had not changed, and it overwrote any real message
+      // that arrived in the same drain.
+      if (!this.statusReported || this.statusIsError) {
+        this.report($r('app.string.session_status_connected'), false);
+      }
+      this.rememberAcceptedPassword();
+      // The mode outlives the session, so the peer is told again on every connect.
+      this.syncRemoteCursor(this.trackpad);
+      // Once, when the session is up: the system rotates on request, and asking every poll
+      // would fight a user who turned the device over.
+      if (!this.orientationApplied) {
+        this.orientationApplied = true;
+        this.applyOrientation();
+      }
+    } else if (this.handleSessionEvent(e)) {
+      // Consumed by one of the events that describe the session rather than announce
+      // something. They share this queue with the status messages, and one of them reaching
+      // the status strip would put a coordinate pair on screen as if it were news.
+    } else if (e.length > 0) {
+      const message = this.coreMessage(e);
+      if (message === null) {
+        // Not a message the user should see -- a structured event this page does not handle.
+        return true;
+      }
+      if (this.isPasswordChallenge(message.type)) {
+        // A challenge is not a status line: the peer is waiting for a password and the
+        // connection does not go further until one arrives. Reporting it and moving on -- which
+        // is what this did -- leaves the user looking at a session that has quietly stopped,
+        // with the core's own question on screen and no way to answer it. The prompt is opened
+        // instead.
+        this.openPasswordPrompt(message.text);
+      } else {
+        this.report(message.text, message.isError);
+      }
+    }
+    return true;
   }
 
   /**
