@@ -2051,17 +2051,26 @@ export struct RemoteSessionPage {
     return this.topInset();
   }
 
-  /** How far the page's own controls start below the top edge, in vp. */
+  /**
+   * How far the page's own controls start below the top edge, in vp.
+   *
+   * Not conditioned on `fullscreen`: that flag is about which bars the system draws, while the
+   * question here is where the system's own UI sits over this page. The window is laid out full
+   * screen from the start (EntryAbility.setWindowLayoutFullScreen), so the framework does not
+   * inset anything either way, and a session that had not been made fullscreen yet still had its
+   * toolbar under the status bar. When the bars are hidden the published inset is 0 and this is
+   * just the padding.
+   */
   private topInset(): number {
-    if (!this.fullscreen || this.statusBarInsetPx <= 0) {
+    if (this.statusBarInsetPx <= 0) {
       return 8;
     }
     return this.getUIContext().px2vp(this.statusBarInsetPx) + 8;
   }
 
-  /** How far the page's own controls stop above the bottom edge, in vp. */
+  /** How far the page's own controls stop above the bottom edge, in vp. See topInset. */
   private bottomInset(): number {
-    if (!this.fullscreen || this.navIndicatorInsetPx <= 0) {
+    if (this.navIndicatorInsetPx <= 0) {
       return 0;
     }
     return this.getUIContext().px2vp(this.navIndicatorInsetPx);
@@ -3180,7 +3189,11 @@ export struct RemoteSessionPage {
       const context = getContext(this) as Context;
       const win = window.getLastWindow(context);
       win.then((w: window.Window) => {
-        w.setWindowLayoutFullScreen(this.fullscreen);
+        // The layout stays full screen either way; what `fullscreen` switches is whether the
+        // system draws its bars over this page. Turning layout full screening off here would make
+        // the framework inset the page itself, which fights the insets topInset/bottomInset apply
+        // -- and on the way back from a session it would leave the shell double-inset.
+        w.setWindowLayoutFullScreen(true);
         w.setSpecificSystemBarEnabled('status', !this.fullscreen);
         w.setSpecificSystemBarEnabled('navigationIndicator', !this.fullscreen);
       }).catch((e: Object) => {

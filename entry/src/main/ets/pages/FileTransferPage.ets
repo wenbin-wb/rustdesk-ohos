@@ -142,6 +142,12 @@ export struct FileTransferPage {
   @Prop rememberPassword: boolean = true;
   onExit: () => void = () => {};
 
+  // Published by EntryAbility from the window's avoid areas, in px. The window is laid out full
+  // screen, so the framework does not inset anything and this page has to keep the path bar clear
+  // of the status bar itself. See safeTop/safeBottom.
+  @StorageProp('statusBarInsetPx') statusBarInsetPx: number = 0;
+  @StorageProp('navIndicatorInsetPx') navIndicatorInsetPx: number = 0;
+
   /** The core's handle for this transfer. */
   @State private sessionId: string = '';
   /** Which side is on screen. */
@@ -868,6 +874,16 @@ export struct FileTransferPage {
     // across a 12-inch screen puts the name at one edge and its size at the other.
     .constraintSize({ maxWidth: maxContentWidth(this.breakpoint) })
     .backgroundColor($r('app.color.bg_page'))
+    // The window is laid out full screen (EntryAbility), so the framework insets nothing and this
+    // page has to keep its own path bar out from under the status bar. It had no inset at all: the
+    // back arrow and the path sat in the first band of the screen, under the clock.
+    //
+    // The values are published by the ability from the window's avoid areas and republished on
+    // every change, so a rotation or a fold is followed without anything here listening.
+    .padding({
+      top: this.safeTop(),
+      bottom: this.safeBottom()
+    })
     .bindSheet(this.nameSheetOpen, this.buildNameSheet(), {
       height: SheetSize.FIT_CONTENT,
       dragBar: true,
@@ -877,6 +893,22 @@ export struct FileTransferPage {
         this.renameTarget = null;
       }
     })
+  }
+
+  /** Room for the status bar, in vp. */
+  private safeTop(): number {
+    if (this.statusBarInsetPx <= 0) {
+      return 0;
+    }
+    return this.getUIContext().px2vp(this.statusBarInsetPx);
+  }
+
+  /** Room for the gesture indicator, in vp. */
+  private safeBottom(): number {
+    if (this.navIndicatorInsetPx <= 0) {
+      return 0;
+    }
+    return this.getUIContext().px2vp(this.navIndicatorInsetPx);
   }
 
   @Builder
