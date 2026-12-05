@@ -537,7 +537,7 @@ export struct RemoteTab {
             Button({ type: ButtonType.Normal, stateEffect: true }) {
               SymbolGlyph($r('sys.symbol.doc'))
                 .fontSize($r('app.float.font_body'))
-                .fontColor([$r('app.color.brand')])
+                .fontColor([$r('app.color.brand_text')])
             }
             .width($r('app.float.touch_target_min'))
             .height($r('app.float.touch_target_min'))
@@ -616,7 +616,7 @@ export struct RemoteTab {
           Button() {
             SymbolGlyph($r('sys.symbol.camera'))
               .fontSize($r('app.float.font_display'))
-              .fontColor([$r('app.color.brand')])
+              .fontColor([$r('app.color.brand_text')])
           }
           .width($r('app.float.field_height'))
           .height($r('app.float.field_height'))
@@ -1017,7 +1017,7 @@ export struct RemoteTab {
       Button($r('app.string.home_refresh'))
         .height($r('app.float.control_height'))
         .fontSize($r('app.float.font_body'))
-        .fontColor($r('app.color.brand'))
+        .fontColor($r('app.color.brand_text'))
         .backgroundColor($r('app.color.bg_subtle'))
         .borderRadius($r('app.float.radius_control'))
         .onClick(() => {

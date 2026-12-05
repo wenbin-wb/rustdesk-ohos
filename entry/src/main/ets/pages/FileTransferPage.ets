@@ -976,7 +976,7 @@ export struct FileTransferPage {
             SymbolGlyph(isDirectory(entry) ? $r('sys.symbol.folder') : $r('sys.symbol.doc'))
               .fontSize($r('app.float.font_title'))
               .fontColor([isDirectory(entry)
-                ? $r('app.color.brand') : $r('app.color.text_secondary')])
+                ? $r('app.color.brand_text') : $r('app.color.text_secondary')])
             Column({ space: $r('app.float.space_xxs') }) {
               Text(entry.name)
                 .fontSize($r('app.float.font_body'))
@@ -995,7 +995,7 @@ export struct FileTransferPage {
             if (this.selected.includes(entry.name)) {
               SymbolGlyph($r('sys.symbol.checkmark'))
                 .fontSize($r('app.float.font_body'))
-                .fontColor([$r('app.color.brand')])
+                .fontColor([$r('app.color.brand_text')])
             }
 
             // The row's own tap enters a directory or selects a file, so the menu gets its own
@@ -1072,10 +1072,10 @@ export struct FileTransferPage {
           Row({ space: $r('app.float.space_tight') }) {
             SymbolGlyph($r('sys.symbol.folder'))
               .fontSize($r('app.float.font_title'))
-              .fontColor([$r('app.color.brand')])
+              .fontColor([$r('app.color.brand_text')])
             Text($r('app.string.files_pick_from_device'))
               .fontSize($r('app.float.font_caption'))
-              .fontColor($r('app.color.brand'))
+              .fontColor($r('app.color.brand_text'))
           }
         }
         .height($r('app.float.control_height'))

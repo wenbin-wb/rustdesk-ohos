@@ -689,7 +689,7 @@ export struct AddressBookTab {
                 Text(this.tagChoiceText(label))
                   .fontSize($r('app.float.font_body_small'))
                   .fontColor(this.isTagChosen(label)
-                    ? $r('app.color.brand')
+                    ? $r('app.color.brand_text')
                     : $r('app.color.text_body'))
                   .maxLines(1)
               }
@@ -885,10 +885,10 @@ export struct AddressBookTab {
           Row({ space: $r('app.float.space_xs') }) {
             Text(filter.label)
               .fontSize($r('app.float.font_caption'))
-              .fontColor($r('app.color.brand'))
+              .fontColor($r('app.color.brand_text'))
             SymbolGlyph($r('sys.symbol.xmark'))
               .fontSize($r('app.float.font_caption'))
-              .fontColor([$r('app.color.brand')])
+              .fontColor([$r('app.color.brand_text')])
           }
           .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md'), top: $r('app.float.space_xs'), bottom: $r('app.float.space_xs') })
           .backgroundColor($r('app.color.bg_subtle'))

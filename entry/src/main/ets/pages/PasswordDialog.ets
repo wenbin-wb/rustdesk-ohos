@@ -77,7 +77,7 @@ export struct PasswordDialog {
       Text(this.targetId)
         .fontSize($r('app.float.font_subtitle'))
         .fontWeight(FontWeight.Medium)
-        .fontColor($r('app.color.brand'))
+        .fontColor($r('app.color.brand_text'))
         .width('100%')
 
       Column({ space: $r('app.float.space_tight') }) {

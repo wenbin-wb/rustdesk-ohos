@@ -3,6 +3,7 @@
 
     { "name": "start_window_background", "value": "#F1F3F5" },
     { "name": "brand", "value": "#0A59F7" },
+    { "name": "brand_text", "value": "#0A59F7" },
     { "name": "on_brand", "value": "#FFFFFF" },
 
     { "name": "bg_page", "value": "#F1F3F5" },

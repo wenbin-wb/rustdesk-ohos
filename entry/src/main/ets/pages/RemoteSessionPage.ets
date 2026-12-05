@@ -3296,7 +3296,7 @@ export struct RemoteSessionPage {
               // The platform's own checkmark rather than a character that looks like one.
               SymbolGlyph($r('sys.symbol.checkmark'))
                 .fontSize($r('app.float.font_body'))
-                .fontColor([$r('app.color.brand')])
+                .fontColor([$r('app.color.brand_text')])
             }
           }
           .width('100%')
@@ -3501,7 +3501,7 @@ export struct RemoteSessionPage {
             if (this.isCurrentResolution(size)) {
               SymbolGlyph($r('sys.symbol.checkmark'))
                 .fontSize($r('app.float.font_body'))
-                .fontColor([$r('app.color.brand')])
+                .fontColor([$r('app.color.brand_text')])
             }
           }
           .width('100%')
@@ -3758,12 +3758,12 @@ export struct RemoteSessionPage {
           Row() {
             Text($r('app.string.codec_auto'))
               .fontSize($r('app.float.font_body'))
-              .fontColor(this.codec === 'auto' ? $r('app.color.brand') : $r('app.color.text_body'))
+              .fontColor(this.codec === 'auto' ? $r('app.color.brand_text') : $r('app.color.text_body'))
               .layoutWeight(1)
             if (this.codec === 'auto') {
               SymbolGlyph($r('sys.symbol.checkmark'))
                 .fontSize($r('app.float.font_body'))
-                .fontColor([$r('app.color.brand')])
+                .fontColor([$r('app.color.brand_text')])
             }
           }
           .width('100%')
@@ -3778,12 +3778,12 @@ export struct RemoteSessionPage {
             Row() {
               Text(this.codecLabelOf(name))
                 .fontSize($r('app.float.font_body'))
-                .fontColor(this.codec === name ? $r('app.color.brand') : $r('app.color.text_body'))
+                .fontColor(this.codec === name ? $r('app.color.brand_text') : $r('app.color.text_body'))
                 .layoutWeight(1)
               if (this.codec === name) {
                 SymbolGlyph($r('sys.symbol.checkmark'))
                   .fontSize($r('app.float.font_body'))
-                  .fontColor([$r('app.color.brand')])
+                  .fontColor([$r('app.color.brand_text')])
               }
             }
             .width('100%')

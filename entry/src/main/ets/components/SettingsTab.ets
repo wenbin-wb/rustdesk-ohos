@@ -402,7 +402,7 @@ export struct SettingsTab {
                 if (this.imageQuality === option.value) {
                   SymbolGlyph($r('sys.symbol.checkmark'))
                     .fontSize($r('app.float.font_body'))
-                    .fontColor([$r('app.color.brand')])
+                    .fontColor([$r('app.color.brand_text')])
                 }
               }
               .width('100%')
@@ -496,7 +496,7 @@ export struct SettingsTab {
                 if (this.themeChoice === option.value) {
                   SymbolGlyph($r('sys.symbol.checkmark'))
                     .fontSize($r('app.float.font_body'))
-                    .fontColor([$r('app.color.brand')])
+                    .fontColor([$r('app.color.brand_text')])
                 }
               }
               .width('100%')
@@ -730,7 +730,7 @@ export struct SettingsTab {
             // A small mark rather than a row of its own: it qualifies the name beside it.
             Text($r('app.string.settings_account_admin'))
               .fontSize($r('app.float.font_caption'))
-              .fontColor($r('app.color.brand'))
+              .fontColor($r('app.color.brand_text'))
               .backgroundColor($r('app.color.status_online_bg'))
               .borderRadius($r('app.float.radius_control'))
               .padding({
