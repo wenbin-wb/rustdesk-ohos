@@ -41,6 +41,19 @@ const PIXEL_FMT_RGBA_8888: c_int = 12;
 /// stream's rate, so this only bounds the latency of noticing one.
 const POLL_INTERVAL: Duration = Duration::from_millis(4);
 
+/// The longest the loop will wait between polls once it has been idle for a while.
+///
+/// Four milliseconds is right for a live picture: the frame it is waiting for may be due now, and
+/// anything slower is visible as lag. But the loop also runs while nothing is arriving at all -- a
+/// peer whose desktop is idle sends nothing, and this thread then woke 250 times a second to find
+/// an empty queue for minutes at a time. On a phone that is a core kept warm for no picture.
+///
+/// So the wait backs off while the queue stays empty. The first empty poll still waits 4ms, which
+/// is what matters: a stream that is running never waits longer than one frame. Only a poll that
+/// finds nothing after an earlier empty poll doubles, so the ramp starts one frame in, not at
+/// connect.
+const POLL_MAX: Duration = Duration::from_millis(32);
+
 /// How often the render loop re-reads which display the core is filling.
 ///
 /// A switch already costs the peer a re-capture, so this only has to be fast enough not to be the
@@ -453,6 +466,8 @@ fn render_loop(session_id: uuid::Uuid, mut display: usize) {
     // The (mode, scale) the picture on screen was converted with. A change can be drawn from the
     // cached frame alone, which is what makes a pinch appear at once and stay sharp.
     let mut drawn_with: (usize, usize) = (usize::MAX, usize::MAX);
+    // Grows while the queue stays empty; see POLL_MAX.
+    let mut idle_wait: Duration = POLL_INTERVAL;
     while RENDERING.load(Ordering::SeqCst) {
         service_pending_destroy();
         // Follow the display the core is actually filling. Switching displays rewrites which index
@@ -480,10 +495,14 @@ fn render_loop(session_id: uuid::Uuid, mut display: usize) {
         // anything, so it does not go stretched-and-blurred and then snap sharp.
         if scale_now != drawn_with && redraw_cached() {
             drawn_with = scale_now;
+            // A repaint is a picture too, and a pinch must not follow a backed-off cadence.
+            idle_wait = POLL_INTERVAL;
         }
         let frame = librustdesk::flutter::ohos_take_rgba(&session_id, display);
         match frame {
             Some(frame) if !frame.data.is_empty() && frame.width > 0 && frame.height > 0 => {
+                // A picture arrived: go straight back to the fast cadence for the next one.
+                idle_wait = POLL_INTERVAL;
                 drawn += 1;
                 if drawn == 1 || drawn % 60 == 0 {
                     log::info!(
@@ -578,9 +597,13 @@ fn render_loop(session_id: uuid::Uuid, mut display: usize) {
                     );
                 }
                 librustdesk::flutter::ohos_recycle_rgba(&session_id, display, frame.data);
-                std::thread::sleep(POLL_INTERVAL);
+                std::thread::sleep(idle_wait);
+                idle_wait = (idle_wait * 2).min(POLL_MAX);
             }
-            _ => std::thread::sleep(POLL_INTERVAL),
+            _ => {
+                std::thread::sleep(idle_wait);
+                idle_wait = (idle_wait * 2).min(POLL_MAX);
+            }
         }
     }
     // Last chance to release a window that detach could not take: from here on this thread is the
