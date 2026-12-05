@@ -279,6 +279,9 @@ export struct AddressBookTab {
     } catch (e) {
       hilog.error(DOMAIN, TAG, 'recent peers unreadable: %{public}s', messageOf(e));
     }
+    // The set a presence answer is matched against. Rebuilt with the lists so a device that has
+    // left the book stops being updated, and so a device that has arrived starts.
+    this.listedIds = new Set(this.allIds());
     this.askWhoIsOnline();
   }
 
@@ -329,26 +332,57 @@ export struct AddressBookTab {
    * what stops this page from having to know what the others care about. The queue hand-off that
    * used to be needed here (mayDrainEvents) is gone with the per-page polling.
    */
+  /**
+   * Every id this page currently lists, as a set.
+   *
+   * Rebuilt whenever the lists are, and used to decide which presence answers belong here: the
+   * answer event carries no idea of who asked, so a page has to recognise its own devices.
+   */
+  private listedIds: Set<string> = new Set();
+
+  /**
+   * Take the presence answer, and only that.
+   *
+   * Returns false rather than true, because another list on the same screen asks about its own
+   * devices and the answer is a single event covering whichever query the server happened to reply
+   * to. Both lists have to see every answer and keep the part that is theirs; taking it here would
+   * leave the recent list showing nothing, or the address book clearing itself when the answer was
+   * about a device it does not list.
+   */
   private onBusEvent(event: string): boolean {
     if (event.indexOf('callback_query_onlines') < 0) {
       return false;
     }
     try {
       const parsed = JSON.parse(event) as OnlineEvent;
-      // Rebuilt rather than merged, so a device that has gone offline since the last answer is
-      // cleared instead of keeping its old state.
+      // Merged rather than rebuilt, and only for the ids this list actually shows. Rebuilding from
+      // every answer would wipe the state of devices the answer did not mention -- and the answer
+      // is about whichever ids were asked about last, which may not be these.
+      const known = this.online;
       const next: Record<string, boolean> = {};
+      for (const id of Object.keys(known)) {
+        next[id] = known[id];
+      }
+      let changed = false;
       for (const id of splitIds(parsed.onlines)) {
-        next[id] = true;
+        if (this.listedIds.has(id) && next[id] !== true) {
+          next[id] = true;
+          changed = true;
+        }
       }
       for (const id of splitIds(parsed.offlines)) {
-        next[id] = false;
+        if (this.listedIds.has(id) && next[id] !== false) {
+          next[id] = false;
+          changed = true;
+        }
       }
-      this.online = next;
+      if (changed) {
+        this.online = next;
+      }
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'could not read presence: %{public}s', messageOf(e));
     }
-    return true;
+    return false;
   }
 
   private visibleGroups(): PeerGroup[] {

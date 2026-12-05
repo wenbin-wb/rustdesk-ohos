@@ -190,25 +190,45 @@ export struct RemoteTab {
    * Returns whether the event was taken; everything else moves on to the next subscriber. The
    * queue hand-off this used to need (mayDrainEvents) went away with the per-page polling.
    */
+  /**
+   * Take the presence answer, and keep the part that is this list's.
+   *
+   * Returns false so the address book, which shares the screen and asks about its own devices, also
+   * sees it. Taking it would leave whichever list ran second with no presence at all -- and the
+   * answer names no asker, so only the ids tell the two apart.
+   */
   private onBusEvent(event: string): boolean {
     if (event.indexOf('callback_query_onlines') < 0) {
       return false;
     }
     try {
       const parsed = JSON.parse(event) as PresenceEvent;
-      // Rebuilt, not merged: a device that went offline must lose its old state.
+      // Merged, not rebuilt: an answer about the address book's devices must not clear this list's
+      // state, and one device going offline must not clear the others.
       const next: Record<string, boolean> = {};
+      for (const id of Object.keys(this.online)) {
+        next[id] = this.online[id];
+      }
+      let changed = false;
       for (const id of splitIds(parsed.onlines)) {
-        next[id] = true;
+        if (next[id] !== true) {
+          next[id] = true;
+          changed = true;
+        }
       }
       for (const id of splitIds(parsed.offlines)) {
-        next[id] = false;
+        if (next[id] !== false) {
+          next[id] = false;
+          changed = true;
+        }
       }
-      this.online = next;
+      if (changed) {
+        this.online = next;
+      }
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'could not read presence: %{public}s', messageOf(e));
     }
-    return true;
+    return false;
   }
 
   private loadLanPeers(): void {
