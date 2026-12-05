@@ -81,6 +81,16 @@ const SHEET_MORE = 'more';
 /** The shell sheet is showing the book chooser. */
 const SHEET_BOOK = 'book';
 
+/**
+ * Which page a password answer is for.
+ *
+ * The transfer and the session share one password dialog -- the core authorises both the same
+ * way -- so the answer has to say which one asked. Before this it did not, and the first file
+ * transfer that needed a password opened a desktop session instead.
+ */
+const ACTION_SESSION = 'session';
+const ACTION_FILE_TRANSFER = 'transfer';
+
 /** One of the lists the address book page can show. */
 interface ViewChoice {
   index: number;
@@ -329,6 +339,23 @@ struct Index {
   @State private sessionPassword: string = '';
 
   /**
+   * Whether the user asked for that password to be remembered.
+   *
+   * Carried to the page rather than acted on here: the password has not been accepted by the peer
+   * yet, and storing it before it has means a typo becomes the remembered password. The session
+   * stores it on the first frame, which is the first evidence it works.
+   */
+  @State private sessionPasswordRemember: boolean = true;
+
+  /**
+   * What the password dialog is being answered for.
+   *
+   * A transfer and a session share the password step, and the dialog does not know which one asked.
+   * Without this, the first transfer that needed a password came back into a desktop session.
+   */
+  @State private pendingAction: string = ACTION_SESSION;
+
+  /**
    * Held as a member, not as a local.
    *
    * This dialog used to be built into a local `const controller` inside the open method. The
@@ -527,6 +554,10 @@ struct Index {
   /** Route a connect request from either tab through the password step. */
   private beginConnect(targetId: string): void {
     this.connectedTargetId = targetId;
+    this.pendingAction = ACTION_SESSION;
+    // A password read from the store is one the user already asked to keep, so nothing is written
+    // again unless they change it in the prompt.
+    this.sessionPasswordRemember = true;
     const config = ConfigManager.getInstance();
     const rawId = idKey(targetId);
     // Stored with the bare id and with the hostname left empty.
@@ -618,6 +649,11 @@ struct Index {
    */
   private beginFileTransfer(targetId: string): void {
     this.connectedTargetId = targetId;
+    this.pendingAction = ACTION_FILE_TRANSFER;
+    // A password already in the store was kept on purpose, so it stays kept. A new one typed into
+    // the prompt is written by the file page, on the peer's first reply -- see
+    // FileTransferPage.rememberAcceptedPassword for why that is the right moment.
+    this.sessionPasswordRemember = true;
     const config = ConfigManager.getInstance();
     const rawId = targetId.replace(/\s+/g, '');
     config.getPeerPassword(rawId).then((saved: string) => {
@@ -655,22 +691,42 @@ struct Index {
     );
   }
 
+  /**
+   * Take the password the dialog collected and open what it was collected for.
+   *
+   * Nothing is stored here, deliberately. This password has not been verified by anyone yet: the
+   * core only finds out whether it is right when the session dials the peer, and that answer comes
+   * back on the session page. Saving it now meant a typo was written to the store, and since the
+   * connect flow reads its password from that same store, the next attempt used the typo instead
+   * of asking -- so a user who corrected their password was still rejected with the old one.
+   *
+   * The session page stores it once the picture arrives (`rememberAcceptedPassword`), and the
+   * file page does the same when the peer first describes itself -- both are the first moment
+   * anything is known about whether the password works. So "remember" is not acted on here: it is
+   * passed down through `sessionPasswordRemember`, together with the password.
+   *
+   * Unticking it is acted on here, though: that is a user saying "stop keeping this", and there is
+   * nothing to verify before forgetting one.
+   *
+   * The destination is also chosen here rather than assumed: a transfer that needed a password
+   * used to come back into a desktop session, because this opened a session unconditionally.
+   */
   private handlePasswordVerified(password: string, remember: boolean): void {
-    const config = ConfigManager.getInstance();
-    const rawId = this.connectedTargetId.replace(/\s+/g, '');
     // Hand the password to the session: the core needs it to authorise the connection, and this
     // is the only place it is available in clear.
     this.sessionPassword = password;
-    const save = remember
-      ? config.savePeerPassword(rawId, password)
-      : config.removePeerPassword(rawId);
-    save.then(() => {
+    this.sessionPasswordRemember = remember;
+    if (!remember) {
+      const rawId = this.connectedTargetId.replace(/\s+/g, '');
+      ConfigManager.getInstance().removePeerPassword(rawId).catch((e: Object) => {
+        hilog.warn(DOMAIN, TAG, 'could not forget the peer password: %{public}s', messageOf(e));
+      });
+    }
+    if (this.pendingAction === ACTION_FILE_TRANSFER) {
+      this.setFileTransferOpen(true);
+    } else {
       this.setSessionOpen(true);
-    }).catch((e: Object) => {
-      hilog.error(DOMAIN, TAG, 'could not store the peer password: %{public}s', messageOf(e));
-      // The password was accepted; only remembering it failed, so continue into the session.
-      this.setSessionOpen(true);
-    });
+    }
   }
 
   private async handleLogout(): Promise<void> {
@@ -701,6 +757,7 @@ struct Index {
         FileTransferPage({
           targetId: this.connectedTargetId,
           password: this.sessionPassword,
+          rememberPassword: this.sessionPasswordRemember,
           onExit: () => {
             this.setFileTransferOpen(false);
           }
@@ -712,6 +769,7 @@ struct Index {
         RemoteSessionPage({
           targetId: this.connectedTargetId,
           password: this.sessionPassword,
+          rememberPassword: this.sessionPasswordRemember,
           onDisconnect: () => {
             this.setSessionOpen(false);
           },

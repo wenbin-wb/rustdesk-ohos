@@ -615,6 +615,35 @@ pub fn session_login(
     }
 }
 
+/// Whether the peer with two-step verification offers "trust this device".
+///
+/// False when the peer does not offer it, in which case a "trust this device" checkbox in the
+/// prompt would be a control that moves and changes nothing.
+#[napi(js_name = "sessionGetEnableTrustedDevices")]
+pub fn session_get_enable_trusted_devices(session_id: String) -> bool {
+    match parse_session(&session_id) {
+        Some(id) => librustdesk::flutter_ffi::session_get_enable_trusted_devices(id).0,
+        None => false,
+    }
+}
+
+/// Answer a session's second-factor challenge.
+///
+/// A separate channel from `sessionLogin`, and not interchangeable with it: the peer that wants a
+/// code has already accepted the password, and the code travels in its own message. Sending it as
+/// a password fails every time -- the peer compares it against the password it already has, and
+/// the attempt ends there. The core has always had this entry point; the bridge simply never
+/// exposed it, which made a peer with two-step verification impossible to reach.
+///
+/// `trustThisDevice` asks the peer to remember this machine's hardware id so the code is not
+/// needed again; the core only honours it when the peer has trusted devices enabled.
+#[napi(js_name = "sessionSend2fa")]
+pub fn session_send_2fa(session_id: String, code: String, trust_this_device: bool) {
+    if let Some(session_id) = parse_session(&session_id) {
+        librustdesk::flutter_ffi::session_send2fa(session_id, code, trust_this_device);
+    }
+}
+
 /// Close a session and forget it, so the same id can be used again.
 #[napi(js_name = "sessionClose")]
 pub fn session_close(session_id: String) {

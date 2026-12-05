@@ -17,6 +17,7 @@ import { ClipboardBridge } from '../platform/ClipboardBridge';
 import { ConfigManager } from '../platform/ConfigStorage';
 import {
   sessionAdd, sessionStart, sessionClose, sessionLogin, drawnScalePercent,
+  sessionSend2fa, sessionGetEnableTrustedDevices,
   forgetSession,
   getConnectStatus, getLastRemoteId, translateCore, DisplaySize
 } from '../platform/RustDeskBridge';
@@ -39,6 +40,15 @@ import { EventBus } from '../common/event-bus';
 const DOMAIN = 0x0000;
 const EVENT_OWNER = 'session';
 const TAG = 'RustDeskSession';
+
+/**
+ * Which kind of answer the prompt is collecting.
+ *
+ * Two strings rather than a boolean so the field can hold one and the sheet can name it in a log
+ * line without a translation step.
+ */
+const PROMPT_PASSWORD = 'password';
+const PROMPT_2FA = '2fa';
 
 /**
  * How often the core's queued events are drained.
@@ -426,6 +436,24 @@ interface SessionOption {
 
 interface CoreMessage {
   text: string;
+  /**
+   * The core's own title for the message, translated.
+   *
+   * It is the half that says *why*. The core sends a challenge as
+   * `msgbox("re-input-password", err, "Do you want to enter again?", "")` -- title "Wrong
+   * Password", text "Do you want to enter again?" -- and this page used to keep only the text, so
+   * a user whose password was rejected saw the question and never the reason. Empty when the core
+   * sent none.
+   */
+  title: string;
+  /**
+   * The same title before translation -- the core's own English wording.
+   *
+   * Needed because the translated form cannot be branched on: a locale may translate two
+   * different titles to the same text, and the second-factor challenge carries two of them
+   * ("2FA Required" and "Wrong 2FA Code") under one type.
+   */
+  rawTitle: string;
   isError: boolean;
   /**
    * What the core calls this message.
@@ -470,6 +498,14 @@ export struct RemoteSessionPage {
   @Prop password: string = '';
   /** True when the password is the peer's one-time password rather than its permanent one. */
   @Prop passwordIsShared: boolean = false;
+  /**
+   * Whether the accepted password should be kept for the next connection.
+   *
+   * The dialog's "remember" box lives a page above this one, and this is the only place that knows
+   * when the password has actually worked -- so the answer is carried down rather than acted on
+   * when the box is ticked. A one-time password is never kept, whatever the box says.
+   */
+  @Prop rememberPassword: boolean = true;
   onDisconnect?: () => void;
   /**
    * Open a file transfer to this peer.
@@ -541,6 +577,27 @@ export struct RemoteSessionPage {
   private submittedPassword: string = '';
   /** What the core asked, shown above the field. */
   @State private promptQuestion: string = '';
+  /**
+   * The core's own title for the challenge, shown as the reason.
+   *
+   * The question alone ("Do you want to enter again?") never said why the password was wanted
+   * again; this is the core's answer ("密码错误"), and it is what the prompt is really about.
+   */
+  @State private promptReason: string = '';
+  /**
+   * What kind of challenge is being answered: a password, or a second factor.
+   *
+   * The two go to different core channels. A code sent as a password is compared against the
+   * password the peer already has and fails every time, which is what a peer with two-step
+   * verification did before this distinguished the two.
+   */
+  @State private promptKind: string = PROMPT_PASSWORD;
+  /** Whether the peer offers to remember this device after a second factor; asked once per prompt. */
+  @State private promptCanTrustDevice: boolean = false;
+  /** Whether the user asked to be remembered for it. */
+  @State private promptTrustDevice: boolean = false;
+  /** How many attempts this connection has made, so the user can see it is not their imagination. */
+  @State private promptAttempts: number = 0;
   @State private passwordInput: string = '';
   /** Whether the alternative codecs have been asked for, so an empty answer is not re-asked. */
   private codecsAsked: boolean = false;
@@ -878,6 +935,9 @@ export struct RemoteSessionPage {
     this.firstFrame = false;
     this.statusReported = false;
     this.statusIsError = false;
+    // A new attempt, so the challenge count starts over: leaving it would have the retry's first
+    // prompt say "第 3 次尝试" about a connection that has not been tried yet.
+    this.promptAttempts = 0;
     this.report($r('app.string.session_connecting'), false);
     // A fresh render loop: the old one exited when the session closed.
     // A new render loop: the old one exited when the session closed. The surface is still bound to
@@ -1078,6 +1138,10 @@ export struct RemoteSessionPage {
           // that text is the key into its own language tables. Everything it produces goes through
           // the same lookup, which is what the Flutter client does.
           text: translateCore(box.text ?? ''),
+          // Kept as well, and for a password challenge it is the useful half: the text is the
+          // question ("Do you want to enter again?"), the title is the answer ("Wrong Password").
+          title: translateCore(box.title ?? ''),
+          rawTitle: box.title ?? '',
           isError: box.type === 'error',
           type: box.type ?? ''
         };
@@ -1085,7 +1149,9 @@ export struct RemoteSessionPage {
     } catch (e) {
       // Not JSON: fall through and show the event itself.
     }
-    return event.length > 0 ? { text: event, isError: false, type: '' } : null;
+    return event.length > 0
+      ? { text: event, title: '', rawTitle: '', isError: false, type: '' }
+      : null;
   }
 
   /**
@@ -1103,6 +1169,31 @@ export struct RemoteSessionPage {
       || type === 'terminal-admin-login-password';
   }
 
+  /** Which channel a challenge is answered on; see PROMPT_PASSWORD. */
+  private challengeKind(type: string): string {
+    return type === 'input-2fa' ? PROMPT_2FA : PROMPT_PASSWORD;
+  }
+
+  /** Whether the prompt is collecting a second factor rather than a password. */
+  private promptIsSecondFactor(): boolean {
+    return this.promptKind === PROMPT_2FA;
+  }
+
+  /**
+   * Whether this challenge is the peer saying the last answer was wrong.
+   *
+   * Decided before translation, on the core's own wording, because that is the only thing that
+   * separates the two second-factor challenges: both arrive as `input-2fa`, and the title is
+   * either "2FA Required" (the first ask) or "Wrong 2FA Code" (the rejection). The password side
+   * needs no such test -- `re-input-password` only ever means "wrong password".
+   *
+   * The other challenges are the peer asking for the first time, where the title is simply
+   * "需要密码" and colouring it as a failure would announce a mistake the user has not made.
+   */
+  private isRejection(type: string, rawTitle: string): boolean {
+    return type === 're-input-password' || rawTitle === 'Wrong 2FA Code';
+  }
+
   /**
    * Store the password that just worked, so the next connection does not ask again.
    *
@@ -1117,6 +1208,11 @@ export struct RemoteSessionPage {
       return;
     }
     this.submittedPassword = '';
+    // A one-time password is for one connection by definition; writing it to the store would make
+    // the next attempt present a code the peer has already retired.
+    if (!this.rememberPassword || this.passwordIsShared) {
+      return;
+    }
     const id = this.rawTarget();
     if (id.length === 0) {
       return;
@@ -1127,7 +1223,7 @@ export struct RemoteSessionPage {
   }
 
   /**
-   * Ask for a password and send it to the core.
+   * Ask for a password -- or a second factor -- and send it to the core.
    *
    * A dialog rather than an inline field because this is a modal step in connecting: the session is
    * paused until it is answered, and it can arrive at any point after the connection is made --
@@ -1135,10 +1231,22 @@ export struct RemoteSessionPage {
    *
    * The prompt is opened from the poll, so it is guarded: an exception here would kill the poll and
    * with it every later event.
+   *
+   * The challenge's title is the half worth showing: the text is the question
+   * ("Do you want to enter again?"), the title is why ("密码错误"). It used to be dropped, so a
+   * rejected password looked exactly like a first ask.
    */
-  private openPasswordPrompt(question: string): void {
-    this.promptQuestion = question;
+  private openPasswordPrompt(challenge: CoreMessage): void {
+    this.promptKind = this.challengeKind(challenge.type);
+    // Shown in danger colour only when the peer is rejecting an answer, not when it is asking for
+    // one. The first `input-2fa` and the first `input-password` both have a reassuring title.
+    this.promptReason = this.isRejection(challenge.type, challenge.rawTitle) ? challenge.title : '';
+    this.promptQuestion = challenge.text;
+    this.promptAttempts += 1;
     this.passwordInput = '';
+    this.promptTrustDevice = false;
+    this.promptCanTrustDevice = this.promptKind === PROMPT_2FA
+      && sessionGetEnableTrustedDevices(this.sessionId);
     this.passwordPromptOpen = true;
     // The sheet is what actually shows the prompt, and it is driven by `activeSheet`. Setting only
     // the flag above left the challenge invisible: the peer waited for an answer, nothing asked for
@@ -1148,29 +1256,70 @@ export struct RemoteSessionPage {
   }
 
   /**
-   * Send the typed password and close the prompt.
+   * Send the typed answer and close the prompt.
+   *
+   * Two channels, not one: a password goes through `sessionLogin`, a second factor through
+   * `sessionSend2fa`. The peer that asks for a code has already accepted the password, and it
+   * checks the code against its own second factor -- sending it as a password fails every time,
+   * which is what made a peer with two-step verification unreachable.
    *
    * The password is held until the session confirms it worked, and only then stored. Storing it on
    * submission would remember a wrong one, and this app reads the password from its own store on
    * every connect -- so a password that reached the core but never reached that store is asked for
    * again on the next connection, however many times the user types it.
+   *
+   * No trim on the answer: a password may legitimately begin or end with a space, and silently
+   * editing what the user typed is how a correct password gets rejected. Only the emptiness test
+   * ignores surrounding whitespace, so a field of spaces does not submit.
    */
   private submitPassword(): void {
-    const password = this.passwordInput.trim();
-    if (password.length === 0) {
+    const answer = this.passwordInput;
+    if (answer.trim().length === 0) {
       return;
     }
-    this.submittedPassword = password;
+    if (this.promptKind === PROMPT_2FA) {
+      // Not held for storage: a second factor is not a password and remembering it as one would
+      // overwrite the real one on the next successful connect.
+      this.passwordPromptOpen = false;
+      this.activeSheet = 'none';
+      try {
+        sessionSend2fa(this.sessionId, answer, this.promptTrustDevice);
+      } catch (e) {
+        hilog.error(DOMAIN, TAG, 'could not send the second factor: %{public}s', messageOf(e));
+        this.fail($r('app.string.session_error_password'));
+      }
+      return;
+    }
+    this.submittedPassword = answer;
     this.passwordPromptOpen = false;
     // The sheet is bound to `activeSheet`, not to `passwordPromptOpen`: clearing only the flag left it
     // on screen with the answer already sent, covering the desktop the user had just unlocked.
     this.activeSheet = 'none';
     try {
-      sessionLogin(this.sessionId, password, true);
+      sessionLogin(this.sessionId, answer, true);
     } catch (e) {
       hilog.error(DOMAIN, TAG, 'could not send the password: %{public}s', messageOf(e));
       this.fail($r('app.string.session_error_password'));
     }
+  }
+
+  /**
+   * Abandon the challenge.
+   *
+   * Closing the prompt without answering used to leave the core waiting forever: the session
+   * looked connected, nothing moved, and the only way out was the system back gesture. The core has
+   * no "cancel the login" call, so the honest answer is to end the session and say so -- a session
+   * that cannot proceed is not a session.
+   */
+  private cancelPrompt(): void {
+    this.passwordPromptOpen = false;
+    this.activeSheet = 'none';
+    this.passwordInput = '';
+    this.submittedPassword = '';
+    // The dialog that asks "reconnect or leave" already exists for a dropped peer; a session
+    // stopped at a prompt is the same situation with a different cause, so it gets the same one.
+    this.disconnectReason = $r('app.string.session_password_cancelled');
+    this.disconnectedOpen = true;
   }
 
   /**
@@ -1255,7 +1404,7 @@ export struct RemoteSessionPage {
         // is what this did -- leaves the user looking at a session that has quietly stopped,
         // with the core's own question on screen and no way to answer it. The prompt is opened
         // instead.
-        this.openPasswordPrompt(message.text);
+        this.openPasswordPrompt(message);
       } else {
         this.report(message.text, message.isError);
       }
@@ -2506,10 +2655,14 @@ export struct RemoteSessionPage {
       onDisappear: () => {
         const closing = this.activeSheet;
         this.activeSheet = 'none';
-        // The password prompt is the core waiting for an answer; the flag is what the event poll
-        // reads, so dismissing it has to clear that too.
-        if (closing === 'password') {
-          this.passwordPromptOpen = false;
+        // The password prompt is the core waiting for an answer, so dismissing it is not the same
+        // as closing a panel: it leaves a session that looks connected and can never proceed.
+        //
+        // Only when the flag is still set, though -- that is what tells a dismissal by the user
+        // apart from this page closing the sheet itself after an answer. submitPassword and
+        // cancelPrompt both clear the flag first, so they do not land here.
+        if (closing === 'password' && this.passwordPromptOpen) {
+          this.cancelPrompt();
         }
       }
     })
@@ -2523,14 +2676,34 @@ export struct RemoteSessionPage {
    */
   @Builder
   private buildPasswordPrompt() {
+    // One prompt for both challenges because they share everything but the wording: the core
+    // pauses the session for either, and the answer goes to a different channel -- see submitPassword.
     Column({ space: $r('app.float.space_lg') }) {
-      Text($r('app.string.dialog_password_title'))
+      Text(this.promptIsSecondFactor() ? $r('app.string.session_prompt_2fa_title')
+        : $r('app.string.dialog_password_title'))
         .fontSize($r('app.float.font_title'))
         .fontWeight(FontWeight.Bold)
         .fontColor($r('app.color.text_title'))
         .width('100%')
         // Clears the sheet's own close control.
         .padding({ top: $r('app.float.sheet_top_inset') })
+
+      // The core's own title, in danger colour only when it is a rejection. This is the line the
+      // user was missing: the question below says nothing about why they are being asked again.
+      if (this.promptReason.length > 0) {
+        Row({ space: $r('app.float.space_sm') }) {
+          SymbolGlyph($r('sys.symbol.exclamationmark_circle'))
+            .fontSize($r('app.float.font_body'))
+            .fontColor([$r('app.color.danger')])
+          Text(this.promptReason)
+            .fontSize($r('app.float.font_body'))
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.danger'))
+            .layoutWeight(1)
+        }
+        .width('100%')
+        .accessibilityGroup(true)
+      }
 
       if (this.promptQuestion.length > 0) {
         Text(this.promptQuestion)
@@ -2539,8 +2712,13 @@ export struct RemoteSessionPage {
           .width('100%')
       }
 
-      TextInput({ placeholder: $r('app.string.dialog_password_placeholder'), text: this.passwordInput })
-        .type(InputType.Password)
+      TextInput({
+        placeholder: this.promptIsSecondFactor() ? $r('app.string.session_prompt_2fa_hint')
+          : $r('app.string.dialog_password_placeholder'),
+        text: this.passwordInput
+      })
+        // A code is read back to the user, so it is not masked; a password is.
+        .type(this.promptIsSecondFactor() ? InputType.Normal : InputType.Password)
         .height($r('app.float.field_height'))
         .fontSize($r('app.float.font_subtitle'))
         .borderRadius($r('app.float.radius_control'))
@@ -2553,6 +2731,34 @@ export struct RemoteSessionPage {
           this.submitPassword();
         })
 
+      // Only when the peer offers it: a checkbox that moves and changes nothing is worse than its
+      // absence, and the peer may not have trusted devices enabled at all.
+      if (this.promptIsSecondFactor() && this.promptCanTrustDevice) {
+        Row() {
+          Checkbox({ name: 'trust', group: 'pwd' })
+            .select(this.promptTrustDevice)
+            .selectedColor($r('app.color.brand'))
+            .onChange((value: boolean) => {
+              this.promptTrustDevice = value;
+            })
+          Text($r('app.string.session_prompt_2fa_trust'))
+            .fontSize($r('app.float.font_caption'))
+            .fontColor($r('app.color.text_body'))
+            .margin({ left: 4 })
+            .layoutWeight(1)
+        }
+        .width('100%')
+      }
+
+      // Visible only from the second attempt on: on the first ask it would say "第 1 次尝试", which
+      // is noise on a screen whose job is to get one answer.
+      if (this.promptAttempts > 1) {
+        Text($r('app.string.session_prompt_attempts', this.promptAttempts))
+          .fontSize($r('app.float.font_caption'))
+          .fontColor($r('app.color.text_hint'))
+          .width('100%')
+      }
+
       Row({ space: $r('app.float.space_md') }) {
         Button($r('app.string.common_cancel'))
           .layoutWeight(1)
@@ -2561,11 +2767,9 @@ export struct RemoteSessionPage {
           .fontColor($r('app.color.text_body'))
           .borderRadius($r('app.float.radius_control'))
           .onClick(() => {
-            // The sheet is bound to `activeSheet`, not to `passwordPromptOpen`. Clearing only the
-            // latter left the panel open on screen with nothing to answer -- the same bug the
-            // submit path had before it was fixed, on the path nobody clicked second.
-            this.passwordPromptOpen = false;
-            this.activeSheet = 'none';
+            // The core has no "cancel the login" call and will wait forever, so cancelling means
+            // ending the session rather than leaving a connection that looks up and is dead.
+            this.cancelPrompt();
           })
 
         Button($r('app.string.common_confirm'))

@@ -73,6 +73,10 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Remember password", "记住密码"),
         ("Wrong Password", "密码错误"),
         ("Do you want to enter again?", "是否要再次输入？"),
+        // The second-factor challenge. Its type is `input-2fa` and its title is one of these two;
+        // without an entry the title reaches the prompt as raw English on a Chinese device.
+        ("2FA Required", "需要双重认证"),
+        ("Wrong 2FA Code", "双重认证代码错误"),
         ("Connection Error", "连接错误"),
         ("Error", "错误"),
         ("Reset by the peer", "连接被对方关闭"),

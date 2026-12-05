@@ -113,6 +113,16 @@ interface RustDeskNative {
   sessionLogin(sessionId: string, osUsername: string, osPassword: string, password: string,
     remember: boolean): void;
   /**
+   * Answer a second-factor challenge.
+   *
+   * Not a password, and not a substitute for {@link sessionLogin}: the peer that asks for a code
+   * has already accepted the password, and the code travels in its own message. See
+   * `sessionSend2fa` below.
+   */
+  sessionSend2fa(sessionId: string, code: string, trustThisDevice: boolean): void;
+  /** Whether the peer offers "trust this device" for the code above. */
+  sessionGetEnableTrustedDevices(sessionId: string): boolean;
+  /**
    * Translate a text the core produced.
    *
    * The core does not translate its own messages: it sends them in English, which doubles as the
@@ -629,6 +639,36 @@ export function sessionClose(sessionId: string): void {
 export function sessionLogin(sessionId: string, password: string, remember: boolean): void {
   // The OS account fields belong to the peer's own login screen, which this client does not drive.
   native.sessionLogin(sessionId, '', '', password, remember);
+}
+
+/**
+ * Answer the peer's second-factor challenge with a code.
+ *
+ * The peer that asks for this has already accepted the password, and it verifies the code against
+ * its own second factor -- not against the password. Sending a code through {@link sessionLogin}
+ * therefore fails every time, which is what made a peer with two-step verification unreachable.
+ *
+ * `trustThisDevice` asks the peer to remember this machine, so the next connection skips the code;
+ * the peer only honours it when it offers the option, which is what
+ * {@link sessionGetEnableTrustedDevices} answers.
+ */
+export function sessionSend2fa(sessionId: string, code: string, trustThisDevice: boolean): void {
+  native.sessionSend2fa(sessionId, code, trustThisDevice);
+}
+
+/**
+ * Whether the peer offers to remember this device after a second factor.
+ *
+ * Read through a guard: it is only ever called to decide whether to draw a checkbox, and a peer
+ * that has not got that far -- or a bridge that cannot answer -- should hide the option rather
+ * than take the session down.
+ */
+export function sessionGetEnableTrustedDevices(sessionId: string): boolean {
+  try {
+    return native.sessionGetEnableTrustedDevices(sessionId);
+  } catch (e) {
+    return false;
+  }
 }
 
 /**

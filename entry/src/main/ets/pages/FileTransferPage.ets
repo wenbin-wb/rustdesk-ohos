@@ -12,6 +12,7 @@ import {
   sessionClose, sessionStart, nextTransferJobId, getHomeDir,
 } from '../platform/RustDeskBridge';
 import { messageOf } from '../common/errors';
+import { ConfigManager } from '../platform/ConfigStorage';
 import { EventBus } from '../common/event-bus';
 import { newUuid } from '../common/uuid';
 import { common } from '@kit.AbilityKit';
@@ -131,6 +132,14 @@ function formatSize(bytes: number): string {
 export struct FileTransferPage {
   @Prop targetId: string = '';
   @Prop password: string = '';
+  /**
+   * Whether to keep the password once the peer has accepted it.
+   *
+   * Handed in rather than decided here: the user ticks the box in the shared password dialog, and
+   * a transfer can also start with a password already in the store, in which case there is nothing
+   * to ask. See rememberAcceptedPassword.
+   */
+  @Prop rememberPassword: boolean = true;
   onExit: () => void = () => {};
 
   /** The core's handle for this transfer. */
@@ -175,6 +184,8 @@ export struct FileTransferPage {
    */
   private pendingPick: boolean = false;
   private localPath: string = '';
+  /** Whether the accepted password has already been written, so a second connection does not repeat it. */
+  private passwordRemembered: boolean = false;
 
   aboutToAppear(): void {
     this.openSession();
@@ -262,6 +273,32 @@ export struct FileTransferPage {
     this.busy = false;
   }
 
+  /**
+   * Keep the password the peer has just accepted.
+   *
+   * Called from `peer_info`, which is the first thing the peer sends once the login has succeeded
+   * -- so this is the first instant at which the password is known to be right. Storing it at the
+   * dialog instead is what left a typo in the store, and the connect flow reads its password from
+   * there, so the next attempt used the typo rather than asking.
+   *
+   * Not promised: the peer answers once per connection, so this runs once. The flag stops a
+   * reconnect from writing the same value again.
+   */
+  private rememberAcceptedPassword(): void {
+    if (this.passwordRemembered || !this.rememberPassword) {
+      return;
+    }
+    this.passwordRemembered = true;
+    const password = this.password;
+    const id = this.targetId.replace(/\s+/g, '');
+    if (password.length === 0 || id.length === 0) {
+      return;
+    }
+    ConfigManager.getInstance().savePeerPassword(id, password).catch((e: Object) => {
+      hilog.warn(DOMAIN, TAG, 'could not store the peer password: %{public}s', messageOf(e));
+    });
+  }
+
   /** A routine status update. It does not paint over a failure the user has not acted on yet. */
   private setStatus(message: ResourceStr): void {
     if (this.statusIsError) {
@@ -293,6 +330,10 @@ export struct FileTransferPage {
       // Needed before anything is sent: the destination path is written the way the peer writes
       // paths, and a Windows peer needs backslashes this device would never produce.
       this.peerPlatform = parsed.platform ?? '';
+      // The same event is the first proof the password was accepted: the peer only describes
+      // itself once the login has gone through. That makes it this page's equivalent of the
+      // session's first frame, and the only correct moment to keep the password.
+      this.rememberAcceptedPassword();
       return true;
     }
     if (parsed.name === 'file_dir') {

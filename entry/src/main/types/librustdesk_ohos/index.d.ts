@@ -114,6 +114,11 @@ export const sessionClose: (sessionId: string) => void;
 // waits for this before going further.
 export const sessionLogin: (sessionId: string, osUsername: string, osPassword: string,
   password: string, remember: boolean) => void;
+// Answers the peer's second-factor challenge. A different channel from sessionLogin: the code is
+// not a password, and sending it as one fails every time.
+export const sessionSend2fa: (sessionId: string, code: string, trustThisDevice: boolean) => void;
+// Whether the peer offers "trust this device" for the code above.
+export const sessionGetEnableTrustedDevices: (sessionId: string) => boolean;
 export const pollUiEvents: () => string;
 
 // Video surface. The XComponent hands out a surface and Rust writes frames into it directly, so
