@@ -997,6 +997,21 @@ export struct FileTransferPage {
                 .fontSize($r('app.float.font_body'))
                 .fontColor([$r('app.color.brand')])
             }
+
+            // The row's own tap enters a directory or selects a file, so the menu gets its own
+            // target at the end of the row. Bound to the whole ListItem it competed with the tap
+            // for the same gesture -- a light touch sometimes opened the menu instead of entering
+            // the folder, and a long press did nothing at all. Same arrangement as PeerCard.
+            //
+            // The box is a full touch target; the glyph alone would be about 28vp.
+            SymbolGlyph($r('sys.symbol.dot_grid_1x2'))
+              .fontSize($r('app.float.font_title'))
+              .fontColor([$r('app.color.text_secondary')])
+              .height($r('app.float.control_height'))
+              .padding({ left: $r('app.float.space_sm'), right: $r('app.float.space_sm') })
+              .bindMenu(this.entryMenu(entry))
+              .accessibilityText($r('app.string.files_entry_actions'))
+              .flexShrink(0)
           }
           .width('100%')
           .padding({ left: 16, right: 16, top: 10, bottom: 10 })
@@ -1004,9 +1019,6 @@ export struct FileTransferPage {
         .onClick(() => {
           this.activate(entry);
         })
-        // What can be done to one entry, in the platform's own menu rather than a row of buttons
-        // that would crowd out the name it belongs to.
-        .bindMenu(this.entryMenu(entry))
       }, (entry: FileEntry) => entry.name)
 
       if (this.entries.length === 0) {

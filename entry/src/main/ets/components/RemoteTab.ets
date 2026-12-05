@@ -13,11 +13,12 @@
 
 import { SectionCard } from './SectionCard';
 import { PeerCard } from './PeerCard';
-import { ChipGroup, ChipGroupItemOptions } from '@kit.ArkUI';
+import { ChipGroup, ChipGroupItemOptions, promptAction } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { scanBarcode, scanCore } from '@kit.ScanKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { getMyId, LanPeer, getLanPeerList } from '../platform/RustDeskBridge';
+import { ClipboardBridge } from '../platform/ClipboardBridge';
 import { ConfigManager, StoredPeer } from '../platform/ConfigStorage';
 import {
   loadStoredPeers, StoredPeerInfo, loadAddressBook, AddressBook, AbPeer,
@@ -34,6 +35,14 @@ const TAG = 'RustDeskRemote';
 
 /** How often the server is asked which listed devices are online. */
 const ONLINE_POLL_MS = 15000;
+/**
+ * How often the device ID is re-read while the core has not given one yet.
+ *
+ * The core answers it once it has started; on a cold start the page is built first, and there is
+ * nothing to wait for but time. Two seconds is short enough that the field fills in while the user
+ * is still looking at it, and the timer stops on the first answer.
+ */
+const ID_RETRY_MS = 2000;
 /**
  * This tab's name on the event bus.
  *
@@ -125,6 +134,8 @@ export struct RemoteTab {
    */
   @State private online: Record<string, boolean> = {};
   private onlineTimerId: number = -1;
+  /** Re-reads the device ID until the core answers; see loadDeviceIdentity. */
+  private idRetryTimer: number = -1;
   /** The rename/note dialog, rebuilt per open so it captures the device being edited. */
   private editDialog: CustomDialogController | null = null;
   private editTargetId: string = '';
@@ -158,6 +169,7 @@ export struct RemoteTab {
       this.onlineTimerId = -1;
     }
     EventBus.getInstance().unsubscribe(PRESENCE_OWNER);
+    this.stopIdRetry();
   }
 
   /** Ask the server which of the listed devices are up. The answer arrives as an event. */
@@ -261,10 +273,36 @@ export struct RemoteTab {
   private loadDeviceIdentity(): void {
     try {
       this.myId = getMyId();
-      } catch (e) {
+    } catch (e) {
       hilog.warn(DOMAIN, TAG, 'device identity unavailable: %{public}s', messageOf(e));
       this.myId = '';
-      }
+    }
+    // The core answers this correctly only once it has finished starting, and it is read from
+    // aboutToAppear -- on a cold start that is before it is ready, and this used to be the only
+    // read there was, so the ID stayed empty for the life of the page. Retried on the LAN timer's
+    // cadence, and stopped as soon as there is an answer.
+    if (this.myId.length === 0 && this.idRetryTimer === -1) {
+      this.idRetryTimer = setInterval(() => {
+        let id = '';
+        try {
+          id = getMyId();
+        } catch (e) {
+          // Still not up; the next tick tries again.
+        }
+        if (id.length > 0) {
+          this.myId = id;
+          this.stopIdRetry();
+        }
+      }, ID_RETRY_MS);
+    }
+  }
+
+  /** Stop asking for the ID once it has arrived, or when the page goes away. */
+  private stopIdRetry(): void {
+    if (this.idRetryTimer !== -1) {
+      clearInterval(this.idRetryTimer);
+      this.idRetryTimer = -1;
+    }
   }
 
   /**
@@ -457,10 +495,90 @@ export struct RemoteTab {
 
   build() {
     Column({ space: $r('app.float.space_md') }) {
+      this.buildThisDeviceCard()
       this.buildConnectCard()
       this.buildPeersCard()
     }
     .width('100%')
+  }
+
+  /**
+   * This device, and its ID.
+   *
+   * Only the ID. There used to be a card headed "本机共享与受控" with a green "服务运行中" dot, a
+   * one-time password and a QR code -- for a peer to connect here. None of it can happen: the
+   * core's screen capture and input injection are both absent on HarmonyOS (every implementation
+   * in display_service.rs and input_service.rs is behind `not(target_env = "ohos")`), so this
+   * device cannot be controlled. Showing a password for a door that does not exist invites the
+   * user to hand it to someone and then wonder why nothing appears.
+   *
+   * What is left is the one thing that is true and useful: the ID is what the other side needs to
+   * reach this client, and a user reading it aloud or retyping it on another machine wants it
+   * copied, so a tap does that.
+   */
+  @Builder
+  private buildThisDeviceCard() {
+    SectionCard({ title: $r('app.string.home_this_device_title') }) {
+      Column({ space: $r('app.float.space_xs') }) {
+        Text($r('app.string.home_this_device_id_label'))
+          .fontSize($r('app.float.font_caption'))
+          .fontColor($r('app.color.text_secondary'))
+          .width('100%')
+
+        Row({ space: $r('app.float.space_sm') }) {
+          Text(this.myId.length > 0 ? formatId(this.myId) : this.loadingIdLabel())
+            .fontSize($r('app.float.font_title'))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.myId.length > 0 ? $r('app.color.text_title') : $r('app.color.text_hint'))
+            .layoutWeight(1)
+            .copyOption(CopyOptions.LocalDevice)
+
+          if (this.myId.length > 0) {
+            Button({ type: ButtonType.Normal, stateEffect: true }) {
+              SymbolGlyph($r('sys.symbol.doc'))
+                .fontSize($r('app.float.font_body'))
+                .fontColor([$r('app.color.brand')])
+            }
+            .width($r('app.float.touch_target_min'))
+            .height($r('app.float.touch_target_min'))
+            .backgroundColor(Color.Transparent)
+            .accessibilityText($r('app.string.home_copy_id'))
+            .onClick(() => {
+              this.copyMyId();
+            })
+          }
+        }
+        .width('100%')
+
+        // Said plainly rather than implied by the absence of controls: a user who expects to be
+        // controlled will look for the settings, and this is the answer.
+        Text($r('app.string.home_this_device_note'))
+          .fontSize($r('app.float.font_caption'))
+          .fontColor($r('app.color.text_hint'))
+          .width('100%')
+      }
+      .width('100%')
+    }
+  }
+
+  /** The placeholder while the core has not answered yet; see loadDeviceIdentity. */
+  private loadingIdLabel(): ResourceStr {
+    return $r('app.string.home_id_loading');
+  }
+
+  /** Put this device's ID on the clipboard, and say so. */
+  private copyMyId(): void {
+    if (this.myId.length === 0) {
+      return;
+    }
+    ClipboardBridge.getInstance().setText(this.myId).then((ok: boolean) => {
+      promptAction.showToast({
+        message: ok ? $r('app.string.home_copy_id_done') : $r('app.string.home_copy_id_failed')
+      });
+    }).catch((e: Object) => {
+      hilog.warn(DOMAIN, TAG, 'could not copy the device id: %{public}s', messageOf(e));
+      promptAction.showToast({ message: $r('app.string.home_copy_id_failed') });
+    });
   }
 
   @Builder
