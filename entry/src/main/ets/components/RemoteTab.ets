@@ -86,6 +86,8 @@ export struct RemoteTab {
   @State private scanning: boolean = false;
   @State private myId: string = '';
   @State private connectionStatus: ResourceStr = $r('app.string.status_ready');
+  /** Whether the line above is the "opening the session" message, so it can be taken back. */
+  private connecting: boolean = false;
   @State private subTab: number = 0;
   @State private recentDevices: StoredPeer[] = [];
 
@@ -120,6 +122,20 @@ export struct RemoteTab {
 
   /** Called after a device is removed, so the page can tell the address book to reload. */
   onPeerRemoved: () => void = () => {};
+
+  /**
+   * Incremented by the page once a connection attempt is over.
+   *
+   * The status line under the connect button is written when the attempt starts and nothing ever
+   * wrote it again, so a connection that failed left the card reading "正在打开会话…" for the rest
+   * of the app's life -- including while the user was looking at it, after the session page had
+   * already closed itself and said why.
+   *
+   * A counter rather than the message: the reason lives on the session page, and this tab is not
+   * the right place to restate a diagnosis it did not make. What it needs to know is only that the
+   * attempt has ended, so the line can stop claiming it is still going.
+   */
+  @Prop @Watch('onAttemptFinished') attemptRevision: number = 0;
 
   /**
    * Which listed devices the server says are reachable.
@@ -253,6 +269,22 @@ export struct RemoteTab {
 
   onPeersChanged(): void {
     this.loadPeers();
+  }
+
+  /**
+   * A connection attempt has ended; stop saying it is in progress.
+   *
+   * Only the in-progress line is cleared. If the card is showing an error of its own -- an invalid
+   * id, the user's own id -- that is still true and stays.
+   */
+  onAttemptFinished(): void {
+    // A flag rather than comparing the text: `$r(...)` builds a fresh object on every call, so an
+    // identity test against the resource would always answer "no". What is being tracked is not
+    // which message is showing but whether one is still claiming the attempt is under way.
+    if (this.connecting) {
+      this.connecting = false;
+      this.connectionStatus = $r('app.string.status_ready');
+    }
   }
 
   /**
@@ -481,13 +513,16 @@ export struct RemoteTab {
     const raw = idKey(this.remoteIdInput);
     if (raw.length === 0) {
       this.connectionStatus = $r('app.string.error_invalid_id');
+      this.connecting = false;
       return;
     }
     if (raw === idKey(this.myId)) {
       this.connectionStatus = $r('app.string.error_self_id');
+      this.connecting = false;
       return;
     }
     this.connectionStatus = $r('app.string.session_request_sent');
+    this.connecting = true;
     // The bare id, not the field's contents: the field is for typing, and every consumer below
     // keys on the canonical form.
     this.onConnect(raw);

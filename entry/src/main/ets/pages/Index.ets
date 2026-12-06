@@ -147,6 +147,15 @@ struct Index {
    */
   @State private peersRevision: number = 0;
 
+  /**
+   * Bumped once a connection attempt is over, so the home page can stop saying it is under way.
+   *
+   * The status line under the connect button is written when the attempt starts, and the only
+   * other place that could clear it is the page that knows how the attempt ended. So this counter
+   * is that signal: a session that closed, however it ended, means "not connecting any more".
+   */
+  @State private attemptRevision: number = 0;
+
   @State private isInRemoteSession: boolean = false;
   /**
    * Whether the file transfer is open.
@@ -790,6 +799,7 @@ struct Index {
           rememberPassword: this.sessionPasswordRemember,
           onDisconnect: () => {
             this.setSessionOpen(false);
+            this.attemptRevision++;
           },
           onFileTransfer: () => {
             // The transfer is its own connection, so the session goes first and the transfer takes
@@ -1276,6 +1286,7 @@ struct Index {
             if (index === 0) {
               RemoteTab({
                 peersRevision: this.peersRevision,
+                attemptRevision: this.attemptRevision,
                 onConnect: (targetId: string) => {
                   this.beginConnect(targetId);
                 },
