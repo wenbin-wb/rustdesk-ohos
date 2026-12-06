@@ -721,13 +721,19 @@ function deviceLanguage(): string {
 /**
  * Which screen the core's UI events are being drained for.
  *
- * The core has one queue for the whole process. The app now has one reader for it --
- * `common/event-bus.ets` -- and this pair is how that reader tells the core who it is currently
- * working for, which the core uses to attribute the events it is asked to produce.
+ * Nothing reads this, and nothing on the core side knows it exists: `ohos_take_ui_events` takes
+ * the whole queue with no notion of an owner, and there is no native call that would carry one.
+ * So these are not a contract with the core -- they are a record, kept because the bus still
+ * reports who is in front and that is worth being able to read back in a log.
  *
- * It used to be a way of arbitrating between three screens that each drained the queue on their own
- * timer: whoever ran first took everything, so an open session lost its events to the address
- * book's poll. That arbitration is gone with the per-page polling; what remains is the claim.
+ * It used to arbitrate between three screens that each drained the queue on their own timer:
+ * whoever ran first took everything, so an open session lost its events to the address book's
+ * poll. That arbitration is gone with the per-page polling; the bus owns the queue now and hands
+ * each event to the subscribers in front-to-back order itself.
+ *
+ * It is deliberately NOT consulted for that order. The bus knows its subscribers; asking this
+ * stack would mean the two could disagree, and one list deciding nothing is better than two
+ * lists deciding different things.
  */
 let eventOwnerStack: string[] = [];
 

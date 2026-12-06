@@ -114,6 +114,9 @@ export class EventBus {
    *
    * Public so a page that has its own cadence (the session polls every 20ms for pointer data) can
    * drive a tick without waiting for the timer. The timer calls this on its own either way.
+   *
+   * `owner` only feeds the claim the bus records (see claimQueue), which already returns early when
+   * the owner has not changed -- so this costs nothing per tick in the steady state.
    */
   public drainAs(owner: string): void {
     if (this.subscribers.length === 0) {
