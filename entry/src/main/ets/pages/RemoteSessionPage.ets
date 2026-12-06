@@ -19,7 +19,7 @@ import {
   sessionAdd, sessionStart, sessionClose, sessionLogin, drawnScalePercent,
   sessionSend2fa, sessionGetEnableTrustedDevices,
   forgetSession,
-  getConnectStatus, getLastRemoteId, translateCore, DisplaySize
+  getLastRemoteId, translateCore, DisplaySize
 } from '../platform/RustDeskBridge';
 import { RemoteInput, noModifiers, Modifiers, desktopScale } from '../platform/RemoteInput';
 import {
@@ -1441,14 +1441,6 @@ export struct RemoteSessionPage {
       this.refreshCodecs();
       this.tickChrome();
       this.remoteId = getLastRemoteId();
-        if (this.rawTarget().length > 0) {
-          const raw = getConnectStatus();
-          if (raw.length > 0 && !this.statusReported) {
-            // The core's own wording, which is English and is all that is available for the
-            // states this page does not name itself.
-            this.report(raw, false);
-          }
-        }
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'core state unavailable: %{public}s', messageOf(e));
       this.fail($r('app.string.session_error_state'));

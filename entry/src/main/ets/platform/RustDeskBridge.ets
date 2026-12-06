@@ -242,7 +242,20 @@ export function isUsingPublicServer(): boolean {
   return native.mainIsUsingPublicServer();
 }
 
-/** Serialised connection status. */
+/**
+ * Serialised connection status.
+ *
+ * Has no caller, and it should not get one back without a change on the core side first. On
+ * HarmonyOS `main_get_connect_status` returns `{"status_num":N}` -- a JSON object, because the
+ * mobile branch reports a number rather than the desktop's prose. The session page used to pass
+ * that straight to the status line as if it were a sentence, and the comment there claimed the
+ * core's wording was "English", which was true of the desktop branch and of nothing this build
+ * runs. It was also dead twice over: the guard was `!statusReported`, and the first frame sets
+ * that flag, so the line had already been replaced before this could ever run.
+ *
+ * Kept rather than deleted because removing it means changing the native export too, and this
+ * checkout has no Rust toolchain to rebuild and verify the module against.
+ */
 export function getConnectStatus(): string {
   return native.mainGetConnectStatus();
 }
