@@ -29,11 +29,6 @@ export function idKey(id: string): string {
   return id.replace(/\s+/g, '');
 }
 
-/** Whether two spellings are the same device. */
-export function sameId(a: string, b: string): boolean {
-  return idKey(a) === idKey(b);
-}
-
 /**
  * Group the digits in threes, the way the desktop clients write an id.
  *

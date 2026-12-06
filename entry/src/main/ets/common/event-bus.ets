@@ -233,18 +233,3 @@ export class EventBus {
     }
   }
 }
-
-/** Whether an event is one of the named ones, without parsing it twice. */
-export function eventNameOf(event: string): string {
-  if (event.length === 0 || event.charAt(0) !== '{') {
-    return '';
-  }
-  try {
-    const parsed = JSON.parse(event) as Record<string, Object>;
-    const name = parsed['name'];
-    return typeof name === 'string' ? name : '';
-  } catch (e) {
-    // Not one of the structured events: the status ones are plain strings.
-    return '';
-  }
-}

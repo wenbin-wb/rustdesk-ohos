@@ -270,7 +270,13 @@ export function getLastRemoteId(): string {
   return native.mainGetLastRemoteId();
 }
 
-/** Serialised address book of stored peers. */
+/**
+ * Serialised address book of stored peers.
+ *
+ * No caller. Kept because removing it means dropping the native export too, and this checkout has
+ * no Rust toolchain to rebuild and verify the module against; the surface check counts the three
+ * layers, so they have to move together. See getConnectStatus for the same situation.
+ */
 export function getStoredPeers(): string {
   return native.mainGetNewStoredPeers();
 }
@@ -965,6 +971,9 @@ export function setCustomFps(sessionId: string, fps: number): void {
  * The core keeps it and reports it back through getDisplaySize, which the pointer overlay and the
  * touch mapping both read. The size is the peer's, not the surface's: the original client passes
  * the display's width and height out of the peer info it was sent.
+ *
+ * No caller: the surface reports the size itself through its own callbacks, and the session page
+ * reads it back with getDisplaySize. Kept for the same reason as getStoredPeers.
  */
 export function setSurfaceSize(sessionId: string, display: number, width: number, height: number): void {
   try {
@@ -1264,6 +1273,9 @@ export function changeResolution(sessionId: string, display: number, width: numb
  *
  * For the options that have to be set before the session logs in and whose default is off --
  * `show-remote-cursor` is one, and without it the peer never sends its pointer.
+ *
+ * No caller: syncRemoteCursor in the session page does the read-then-toggle itself. Kept for the
+ * same reason as getStoredPeers -- the native export cannot be dropped here.
  */
 export function ensureToggleOption(sessionId: string, name: string): boolean {
   if (getToggleOption(sessionId, name)) {

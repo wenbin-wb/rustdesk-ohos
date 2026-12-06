@@ -25,7 +25,7 @@ import { curves } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { Breakpoint, observeBreakpoint, usesSideNavigation, pagePadding, maxContentWidth } from '../common/Breakpoint';
 import { RemoteTab } from '../components/RemoteTab';
-import { idKey } from '../common/PeerId';
+import { idKey, isConnectableId } from '../common/PeerId';
 import { AddressBookTab, ADDRESS_BOOK_SEARCH_KEY } from '../components/AddressBookTab';
 import { SettingsTab } from '../components/SettingsTab';
 import { ServerSettingsDialog } from './ServerSettingsDialog';
@@ -591,6 +591,22 @@ struct Index {
   }
 
   /**
+   * Refuse an id that is not something the rendezvous server could have issued.
+   *
+   * The home field filters its own input, but the address book and the recent list hand over
+   * whatever is stored, and a book entry is whatever the server last returned. An id that is not
+   * all digits cannot resolve, so dialling it only produces a session that waits for a peer that
+   * will never answer.
+   */
+  private refuseUnconnectableId(targetId: string): boolean {
+    if (isConnectableId(targetId)) {
+      return true;
+    }
+    this.getUIContext().getPromptAction().showToast({ message: $r('app.string.error_invalid_id') });
+    return false;
+  }
+
+  /**
    * Refuse to dial this device, and say why.
    *
    * A session to itself is not a connection that fails; it is one that can never have anything on
@@ -630,7 +646,7 @@ struct Index {
     // by asking for a password for a session nobody is on the other end of, which reads as the
     // device being unreachable rather than as the tap being wrong. One check for every entry point
     // is the only place that covers them all.
-    if (!this.refuseSelfConnect(targetId)) {
+    if (!this.refuseUnconnectableId(targetId) || !this.refuseSelfConnect(targetId)) {
       return;
     }
     const config = ConfigManager.getInstance();
@@ -724,8 +740,8 @@ struct Index {
    */
   private beginFileTransfer(targetId: string): void {
     // A transfer to this device is as meaningless as a session to it, and goes through the same
-    // door; see refuseSelfConnect.
-    if (!this.refuseSelfConnect(targetId)) {
+    // door; see refuseSelfConnect and refuseUnconnectableId.
+    if (!this.refuseUnconnectableId(targetId) || !this.refuseSelfConnect(targetId)) {
       return;
     }
     this.connectedTargetId = targetId;

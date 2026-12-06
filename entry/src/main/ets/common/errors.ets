@@ -50,6 +50,10 @@ export function messageOf(e: Object | null | undefined): string {
  *
  * Separate from {@link messageOf} because the stack is noise in an ordinary warning and the only
  * useful thing when something failed unexpectedly.
+ *
+ * Has no caller in this tree yet: every catch site reports through {@link messageOf}, which is the
+ * right level for a warning. It is kept -- and exported -- as the thing an error boundary should
+ * call when one is added, rather than being rewritten from memory at that point.
  */
 export function describeOf(e: Object | null | undefined): string {
   if (e instanceof Error && e.stack && e.stack.length > 0) {

@@ -26,7 +26,7 @@ import {
 } from '../platform/RustDeskBridge';
 import { PeerTextDialog, applyAlias, readNote, writeNote } from './PeerTextDialog';
 import { EmptyState } from './ui/EmptyState';
-import { formatId, idKey } from '../common/PeerId';
+import { formatId, idKey, isConnectableId } from '../common/PeerId';
 import { EventBus } from '../common/event-bus';
 import { messageOf } from '../common/errors';
 
@@ -511,7 +511,10 @@ export struct RemoteTab {
 
   private submit(): void {
     const raw = idKey(this.remoteIdInput);
-    if (raw.length === 0) {
+    // Digits only, not merely non-empty. A rendezvous id is numeric, and anything else -- a
+    // hostname pasted into the wrong field, a half-deleted id -- used to be dialled as-is, so the
+    // user waited on a connection that could never resolve instead of being told to fix the field.
+    if (!isConnectableId(this.remoteIdInput)) {
       this.connectionStatus = $r('app.string.error_invalid_id');
       this.connecting = false;
       return;
