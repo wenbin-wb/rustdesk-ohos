@@ -397,12 +397,22 @@ struct Index {
       openRevision: $passwordOpenRevision,
       onVerify: (password: string, remember: boolean) => {
         this.handlePasswordVerified(password, remember);
+      },
+      onDismiss: () => {
+        this.handlePasswordDismissed();
       }
     }),
     alignment: DialogAlignment.Center,
     autoCancel: true,
     customStyle: true,
-    maskColor: $r('app.color.mask')
+    maskColor: $r('app.color.mask'),
+    // A tap outside the dialog, or the Back button, is the third way to close it without
+    // answering. autoCancel allows the tap; once this callback is registered the framework stops
+    // dismissing on its own and waits for `dismiss()` to be called -- so it has to be called, or
+    // the tap would leave the dialog stuck instead of closing it.
+    onWillDismiss: () => {
+      this.handlePasswordDismissed();
+    }
   });
 
   aboutToAppear(): void {
@@ -795,6 +805,17 @@ struct Index {
     } else {
       this.setSessionOpen(true);
     }
+  }
+
+  /**
+   * The password dialog was closed without an answer.
+   *
+   * Nothing was connected, so the home page's "正在打开会话…" line is no longer true and has to be
+   * taken back -- otherwise closing the prompt leaves the card claiming a connection that was
+   * never attempted. The same signal a finished session sends; see attemptRevision.
+   */
+  private handlePasswordDismissed(): void {
+    this.attemptRevision++;
   }
 
   private async handleLogout(): Promise<void> {

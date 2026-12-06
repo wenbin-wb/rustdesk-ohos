@@ -36,6 +36,15 @@ export struct PasswordDialog {
   /** Whether there is anything to show: a resource has no emptiness of its own. */
   @State hasError: boolean = false;
   onVerify?: (password: string, remember: boolean) => void;
+  /**
+   * Called when the dialog is closed without a password.
+   *
+   * Three ways out have nothing to verify: the close control, the cancel button, and a tap on the
+   * mask. All three closed the dialog and said nothing to anyone, so whatever had put the dialog
+   * up went on believing a connection was under way -- the home card kept reading "正在打开会话…"
+   * for the rest of the app's life. `onVerify` is the other outcome; this is the "no answer" one.
+   */
+  onDismiss?: () => void;
 
   onTargetChanged(): void {
     this.reset();
@@ -51,6 +60,19 @@ export struct PasswordDialog {
     this.rememberPassword = true;
   }
 
+  /**
+   * Close without an answer, and say so.
+   *
+   * Every path that is not `onVerify` goes through here, so the caller hears about a dismissal
+   * once however it happened.
+   */
+  private dismiss(): void {
+    this.controller.close();
+    if (this.onDismiss) {
+      this.onDismiss();
+    }
+  }
+
   build() {
     Column({ space: $r('app.float.space_lg') }) {
       Row() {
@@ -64,7 +86,7 @@ export struct PasswordDialog {
           .fontColor($r('app.color.text_secondary'))
           .backgroundColor(Color.Transparent)
           .onClick(() => {
-            this.controller.close();
+            this.dismiss();
           })
       }
       .width('100%')
@@ -132,7 +154,7 @@ export struct PasswordDialog {
           .fontColor($r('app.color.text_body'))
           .borderRadius($r('app.float.radius_control'))
           .onClick(() => {
-            this.controller.close();
+            this.dismiss();
           })
 
         Button($r('app.string.devices_connect'))
