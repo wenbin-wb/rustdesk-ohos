@@ -365,6 +365,11 @@ export async function login(
 
     return { success: true, message: $r('app.string.account_signed_in'), user: profile };
   } catch (e) {
+    // The user-facing line says "cannot reach the server", which is the common case but not the
+    // only one: this block also catches a failed profile write, a preferences store that will not
+    // open, and anything else after the request has already succeeded. Without a log line those
+    // read identically to a network failure, and the reader goes looking at the wrong thing.
+    hilog.warn(DOMAIN, TAG, 'login failed for %{public}s: %{public}s', base, messageOf(e));
     return {
       success: false,
       message: $r('app.string.account_cannot_connect', base)
@@ -558,6 +563,12 @@ async function fetchPaged<T>(url: string, token: string, ab?: string): Promise<T
     try {
       parsed = JSON.parse(reply.text) as PagedReply<T>;
     } catch (e) {
+      // An unparseable page stops the loop, and the caller is told the book is whatever was read
+      // so far -- which is right, a partial book beats none. But silently, a book that stops
+      // halfway and one that is genuinely that small look the same, and that is the difference
+      // between "the server returned junk" and "you have three devices".
+      hilog.warn(DOMAIN, TAG, 'page %{public}d of %{public}s is not JSON: %{public}s',
+        page, url, messageOf(e));
       break;
     }
     if (page === 1) {
