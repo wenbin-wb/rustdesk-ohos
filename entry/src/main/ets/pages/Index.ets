@@ -34,7 +34,7 @@ import { PasswordDialog } from './PasswordDialog';
 import { RemoteSessionPage } from './RemoteSessionPage';
 import { FileTransferPage } from './FileTransferPage';
 import { ConfigManager, ServerConfig, StoredPeer, UserProfile, emptyProfile } from '../platform/ConfigStorage';
-import { getOption } from '../platform/RustDeskBridge';
+import { getOption, getMyId } from '../platform/RustDeskBridge';
 import { logout as accountLogout, isSignedIn, syncAddressBook, refreshCurrentUser } from '../platform/AccountService';
 import { bookDisplayName } from '../common/BookNames';
 import { messageOf } from '../common/errors';
@@ -578,6 +578,32 @@ struct Index {
     this.userProfile = await config.getUserProfile();
   }
 
+  /**
+   * Refuse to dial this device, and say why.
+   *
+   * A session to itself is not a connection that fails; it is one that can never have anything on
+   * the other end. The core asks for a password and then waits, which the user reads as the peer
+   * being down.
+   *
+   * Returns false when the id is this device. A core that cannot say what this device's id is
+   * allows the attempt: refusing on a missing value would block a legitimate connect whenever the
+   * core is still starting.
+   */
+  private refuseSelfConnect(targetId: string): boolean {
+    let mine = '';
+    try {
+      mine = getMyId();
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'could not read this device id: %{public}s', messageOf(e));
+      return true;
+    }
+    if (mine.length === 0 || idKey(mine) !== idKey(targetId)) {
+      return true;
+    }
+    this.getUIContext().getPromptAction().showToast({ message: $r('app.string.error_self_id') });
+    return false;
+  }
+
   /** Route a connect request from either tab through the password step. */
   private beginConnect(targetId: string): void {
     this.connectedTargetId = targetId;
@@ -585,6 +611,16 @@ struct Index {
     // A password read from the store is one the user already asked to keep, so nothing is written
     // again unless they change it in the prompt.
     this.sessionPasswordRemember = true;
+    // Connecting to this device is refused here, not only on the home card.
+    //
+    // The card checks it, but the address book and the recent list connect through this method and
+    // never did -- so tapping this device's own row in either list dialled itself. The core answers
+    // by asking for a password for a session nobody is on the other end of, which reads as the
+    // device being unreachable rather than as the tap being wrong. One check for every entry point
+    // is the only place that covers them all.
+    if (!this.refuseSelfConnect(targetId)) {
+      return;
+    }
     const config = ConfigManager.getInstance();
     const rawId = idKey(targetId);
     // Stored with the bare id and with the hostname left empty.
@@ -675,6 +711,11 @@ struct Index {
    * way it authorises a session and there is no reason to ask twice for what it already has.
    */
   private beginFileTransfer(targetId: string): void {
+    // A transfer to this device is as meaningless as a session to it, and goes through the same
+    // door; see refuseSelfConnect.
+    if (!this.refuseSelfConnect(targetId)) {
+      return;
+    }
     this.connectedTargetId = targetId;
     this.pendingAction = ACTION_FILE_TRANSFER;
     // A password already in the store was kept on purpose, so it stays kept. A new one typed into
