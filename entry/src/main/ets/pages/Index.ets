@@ -64,6 +64,24 @@ const TAG = 'RustDesk';
  */
 const CONTENT_TOP_INSET = 136;
 
+/**
+ * The height of the bottom tab bar, in vp.
+ *
+ * A row of icon-and-label tabs. Only used in the horizontal layout: in the vertical one the bar
+ * is the whole side rail and sizes itself.
+ */
+const TAB_BAR_HEIGHT = 65;
+
+/**
+ * What to pass for the bar height when the component should decide.
+ *
+ * The height attribute takes a Length, not an optional, so "leave it unset" has to be said as a
+ * value. The documented contract is that anything below 0 makes the component use its own
+ * default -- and for a vertical bar that default is the full height of the Tabs, which is exactly
+ * what the side rail wants.
+ */
+const BAR_HEIGHT_DEFAULT = -1;
+
 /** Height of the search field's row in the title bar, in vp. The bar needs it to lay itself out. */
 
 
@@ -1184,7 +1202,12 @@ struct Index {
     .onChange((index: number) => {
       this.currentTab = index;
     })
-    .barHeight(65)
+    // In the vertical layout barHeight is the RAIL'S HEIGHT, not a row's thickness -- the system
+    // defaults it to the whole Tabs height for exactly that reason. The 65 written here was meant
+    // for the bottom bar and was applied in both, so on a tablet the rail was a 65vp strip at one
+    // end with the three tabs squeezed into it and the rest of the height empty. A value below 0
+    // is the documented way to ask for the component's own default, which is the full height.
+    .barHeight(usesSideNavigation(this.breakpoint) ? BAR_HEIGHT_DEFAULT : TAB_BAR_HEIGHT)
     .barOverlap(!usesSideNavigation(this.breakpoint))
     .vertical(usesSideNavigation(this.breakpoint))
     .scrollable(false)
@@ -1200,7 +1223,10 @@ struct Index {
       // The same material as the title bar, so the two ends of the app are lit alike. The system
       // renders it only when the bar is horizontal, overlapped and at the end -- and this one is
       // all three, because the vertical rail layout turns overlap off.
-      systemMaterialEffect: this.shellMaterial()
+      //
+      // Only in that horizontal case, then: asking for it on the rail is a request the component
+      // cannot honour, and the rail was left as a flat slab next to a blurred title bar.
+      systemMaterialEffect: usesSideNavigation(this.breakpoint) ? undefined : this.shellMaterial()
     })
   }
 
