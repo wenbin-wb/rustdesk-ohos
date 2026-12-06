@@ -408,10 +408,12 @@ struct Index {
     maskColor: $r('app.color.mask'),
     // A tap outside the dialog, or the Back button, is the third way to close it without
     // answering. autoCancel allows the tap; once this callback is registered the framework stops
-    // dismissing on its own and waits for `dismiss()` to be called -- so it has to be called, or
-    // the tap would leave the dialog stuck instead of closing it.
-    onWillDismiss: () => {
+    // dismissing on its own and waits for `dismiss()` to be called -- see the SDK note on
+    // onWillDismiss. Not calling it would leave the tap doing nothing at all, which is worse than
+    // the bug this is fixing, so it is called explicitly.
+    onWillDismiss: (action: DismissDialogAction) => {
       this.handlePasswordDismissed();
+      action.dismiss();
     }
   });
 
