@@ -148,6 +148,8 @@ export struct FileTransferPage {
   @StorageProp('statusBarInsetPx') statusBarInsetPx: number = 0;
   @StorageProp('navIndicatorInsetPx') navIndicatorInsetPx: number = 0;
 
+  /** Whether the transfer's connection has ended, so the page says so instead of looking busy. */
+  @State private sessionEnded: boolean = false;
   /** The core's handle for this transfer. */
   @State private sessionId: string = '';
   /** Which side is on screen. */
@@ -321,6 +323,18 @@ export struct FileTransferPage {
    * them.
    */
   private handleEvent(event: string): boolean {
+    // The plain status events come before the JSON parse, because they are not JSON and the parse
+    // is what used to throw them away. `close` is the one that matters: the peer's end of the
+    // transfer is gone, and this page went on showing "loading" over a connection that had already
+    // ended. A session says so and offers to reconnect; a transfer cannot be resumed the same way,
+    // so the honest answer is to say it ended and leave.
+    if (event === 'close') {
+      this.sessionEnded = true;
+      this.busy = false;
+      this.status = $r('app.string.files_session_ended');
+      this.statusIsError = true;
+      return true;
+    }
     let parsed: FileDirEvent;
     try {
       parsed = JSON.parse(event) as FileDirEvent;
@@ -1114,7 +1128,9 @@ export struct FileTransferPage {
         .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
         .backgroundColor($r('app.color.bg_subtle'))
         .borderRadius($r('app.float.radius_control'))
-        .enabled(!this.busy)
+        // Nothing can be sent once the connection is gone; a button that still looks live would
+        // just fail again on tap.
+        .enabled(!this.busy && !this.sessionEnded)
         .onClick(() => {
           this.pickAndSend();
         })
@@ -1137,7 +1153,7 @@ export struct FileTransferPage {
         .padding({ left: $r('app.float.space_lg'), right: $r('app.float.space_lg') })
         .backgroundColor($r('app.color.brand'))
         .borderRadius($r('app.float.radius_control'))
-        .enabled(this.selected.length > 0 && !this.busy)
+        .enabled(this.selected.length > 0 && !this.busy && !this.sessionEnded)
         .onClick(() => {
           this.transfer();
         })

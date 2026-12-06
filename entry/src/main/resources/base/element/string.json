@@ -268,6 +268,7 @@
     { "name": "files_status_transferring", "value": "正在传输…" },
     { "name": "files_status_done", "value": "传输完成" },
     { "name": "files_error_open", "value": "无法打开文件传输会话" },
+    { "name": "files_session_ended", "value": "连接已断开，请退出后重新进入" },
     { "name": "files_error_local", "value": "无法读取本地目录" },
     { "name": "files_error_transfer", "value": "传输失败" },
     { "name": "files_error_no_target", "value": "对端还没有打开这个目录，请先在同一侧浏览一次" },
