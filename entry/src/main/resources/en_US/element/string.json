@@ -312,7 +312,6 @@
     { "name": "option_i444", "value": "True color (4:4:4)" },
     { "name": "option_follow_cursor", "value": "Follow remote cursor" },
     { "name": "option_follow_window", "value": "Follow remote window focus" },
-    { "name": "option_file_copy_paste", "value": "Enable file copy and paste" },
     { "name": "option_reverse_wheel", "value": "Reverse mouse wheel" },
     { "name": "option_swap_mouse", "value": "Swap left and right mouse" },
     { "name": "session_keyboard_show", "value": "Keyboard" },

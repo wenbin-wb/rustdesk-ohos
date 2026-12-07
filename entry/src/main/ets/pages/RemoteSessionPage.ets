@@ -2895,7 +2895,9 @@ export struct RemoteSessionPage {
       case 'i444': return $r('app.string.option_i444');
       case 'follow-remote-cursor': return $r('app.string.option_follow_cursor');
       case 'follow-remote-window': return $r('app.string.option_follow_window');
-      case 'enable-file-copy-paste': return $r('app.string.option_file_copy_paste');
+      // No 'enable-file-copy-paste' branch: the option is not in SESSION_OPTIONS (see there for
+      // why), so no name can reach this switch carrying it. It used to sit here with a label,
+      // which is what makes a removed feature look present in a code review.
       case 'reverse-mouse-wheel': return $r('app.string.option_reverse_wheel');
       case 'swap-left-right-mouse': return $r('app.string.option_swap_mouse');
       default: return $r('app.string.session_options');

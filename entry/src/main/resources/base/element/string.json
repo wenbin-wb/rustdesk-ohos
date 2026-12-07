@@ -312,7 +312,6 @@
     { "name": "option_i444", "value": "真彩色 (4:4:4)" },
     { "name": "option_follow_cursor", "value": "跟随远端光标" },
     { "name": "option_follow_window", "value": "跟随远端窗口焦点" },
-    { "name": "option_file_copy_paste", "value": "启用文件复制粘贴" },
     { "name": "option_reverse_wheel", "value": "反转滚轮" },
     { "name": "option_swap_mouse", "value": "左右键互换" },
     { "name": "session_keyboard_show", "value": "键盘" },
