@@ -3,8 +3,16 @@
  * Copyright (C) 2026 wenbin
  * SPDX-License-Identifier: AGPL-3.0
  */
+import {
+  HdsListItemCard, PrefixCustomBuilder, SuffixCustomBuilder
+} from '@kit.UIDesignKit';
 /**
  * One device, as a card.
+ *
+ * The platform's HdsListItemCard with this row's own content in its slots, rather than a hand-built
+ * Row. The card brings the surface, the corner, the pressed and focused states and the measurement
+ * of its leading and trailing slots; the custom builders keep the parts this app draws itself --
+ * the platform mark, the password key and tag dots, and the presence dot.
  *
  * Extracted from the address book so both lists that show devices can show them the same way. The
  * home page's recent and local-network lists were plain text rows while the address book drew a
@@ -113,115 +121,165 @@ export struct PeerCard {
   @Prop a11yText: string = '';
 
   build() {
-    Row({ space: $r('app.float.space_md') }) {
-      // The icon identifies the platform at a glance, which is how the original client lets a user
-      // pick between several machines without reading every name.
-      Image(platformIcon(this.platform))
-        .width($r('app.float.avatar'))
-        .height($r('app.float.avatar'))
-        .objectFit(ImageFit.Contain)
-        .fillColor($r('app.color.text_secondary'))
-        .flexShrink(0)
-        // The platform is also part of the text below, so the icon adds nothing to read out.
-        .accessibilityLevel('no')
-
-      Column({ space: 3 }) {
-        Row({ space: $r('app.float.space_tight') }) {
-          Text(this.title)
-            .fontSize($r('app.float.font_body'))
-            .fontWeight(FontWeight.Medium)
-            .fontColor($r('app.color.text_title'))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1)
-
-          if (this.hasPassword) {
-            // The original marks devices it holds a password for, so a user can tell which will
-            // connect without being asked.
-            SymbolGlyph($r('sys.symbol.key'))
-              .fontSize($r('app.float.font_body_small'))
-              .fontColor([$r('app.color.text_hint')])
+    // The platform's list card, with this row's own content in its slots.
+    //
+    // A hand-built Row before: icon, column of texts, dots, glyph, menu, plus its own padding,
+    // background, radius and press treatment. The card supplies all of that -- the surface, the
+    // corner, the pressed and focused states, the measurement of the leading and trailing slots --
+    // and the three custom builders keep the parts this app actually needs to draw itself.
+    //
+    // The trailing menu stays outside the card's own slots: it is a control, and the card's suffix
+    // is where a status goes, not where a menu hangs.
+    Row({ space: 0 }) {
+      HdsListItemCard({
+        prefixItem: new PrefixCustomBuilder(() => {
+          this.buildPlatformIcon()
+        }),
+        textItem: {
+          // The card's customBuilder for this slot takes precedence over every other text option
+          // in it -- so the name and subtitle have to be drawn here too, not left to
+          // primaryText/secondaryText. Setting only those and a builder put the icon and the dots
+          // on screen with no text between them.
+          customBuilder: () => {
+            this.buildTextBlock()
           }
+        },
+        // Both trailing marks go in the one suffix slot: the card's C area takes a single item,
+  // and this row has two -- presence and, on the lists that have per-device actions, the menu.
+        suffixItem: new SuffixCustomBuilder(() => {
+          this.buildTrailing()
+        }),
+        onClick: () => {
+          this.onConnect();
         }
-        .width('100%')
+      })
+        .layoutWeight(1)
+    }
+    .width('100%')
+    // One row, one statement. The pieces inside are read separately otherwise, and the two glyphs
+    // -- the platform icon and the presence dot -- are decoration a reader cannot use.
+    .accessibilityGroup(true)
+    .accessibilityText(this.a11yText.length > 0 ? this.a11yText : this.title)
+  }
 
-        Text(this.subtitle)
-          .fontSize($r('app.float.font_caption'))
-          .fontColor($r('app.color.text_hint'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .width('100%')
-
-        // The tags, as coloured dots only -- the same as the original client's card.
-        //
-        // The names would take the room the device's own name needs, and a list is scanned by name.
-        // The dots are read against the filter panel, where every tag is listed with a dot of its
-        // colour beside it; that is where the colour is learned, and it is the only place it needs
-        // to be spelled out.
-        if (this.tags.length > 0) {
-          Row({ space: $r('app.float.space_xs') }) {
-            ForEach(this.tags.slice(0, TAG_DOTS_MAX), (tag: string) => {
-              Circle()
-                .width(7)
-                .height(7)
-                .fill(this.tagColors[tag] ?? derivedTagColor(tag))
-            }, (tag: string) => tag)
-            if (this.tags.length > TAG_DOTS_MAX) {
-              Text(`+${this.tags.length - TAG_DOTS_MAX}`)
-                .fontSize($r('app.float.font_caption'))
-                .fontColor($r('app.color.text_hint'))
-            }
-          }
-          .margin({ top: $r('app.float.space_xs') })
-          // A colour is not something a screen reader can convey, and the tag names are listed in
-          // full in the filter panel, which is where they are read.
-          .accessibilityLevel('no')
-        }
-      }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-
-      // The dot sits at the end of the row: it changes on its own, and putting it beside the name
-      // would shift the text every time a device came online.
+  /**
+   * The card's trailing slot: the presence dot, and the menu where there is one.
+   *
+   * One builder for both because the card's C area takes a single item. The row's own tap
+   * connects, so the menu sits at the very end where it cannot be hit while reaching for the row;
+   * it keeps a full touch target for that reason, though the glyph alone is about 28.
+   */
+  @Builder
+  private buildTrailing() {
+    Row({ space: $r('app.float.space_xs') }) {
       if (this.showPresence) {
-        Circle()
-          .width($r('app.float.status_dot'))
-          .height($r('app.float.status_dot'))
-          .fill(this.online ? $r('app.color.status_online') : $r('app.color.text_hint'))
-          .flexShrink(0)
-          // Presence is shown here and nowhere else on the row, and the colour cannot be read out.
-          .accessibilityText(this.online
-            ? $r('app.string.peer_online')
-            : $r('app.string.peer_offline'))
+        this.buildPresenceDot()
       }
-
       if (this.menuItems.length > 0) {
-        // The row's own tap connects, so the menu sits at the end where it cannot be hit while
-        // reaching for the row. It is kept narrow for that reason, but not short: 40vp is the
-        // minimum a finger can reliably hit, and the glyph alone is about 28.
-        // The system's own vertical dots, not a character that looks like them. A font glyph is
-        // drawn by whichever font the system picked, at whatever size was written here, and it
-        // matches nothing else on the screen.
+        // The system's own vertical dots, not a character that looks like them.
         SymbolGlyph($r('sys.symbol.dot_grid_1x2'))
           .fontSize($r('app.float.font_title'))
           .fontColor([$r('app.color.text_secondary')])
           .height($r('app.float.control_height'))
-          .padding({ left: $r('app.float.space_sm'), right: $r('app.float.space_sm') })
+          .padding({ left: $r('app.float.space_xs'), right: $r('app.float.space_xs') })
           .bindMenu(this.menuItems)
           .accessibilityText($r('app.string.peer_actions'))
           .flexShrink(0)
       }
     }
+  }
+
+  /** The platform mark the card draws in its leading slot. */
+  @Builder
+  private buildPlatformIcon() {
+    Image(platformIcon(this.platform))
+      .width($r('app.float.avatar'))
+      .height($r('app.float.avatar'))
+      .objectFit(ImageFit.Contain)
+      .fillColor($r('app.color.text_secondary'))
+      // The platform is also part of the text, so the icon adds nothing to read out.
+      .accessibilityLevel('no')
+  }
+
+  /**
+   * The name, the hostname and id line, and the marks under them.
+   *
+   * All three together because the card's text slot takes one builder and this is what the slot
+   * shows -- see the note at the call site.
+   */
+  @Builder
+  private buildTextBlock() {
+    Column({ space: 3 }) {
+      Text(this.title)
+        .fontSize($r('app.float.font_body'))
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.text_title'))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width('100%')
+
+      Text(this.subtitle)
+        .fontSize($r('app.float.font_caption'))
+        .fontColor($r('app.color.text_hint'))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width('100%')
+
+      this.buildRowMarks()
+    }
     .width('100%')
-    .padding({ left: $r('app.float.space_lg'), right: $r('app.float.space_md'), top: $r('app.float.space_md'), bottom: $r('app.float.space_md') })
-    .backgroundColor($r('app.color.bg_card'))
-    .borderRadius($r('app.float.radius_control'))
-    // One row, one statement. The pieces inside are read separately otherwise, and the two glyphs
-    // -- the platform icon and the presence dot -- are decoration a reader cannot use.
-    .accessibilityGroup(true)
-    .accessibilityText(this.a11yText.length > 0 ? this.a11yText : this.title)
-    .onClick(() => {
-      this.onConnect();
-    })
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  /**
+   * The password mark and the tag dots, under the name.
+   *
+   * The tags are dots only, the same as the original client's card: the names would take the room
+   * the device's own name needs, and a list is scanned by name. The dots are read against the
+   * filter panel, where every tag is listed with a dot of its colour beside it.
+   */
+  @Builder
+  private buildRowMarks() {
+    if (this.hasPassword || this.tags.length > 0) {
+      Row({ space: $r('app.float.space_xs') }) {
+        if (this.hasPassword) {
+          // The original marks devices it holds a password for, so a user can tell which will
+          // connect without being asked.
+          SymbolGlyph($r('sys.symbol.key'))
+            .fontSize($r('app.float.font_caption'))
+            .fontColor([$r('app.color.text_hint')])
+        }
+        if (this.tags.length > 0) {
+          ForEach(this.tags.slice(0, TAG_DOTS_MAX), (tag: string) => {
+            Circle()
+              .width(7)
+              .height(7)
+              .fill(this.tagColors[tag] ?? derivedTagColor(tag))
+          }, (tag: string) => tag)
+          if (this.tags.length > TAG_DOTS_MAX) {
+            Text(`+${this.tags.length - TAG_DOTS_MAX}`)
+              .fontSize($r('app.float.font_caption'))
+              .fontColor($r('app.color.text_hint'))
+          }
+        }
+      }
+      .margin({ top: $r('app.float.space_xs') })
+      // A colour is not something a screen reader can convey, and the tag names are listed in full
+      // in the filter panel, which is where they are read.
+      .accessibilityLevel('no')
+    }
+  }
+
+  /** The presence dot, in the card's trailing slot. */
+  @Builder
+  private buildPresenceDot() {
+    Circle()
+      .width($r('app.float.status_dot'))
+      .height($r('app.float.status_dot'))
+      .fill(this.online ? $r('app.color.status_online') : $r('app.color.text_hint'))
+      // Presence is shown here and nowhere else on the row, and the colour cannot be read out.
+      .accessibilityText(this.online
+        ? $r('app.string.peer_online')
+        : $r('app.string.peer_offline'))
   }
 }
