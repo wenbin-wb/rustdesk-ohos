@@ -743,6 +743,13 @@ export struct RemoteSessionPage {
    */
   @State private resolutions: PeerResolution[] = [];
   @State private currentDisplay: number = 0;
+  /**
+   * Which display `displayWidth`/`displayHeight` describe.
+   *
+   * -1 until one has been read. A display switch makes this stale, which is how the size gets
+   * re-read: see refreshDisplaySize.
+   */
+  private displaySizeFor: number = -1;
   /** The peer's platform, which decides whether its own navigation keys are offered. */
   @State private peerPlatform: string = '';
   /**
@@ -1049,9 +1056,19 @@ export struct RemoteSessionPage {
    * peer has not announced anything by then, so that first report is nothing and there is no
    * second one. Every consumer of the size that arrives later therefore saw zero: the pointer
    * overlay never drew, because a desktop of no size has nowhere to put a pointer.
+   *
+   * Once per display, not once per session. Switching displays switches to a screen that may be a
+   * different shape -- 1920x1080 next to a 2560x1440 -- and this page's copy is what the pointer
+   * overlay and the fit-scale both measure against. Kept as the size of the wrong display, the
+   * overlay drew the pointer outside a desktop that had changed shape under it.
    */
   private refreshDisplaySize(): void {
-    if (this.displayWidth > 0 && this.displayHeight > 0) {
+    // Keyed by which display the size belongs to, not by whether one has been read: switching
+    // displays changes the peer's desktop shape, and this page's copy is what the pointer overlay
+    // and the fit-scale measure against. Guarding only on "already have a size" meant the second
+    // display was always measured as the first.
+    if (this.displayWidth > 0 && this.displayHeight > 0
+        && this.displaySizeFor === this.currentDisplay) {
       return;
     }
     if (!this.started || this.sessionId.length === 0) {
@@ -1059,6 +1076,7 @@ export struct RemoteSessionPage {
     }
     const size = new RemoteInput(this.sessionId).displaySize();
     if (size !== undefined && size.width > 0 && size.height > 0) {
+      this.displaySizeFor = this.currentDisplay;
       this.displayWidth = size.width;
       this.displayHeight = size.height;
       // Put the pointer in the middle of the desktop until something moves it.
@@ -3410,6 +3428,9 @@ export struct RemoteSessionPage {
             .accessibilityText($r('app.string.session_monitor') + ' ' + (index + 1).toString())
             .onClick(() => {
               this.currentDisplay = index;
+              // The picture is about to come from a differently shaped screen; until the new size
+              // is read, the pointer overlay and the fit-scale must not keep measuring the old one.
+              this.displaySizeFor = -1;
               switchDisplay(this.sessionId, [index]);
             })
         }, (item: PeerDisplay, index: number) => index.toString())

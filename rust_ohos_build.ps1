@@ -19,7 +19,19 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$cargo    = "$env:USERPROFILE\.cargo\bin\cargo.exe"
+# cargo comes from CARGO_HOME when it is set, and from the rustup default otherwise.
+#
+# It used to be spelled "$env:USERPROFILE\.cargo\bin\cargo.exe" outright, which is only right when
+# the toolchain sits in its default place. Moving it -- CARGO_HOME/RUSTUP_HOME to another drive, as
+# one machine here does -- left this script pointing at a directory that no longer exists, and the
+# failure reads as "cargo is not installed" rather than as "the path is wrong".
+$cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { "$env:USERPROFILE\.cargo" }
+$cargo     = Join-Path $cargoHome "bin\cargo.exe"
+if (-not (Test-Path $cargo)) {
+  Write-Host "cargo not found at $cargo" -ForegroundColor Red
+  Write-Host "Set CARGO_HOME to the directory holding bin\cargo.exe, or install Rust." -ForegroundColor Red
+  exit 1
+}
 $target   = "aarch64-unknown-linux-ohos"
 # C:\ohos-ndk is a space-free junction to the DevEco OHOS native dir; CFLAGS cannot
 # carry a --sysroot path containing spaces (clang would see it split into arguments).
