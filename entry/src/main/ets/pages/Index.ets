@@ -21,7 +21,7 @@ import {
   HdsNavigationTitleBarStyle, HideMode, ScrollEffectType, SystemMaterialParams,
   TextSymbolGlyphOptions
 } from '@kit.UIDesignKit';
-import { curves } from '@kit.ArkUI';
+import { curves, SymbolGlyphModifier } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { Breakpoint, observeBreakpoint, usesSideNavigation, pagePadding, maxContentWidth } from '../common/Breakpoint';
 import { RemoteTab } from '../components/RemoteTab';
@@ -1324,17 +1324,17 @@ struct Index {
       TabContent() {
         this.buildScrollableTab(0)
       }
-      .tabBar(new BottomTabBarStyle($r('app.media.tab_remote'), $r('app.string.tab_remote')))
+      .tabBar(new BottomTabBarStyle(this.tabSymbol($r('sys.symbol.remote_control_component')), $r('app.string.tab_remote')))
 
       TabContent() {
         this.buildScrollableTab(1)
       }
-      .tabBar(new BottomTabBarStyle($r('app.media.tab_devices'), $r('app.string.tab_devices')))
+      .tabBar(new BottomTabBarStyle(this.tabSymbol($r('sys.symbol.pc_and_phone_fill')), $r('app.string.tab_devices')))
 
       TabContent() {
         this.buildScrollableTab(2)
       }
-      .tabBar(new BottomTabBarStyle($r('app.media.tab_settings'), $r('app.string.tab_settings')))
+      .tabBar(new BottomTabBarStyle(this.tabSymbol($r('sys.symbol.gearshape')), $r('app.string.tab_settings')))
     }
     .width('100%')
     .layoutWeight(1)
@@ -1369,6 +1369,27 @@ struct Index {
       // cannot honour, and the rail was left as a flat slab next to a blurred title bar.
       systemMaterialEffect: usesSideNavigation(this.breakpoint) ? undefined : this.shellMaterial()
     })
+  }
+
+  /**
+   * One tab's icon, as a system symbol rather than a bundled SVG.
+   *
+   * The three tab marks were hand-drawn SVG paths in this app's own media folder. They were the only
+   * icons in the app that were, and they showed it: a different stroke weight from every
+   * SymbolGlyph around them, and a fill that had to be a literal colour because an SVG cannot pick
+   * up the theme. The system's own symbols are drawn by the same font as everything else and follow
+   * the tab bar's own selected/unselected colours without being told.
+   *
+   * `normal` and `selected` are both given, because the tab bar's default selected colour is the
+   * system accent rather than this app's brand.
+   */
+  private tabSymbol(symbol: Resource): TabBarSymbol {
+    return {
+      normal: new SymbolGlyphModifier(symbol)
+        .fontColor([$r('app.color.text_secondary')]),
+      selected: new SymbolGlyphModifier(symbol)
+        .fontColor([$r('app.color.brand_text')])
+    };
   }
 
   /**
