@@ -277,9 +277,19 @@ export class RemoteInput {
     }
   }
 
-  /** Scroll. `ticks` is positive for down/right. */
-  wheel(ticks: number, mods: Modifiers): void {
-    this.send(applyModifiers({ type: 'wheel', y: ticks.toString() }, mods));
+  /**
+   * Scroll. `ticksY` is positive for down, `ticksX` positive for right.
+   *
+   * Both axes, because the core's wheel message carries both and the peer uses `x` for horizontal
+   * scrolling. Sending only `y` -- which this did -- meant a sideways drag scrolled vertically.
+   * The touch layer picks the dominant axis, so that was every horizontal swipe.
+   */
+  wheel(ticksY: number, mods: Modifiers, ticksX: number = 0): void {
+    const msg: MouseMessage = { type: 'wheel', y: ticksY.toString() };
+    if (ticksX !== 0) {
+      msg.x = ticksX.toString();
+    }
+    this.send(applyModifiers(msg, mods));
   }
 
   /**

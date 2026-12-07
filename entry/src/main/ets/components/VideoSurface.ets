@@ -276,8 +276,9 @@ export struct VideoSurface {
   private downAtMs: number = 0;
   private dragging: boolean = false;
   private scrolled: boolean = false;
-  /** Travel not yet worth a scroll notch, carried between move events. */
+  /** Travel not yet worth a scroll notch, carried between move events -- per axis. */
   private scrollRemainderPx: number = 0;
+  private scrollRemainderX: number = 0;
   private modifiers: Modifiers = noModifiers();
 
   /**
@@ -552,6 +553,7 @@ export struct VideoSurface {
         this.movedFar = false;
         this.scrolled = false;
         this.scrollRemainderPx = 0;
+        this.scrollRemainderX = 0;
         // The trace starts wherever the pointer actually is.
         //
         // Seeded again whenever the peer has named a position since the last one, because the
@@ -584,7 +586,7 @@ export struct VideoSurface {
         if (fingersDown > 1 || this.scrolled) {
           const dy = this.lastY - y;
           const dx = this.lastX - x;
-          this.accumulateScroll(input, Math.abs(dy) > Math.abs(dx) ? dy : dx);
+          this.accumulateScroll(input, dx, dy);
           this.lastX = x;
           this.lastY = y;
           break;
@@ -782,6 +784,7 @@ export struct VideoSurface {
     this.scrolled = false;
     this.suppressGesture = false;
     this.scrollRemainderPx = 0;
+    this.scrollRemainderX = 0;
     this.twoHeld = false;
     this.twoMoved = false;
     this.threeFingersHeld = false;
@@ -946,7 +949,7 @@ export struct VideoSurface {
           this.threeMoved = true;
         }
         if (this.threeMoved) {
-          this.accumulateScroll(input, Math.abs(dy) > Math.abs(dx) ? dy : dx);
+          this.accumulateScroll(input, dx, dy);
         }
         this.lastX = x;
         this.lastY = y;
@@ -1042,6 +1045,7 @@ export struct VideoSurface {
         // Drop any leftover travel: it belongs to the previous gesture, and carrying it would
         // make the next scroll jump by an amount the user did not just move.
         this.scrollRemainderPx = 0;
+        this.scrollRemainderX = 0;
         // Move the pointer to where the finger landed before pressing, so a tap lands where the
         // user aimed rather than wherever the pointer happened to be.
         this.sendMove(input, x, y, rect, size);
@@ -1053,7 +1057,7 @@ export struct VideoSurface {
           // both would scroll diagonally on a gesture the user meant as vertical.
           const dy = this.lastY - y;
           const dx = this.lastX - x;
-          this.accumulateScroll(input, Math.abs(dy) > Math.abs(dx) ? dy : dx);
+          this.accumulateScroll(input, dx, dy);
           this.lastX = x;
           this.lastY = y;
           break;
@@ -1078,7 +1082,7 @@ export struct VideoSurface {
             this.scrolled = true;
             const dy = this.lastY - y;
             const dx = this.lastX - x;
-            this.accumulateScroll(input, Math.abs(dy) > Math.abs(dx) ? dy : dx);
+            this.accumulateScroll(input, dx, dy);
             this.lastX = x;
             this.lastY = y;
             break;
@@ -1153,22 +1157,40 @@ export struct VideoSurface {
   /**
    * Scroll by a pixel delta, converted into the notches the core expects.
    *
-   * The remainder is carried between events. Rounding each event on its own would make a slow
-   * drag scroll nothing at all: a move event covers only a few vp, and a notch is 40, so every
+   * The remainder is carried between events, per axis. Rounding each event on its own would make a
+   * slow drag scroll nothing at all: a move event covers only a few vp, and a notch is 40, so every
    * event would round to zero and the accumulated travel would be discarded over and over.
+   *
+   * Which axis a drag is scrolling on is decided here rather than at the call site. It used to be
+   * decided there -- `Math.abs(dy) > Math.abs(dx) ? dy : dx` -- and then handed to a wheel call
+   * that only ever sent `y`, so a sideways drag scrolled the page vertically. The core's wheel
+   * message has an `x` and the peer honours it.
    */
-  private accumulateScroll(input: RemoteInput, deltaPx: number): void {
+  private accumulateScroll(input: RemoteInput, dxPx: number, dyPx: number): void {
     // The sign is flipped on the way out.
     //
     // Every caller passes finger travel as `last - now`, so a finger moving *up* is positive. The
     // core's wheel is positive for content moving *down* the document, which is the opposite: with
     // the sign passed straight through, dragging a finger down scrolled towards the end of the page.
     // Measured on device, twice, before flipping it.
-    this.scrollRemainderPx -= deltaPx;
-    const notches = Math.trunc(this.scrollRemainderPx / SCROLL_NOTCH_VP);
+    if (Math.abs(dyPx) >= Math.abs(dxPx)) {
+      this.scrollRemainderPx -= dyPx;
+      const notches = Math.trunc(this.scrollRemainderPx / SCROLL_NOTCH_VP);
+      if (notches !== 0) {
+        // The remainder belongs to the axis that produced it: carrying a vertical remainder into a
+        // horizontal scroll would make the next sideways swipe move further than it was dragged.
+        this.scrollRemainderPx -= notches * SCROLL_NOTCH_VP;
+        this.scrollRemainderX = 0;
+        input.wheel(notches, this.modifiers, 0);
+      }
+      return;
+    }
+    this.scrollRemainderX -= dxPx;
+    const notches = Math.trunc(this.scrollRemainderX / SCROLL_NOTCH_VP);
     if (notches !== 0) {
-      this.scrollRemainderPx -= notches * SCROLL_NOTCH_VP;
-      input.wheel(notches, this.modifiers);
+      this.scrollRemainderX -= notches * SCROLL_NOTCH_VP;
+      this.scrollRemainderPx = 0;
+      input.wheel(0, this.modifiers, notches);
     }
   }
 }
