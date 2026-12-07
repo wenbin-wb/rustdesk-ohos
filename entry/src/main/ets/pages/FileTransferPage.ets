@@ -194,6 +194,14 @@ export struct FileTransferPage {
   private localPath: string = '';
   /** Whether the accepted password has already been written, so a second connection does not repeat it. */
   private passwordRemembered: boolean = false;
+  /**
+   * The jobs handed to the core that have not reported done or error yet.
+   *
+   * Sending several files at once creates one job each, and every event names its job. Held as a
+   * set so a completion can be told apart from the run finishing: the first `job_done` used to end
+   * the whole transfer, so a three-file send reported "done" with two files still in flight.
+   */
+  private pendingJobs: Set<number> = new Set();
 
   aboutToAppear(): void {
     this.openSession();
@@ -503,7 +511,15 @@ export struct FileTransferPage {
   }
 
   private applyJobEvent(event: JobEvent): void {
+    // Which job this is. The core sends one id per transfer and every event names it, so a page
+    // that hands over several files at once has to tell them apart -- see pendingJobs.
+    const jobId = Number(event.id ?? '0');
     if (event.name === 'job_progress') {
+      // Another job's numbers are not this page's to show; the one place progress is drawn holds
+      // a single transfer.
+      if (!this.pendingJobs.has(jobId)) {
+        return;
+      }
       const fileNum = Number(event.file_num ?? '0');
       const speed = Number(event.speed ?? '0');
       const finished = Number(event.finished_size ?? '0');
@@ -528,18 +544,30 @@ export struct FileTransferPage {
       };
       return;
     }
-    // Done and error both end the transfer, and both leave the listing on screen; only the error
-    // has anything to say about it.
-    this.progress = null;
+    // Done and error both end that job, and both leave the listing on screen; only the error has
+    // anything to say about it.
+    this.pendingJobs.delete(jobId);
     if (event.name === 'job_error') {
+      // A failure ends the run for the user's purposes: the rest may still be going, but saying
+      // "transferring" over a failure hides the one thing they need to read. The remaining jobs
+      // are forgotten so their completions do not reopen the progress line.
+      this.pendingJobs.clear();
+      this.busy = false;
+      this.progress = null;
       this.fail((event.err ?? '').length > 0
         ? (event.err as ResourceStr)
         : $r('app.string.files_error_transfer'));
-    } else {
-      this.setStatusAfterAction($r('app.string.files_status_done'));
-      this.selected = [];
-      this.reload();
+      return;
     }
+    // A completion is only the end of the run when it was the last job.
+    if (this.pendingJobs.size > 0) {
+      return;
+    }
+    this.busy = false;
+    this.progress = null;
+    this.setStatusAfterAction($r('app.string.files_status_done'));
+    this.selected = [];
+    this.reload();
   }
 
   /** Ask the peer for a directory. */
@@ -689,9 +717,15 @@ export struct FileTransferPage {
       // full path and a destination that already includes its name -- not the directory it came
       // from and a position within it, which is what this used to pass and would have sent the
       // wrong thing entirely.
+      const jobId = nextTransferJobId();
+      // Remembered so `job_done` can tell which one finished: several jobs are handed over in one
+      // go, and the first completion used to end the whole transfer -- a three-file send reported
+      // "done" while two were still going, and the progress line it cleared belonged to another
+      // job.
+      this.pendingJobs.add(jobId);
       sendFiles(
         this.sessionId,
-        nextTransferJobId(),
+        jobId,
         joinPath(this.path, entry.name, this.peerIsWindows()),
         joinPath(destination, entry.name, this.peerIsWindows()),
         0,
@@ -772,8 +806,11 @@ export struct FileTransferPage {
         continue;
       }
       // The picked path is already absolute and on this device; the destination is the remote
-      // pane's directory plus the picked file's own name.
-      sendFiles(this.sessionId, nextTransferJobId(), uri,
+      // pane's directory plus the picked file's own name. Tracked like any other job, or the run
+      // would never be seen to finish.
+      const jobId = nextTransferJobId();
+      this.pendingJobs.add(jobId);
+      sendFiles(this.sessionId, jobId, uri,
         joinPath(destination, name, this.peerIsWindows()), 0, false, false, false);
       sent += 1;
     }
