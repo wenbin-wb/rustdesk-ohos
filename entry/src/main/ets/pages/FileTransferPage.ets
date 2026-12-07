@@ -432,6 +432,12 @@ export struct FileTransferPage {
   private applyRemoteListing(json: string): void {
     const listing = this.parseListing(json);
     if (listing === null) {
+      // The read is over even though the answer was unusable, so the page must stop saying it is
+      // waiting. `busy` is what disables every button and switches the empty list to "loading";
+      // returning here with it still set left the page stuck on a spinner with no way to act,
+      // and no message, because nothing else clears it.
+      this.busy = false;
+      this.setStatus($r('app.string.files_status_read_failed'));
       return;
     }
     this.remotePath = listing.path;
