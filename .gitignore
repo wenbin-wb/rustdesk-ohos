@@ -24,6 +24,12 @@ entry/libs/
 # shipped module was built from.
 target/
 
+# Written by core/build.rs on every build (hbb_common::gen_version): the version and the time of
+# the build. Tracked once by mistake and it dirtied the tree after every cargo run -- a file whose
+# whole content is a timestamp cannot be reviewed in a diff anyway. The generated form is identical
+# to what was committed, so nothing is lost by ignoring it.
+core/src/version.rs
+
 # Signing material is never committed. DevEco keeps it under ~/.ohos and writes the paths into
 # build-profile.json5 itself.
 *.p12
