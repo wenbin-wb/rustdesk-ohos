@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: AGPL-3.0
  */
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { promptAction } from '@kit.ArkUI';
+import { CustomContentDialog, promptAction } from '@kit.ArkUI';
 import { setPeerAlias, setPeerOption, getPeerOption } from '../platform/RustDeskBridge';
 
 const DOMAIN = 0x0000;
@@ -59,13 +59,37 @@ export struct PeerTextDialog {
   }
 
   build() {
-    Column({ space: $r('app.float.space_lg') }) {
-      Text(this.title)
-        .fontSize($r('app.float.font_title'))
-        .fontWeight(FontWeight.Bold)
-        .fontColor($r('app.color.text_title'))
-        .width('100%')
+    // The platform's content dialog: title, content area, button row. The card surface, the
+    // corner, the maximum height and the dismiss affordance all come with it -- this file only
+    // supplies the field between the title and the buttons.
+    CustomContentDialog({
+      controller: this.controller,
+      primaryTitle: this.title,
+      contentBuilder: () => {
+        this.buildContent()
+      },
+      buttons: [
+        {
+          value: $r('app.string.common_cancel'),
+          action: () => {
+            this.controller.close();
+          }
+        },
+        {
+          value: $r('app.string.common_confirm'),
+          buttonStyle: ButtonStyleMode.EMPHASIZED,
+          action: () => {
+            this.submit();
+          }
+        }
+      ]
+    })
+  }
 
+  /** The field, and the hint under it when there is one. */
+  @Builder
+  private buildContent() {
+    Column({ space: $r('app.float.space_tight') }) {
       TextInput({ text: this.value, placeholder: this.hint })
         .width('100%')
         .height($r('app.float.field_height'))
@@ -77,32 +101,9 @@ export struct PeerTextDialog {
         .onChange((v: string) => {
           this.value = v;
         })
-
-      Row({ space: $r('app.float.space_md') }) {
-        Button($r('app.string.common_cancel'))
-          .layoutWeight(1)
-          .height($r('app.float.control_height'))
-          .backgroundColor($r('app.color.bg_card'))
-          .fontColor($r('app.color.text_secondary'))
-          .onClick(() => {
-            this.controller.close();
-          })
-
-        Button($r('app.string.common_confirm'))
-          .layoutWeight(1)
-          .height($r('app.float.control_height'))
-          .backgroundColor($r('app.color.brand'))
-          .fontColor($r('app.color.text_on_brand'))
-          .onClick(() => {
-            this.submit();
-          })
-      }
-      .width('100%')
     }
     .width('100%')
-    .padding($r('app.float.space_lg'))
-    .backgroundColor($r('app.color.bg_card'))
-    .borderRadius($r('app.float.radius_card'))
+    .alignItems(HorizontalAlign.Start)
   }
 }
 

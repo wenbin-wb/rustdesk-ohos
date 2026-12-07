@@ -3,6 +3,8 @@
  * Copyright (C) 2026 wenbin
  * SPDX-License-Identifier: AGPL-3.0
  */
+import { CustomContentDialog } from '@kit.ArkUI';
+
 @CustomDialog
 export struct PasswordDialog {
   controller: CustomDialogController;
@@ -74,28 +76,48 @@ export struct PasswordDialog {
   }
 
   build() {
-    Column({ space: $r('app.float.space_lg') }) {
-      Row() {
-        Text($r('app.string.dialog_password_title'))
-          .fontSize($r('app.float.font_subtitle'))
-          .fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.text_title'))
-        Blank()
-        Button($r('app.string.common_close'))
-          .fontSize($r('app.float.font_caption'))
-          .fontColor($r('app.color.text_secondary'))
-          .backgroundColor(Color.Transparent)
-          .onClick(() => {
+    // The platform's content dialog rather than a hand-built card: it supplies the dialog surface,
+    // the title, the button row, the maximum height and the scroll specification. What this file
+    // still owns is the content between the title and the buttons -- which is the password field,
+    // its error line and the remember box.
+    //
+    // The title used to be an HBox with a close button because a hand-built column had no title of
+    // its own. The content dialog draws its own title and its own dismiss affordance, so both are
+    // gone: a second close control beside the system one would be two ways to do the same thing.
+    CustomContentDialog({
+      controller: this.controller,
+      primaryTitle: $r('app.string.dialog_password_title'),
+      secondaryTitle: $r('app.string.dialog_password_hint'),
+      contentBuilder: () => {
+        this.buildContent()
+      },
+      buttons: [
+        {
+          value: $r('app.string.common_cancel'),
+          action: () => {
             this.dismiss();
-          })
-      }
-      .width('100%')
+          }
+        },
+        {
+          value: $r('app.string.devices_connect'),
+          buttonStyle: ButtonStyleMode.EMPHASIZED,
+          action: () => {
+            this.submit();
+          }
+        }
+      ]
+    })
+  }
 
-      Text($r('app.string.dialog_password_hint'))
-        .fontSize($r('app.float.font_caption'))
-        .fontColor($r('app.color.text_secondary'))
-        .width('100%')
-
+  /**
+   * What goes between the dialog's title and its buttons.
+   *
+   * The target id, the field, its error line and the remember box -- the parts the dialog cannot
+   * know about.
+   */
+  @Builder
+  private buildContent() {
+    Column({ space: $r('app.float.space_md') }) {
       Text(this.targetId)
         .fontSize($r('app.float.font_subtitle'))
         .fontWeight(FontWeight.Medium)
@@ -117,6 +139,7 @@ export struct PasswordDialog {
           .onChange((val: string) => {
             this.passwordInput = val;
             this.errorMessage = '';
+            this.hasError = false;
           })
 
         if (this.hasError) {
@@ -144,45 +167,26 @@ export struct PasswordDialog {
         Blank()
       }
       .width('100%')
-
-      Row({ space: $r('app.float.space_md') }) {
-        Button($r('app.string.common_cancel'))
-          .layoutWeight(1)
-          .height($r('app.float.control_height'))
-          .fontSize($r('app.float.font_body'))
-          .backgroundColor($r('app.color.bg_subtle'))
-          .fontColor($r('app.color.text_body'))
-          .borderRadius($r('app.float.radius_control'))
-          .onClick(() => {
-            this.dismiss();
-          })
-
-        Button($r('app.string.devices_connect'))
-          .layoutWeight(1.4)
-          .height($r('app.float.control_height'))
-          .fontSize($r('app.float.font_body'))
-          .fontWeight(FontWeight.Medium)
-          .backgroundColor($r('app.color.brand'))
-          .fontColor($r('app.color.on_brand'))
-          .borderRadius($r('app.float.radius_control'))
-          .onClick(() => {
-            if (!this.passwordInput.trim()) {
-              this.errorMessage = $r('app.string.password_required');
-    this.hasError = true;
-              return;
-            }
-            if (this.onVerify) {
-              this.onVerify(this.passwordInput.trim(), this.rememberPassword);
-            }
-            this.controller.close();
-          })
-      }
-      .width('100%')
-      .margin({ top: 6 })
     }
-    .width('92%')
-    .padding($r('app.float.space_lg'))
-    .backgroundColor($r('app.color.dialog_bg'))
-    .borderRadius($r('app.float.radius_card'))
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  /**
+   * Submit the field, or say what is missing and keep the dialog open.
+   *
+   * Kept apart from the button's own action so the validation does not have to be written into a
+   * builder: a dialog button closes the dialog when it returns, and this has to be able to refuse.
+   */
+  private submit(): void {
+    if (!this.passwordInput.trim()) {
+      this.errorMessage = $r('app.string.password_required');
+      this.hasError = true;
+      return;
+    }
+    if (this.onVerify) {
+      this.onVerify(this.passwordInput.trim(), this.rememberPassword);
+    }
+    this.controller.close();
   }
 }
