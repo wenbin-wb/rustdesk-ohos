@@ -7,6 +7,7 @@ import {
   AccessibilitySelectedType, Chip, ChipGroup, ChipGroupItemOptions, ChipSize,
   SymbolGlyphModifier, promptAction
 } from '@kit.ArkUI';
+import { HdsListItem, HdsSwipeActionOptions, SwipeIconConfigurations } from '@kit.UIDesignKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
   loadAddressBook, loadFavouritePeerIds, loadStoredPeers, queryOnlines,
@@ -583,12 +584,19 @@ export struct AddressBookTab {
             .borderRadius($r('app.float.radius_control'))
             .clip(false) {
             ForEach(group.peers, (peer: PeerRow) => {
-              ListItem() {
-                this.buildRow(peer)
-              }
-              // Slide a row leftwards to reveal its actions, which is how the platform expects
-              // per-item actions to be offered and keeps them off the card itself.
-              .swipeAction({ end: this.buildSwipeActions(peer) })
+              // The platform's list item, with the row's own content handed to it.
+              //
+              // `customItemBuilder` keeps every part of the card as it was -- the tag dots, the
+              // password mark, the presence dot -- and `swipeActionOptions` replaces the hand-built
+              // Row of coloured Text that used to sit behind it. What comes with the platform
+              // version is the reveal curve, the drag tracking, the sizing of each action against
+              // the row, and the accessibility the hand-built one never had.
+              HdsListItem({
+                customItemBuilder: () => {
+                  this.buildRow(peer)
+                },
+                swipeActionOptions: this.swipeActions(peer)
+              })
             }, (peer: PeerRow) => peer.id)
           }
         }, (group: PeerGroup) => group.name + ':' + group.peers.length)
@@ -980,36 +988,39 @@ export struct AddressBookTab {
   }
 
 
-  /** The actions revealed by sliding a row. */
-  @Builder
-  buildSwipeActions(peer: PeerRow) {
-    Row() {
-      this.buildSwipeButton($r('app.string.address_book_rename'), $r('app.color.brand'), () => {
+  /**
+   * The actions revealed by sliding a row.
+   *
+   * The platform's swipe configuration rather than a Row of coloured Text behind the card: it
+   * sizes each action to the row, animates the reveal, and reports each one as a button to a
+   * screen reader. The two actions are the same two the hand-built version offered.
+   */
+  private swipeActions(peer: PeerRow): HdsSwipeActionOptions {
+    const rename: SwipeIconConfigurations = {
+      // Both actions carry a word and a symbol rather than a coloured text label. `doc` for the
+      // alias, `doc_text` for the note -- the two symbols this project already uses elsewhere and
+      // that are certain to exist on the device, which `character_cursor_ibeam` was not.
+      icon: new SymbolGlyphModifier($r('sys.symbol.doc'))
+        .fontColor([$r('app.color.on_brand')]),
+      backgroundColor: $r('app.color.brand'),
+      iconOptions: { accessibilityText: $r('app.string.address_book_rename') },
+      onAction: () => {
         this.openRename(peer);
-      })
-      this.buildSwipeButton($r('app.string.address_book_note'), $r('app.color.text_secondary'), () => {
+      }
+    };
+    const note: SwipeIconConfigurations = {
+      icon: new SymbolGlyphModifier($r('sys.symbol.doc_text'))
+        .fontColor([$r('app.color.on_brand')]),
+      backgroundColor: $r('app.color.text_secondary'),
+      iconOptions: { accessibilityText: $r('app.string.address_book_note') },
+      onAction: () => {
         this.openNote(peer);
-      })
-    }
-    .height('100%')
+      }
+    };
+    return { icons: [rename, note] };
   }
 
   @Builder
-  buildSwipeButton(label: ResourceStr, color: Resource, action: () => void) {
-    Text(label)
-      .fontSize($r('app.float.font_caption'))
-      .fontColor($r('app.color.text_on_brand'))
-      .textAlign(TextAlign.Center)
-      .width(76)
-      .height('100%')
-      .backgroundColor(color)
-      .borderRadius($r('app.float.radius_control'))
-      .margin({ left: 6 })
-      .onClick(() => {
-        action();
-      })
-  }
-
   @Builder
   private buildGroupHeader(name: string) {
     // A single-book list does not need a heading saying which book it is; the sub-tab already says
