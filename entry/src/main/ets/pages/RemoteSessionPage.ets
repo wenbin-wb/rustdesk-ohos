@@ -945,6 +945,12 @@ export struct RemoteSessionPage {
     // A new attempt, so the challenge count starts over: leaving it would have the retry's first
     // prompt say "第 3 次尝试" about a connection that has not been tried yet.
     this.promptAttempts = 0;
+    // What the previous connection was carried by says nothing about this one -- a retry can come
+    // up over the relay when the first went direct. Reported as fact otherwise until the new
+    // `connection_ready` replaces it.
+    this.connectionKind = '';
+    this.isDirect = false;
+    this.isSecure = false;
     this.report($r('app.string.session_connecting'), false);
     // A fresh render loop: the old one exited when the session closed.
     // A new render loop: the old one exited when the session closed. The surface is still bound to
@@ -1538,8 +1544,16 @@ export struct RemoteSessionPage {
    * core named one that is worth saying (WebRTC, which is also the only one that can be direct over
    * a public network). Empty until the event arrives, and the toolbar then says nothing.
    */
+  /**
+   * How the connection is being carried, or empty when that is not known yet.
+   *
+   * Only `connection_ready` says whether the traffic goes straight to the peer or by way of a
+   * relay. Before it arrives the honest answer is nothing, but this used to fall through to
+   * "中继" -- so every session claimed to be relayed until the event landed, and one that never
+   * connected claimed it for its whole life.
+   */
   private connectionKindLabel(): ResourceStr {
-    if (this.connectionKind.length === 0 && !this.started) {
+    if (this.connectionKind.length === 0) {
       return '';
     }
     if (this.isDirect) {
@@ -2573,7 +2587,11 @@ export struct RemoteSessionPage {
           status: this.status,
           statusIsError: this.statusIsError,
           connectionKind: this.connectionKindLabel(),
-          connected: this.started,
+          // The picture being on screen is the first thing that means the peer answered. `started`
+          // is set the moment the core accepted the start call, which is before anything has been
+          // dialled -- so the dot was green over a connection that could still fail, and the
+          // carry-kind beside it ("直连" / "中继") was decided by an event that had not arrived.
+          connected: this.firstFrame,
           keyboardOpen: this.keyboardOpen,
           quality: this.imageQuality,
           displayMode: this.displayMode,
