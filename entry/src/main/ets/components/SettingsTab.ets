@@ -57,6 +57,11 @@ const OPTION_LOCK_AFTER_SESSION_END = 'lock_after_session_end';
 /** The key the session's own quality menu writes; see chooseQuality. */
 const OPTION_IMAGE_QUALITY = 'image_quality';
 
+/** Which of this page's sheets is up; see openSheet. */
+const SHEET_LICENCE = 'licence';
+const SHEET_THEME = 'theme';
+const SHEET_QUALITY = 'quality';
+
 /** A core boolean option as the string the core stores it in. */
 function optionValue(on: boolean): string {
   return on ? 'Y' : 'N';
@@ -84,9 +89,15 @@ export struct SettingsTab {
 
   /** The theme in force, as a {@link ThemeChoice}. */
   @State private themeChoice: number = ThemeChoice.System;
-  @State private themePickerOpen: boolean = false;
-  @State private licenceOpen: boolean = false;
-  @State private qualityPickerOpen: boolean = false;
+  /**
+   * Which sheet this page has open, or empty for none.
+   *
+   * One value rather than a flag per sheet. ArkUI binds a single bindSheet per component -- when
+   * three were chained here, only one of them worked, and the other two opened nothing at all.
+   * Measured in this app once already, on the shell's overflow menu, which is why that one keeps
+   * a single boolean plus a kind.
+   */
+  @State private openSheet: string = '';
   /** The quality a new session starts at, as the core stores it. */
   @State private imageQuality: string = QUALITY_BALANCED;
 
@@ -200,7 +211,7 @@ export struct SettingsTab {
       ListItemGroup({ style: ListItemGroupStyle.CARD }) {
         ListItem() {
           this.infoRow($r('app.string.settings_theme'), this.themeLabel(),
-            () => { this.themePickerOpen = true; })
+            () => { this.openSheet = SHEET_THEME; })
         }
         // The quality a new session starts at.
         //
@@ -209,7 +220,7 @@ export struct SettingsTab {
         // without starting a session first (#47). The sheet writes the same key, so the two agree.
         ListItem() {
           this.infoRow($r('app.string.settings_quality'), this.qualityLabel(),
-            () => { this.qualityPickerOpen = true; })
+            () => { this.openSheet = SHEET_QUALITY; })
         }
       }
       .margin({ left: 0, right: 0 })
@@ -249,7 +260,7 @@ export struct SettingsTab {
           // shown truncated to "开源许可与第三方..." -- a row that never says what it is.
           this.infoRow($r('app.string.settings_licence'),
             $r('app.string.settings_licence_hint'),
-            () => { this.licenceOpen = true; })
+            () => { this.openSheet = SHEET_LICENCE; })
         }
       }
       .margin({ left: 0, right: 0 })
@@ -294,30 +305,29 @@ export struct SettingsTab {
       bottom: $r('app.float.space_xl')
     })
     .scrollBar(BarState.Off)
-    .bindSheet(this.licenceOpen, this.buildLicenceSheet(), {
-      height: SheetSize.LARGE,
+    // One bindSheet, whose content follows one value. Chaining a bindSheet per sheet looked
+    // natural and silently cost two of the three: the framework binds a single one per component,
+    // so the licence and the quality picker opened nothing at all.
+    .bindSheet(this.openSheet.length > 0, this.buildSheet(), {
+      height: this.openSheet === SHEET_LICENCE ? SheetSize.LARGE : SheetSize.MEDIUM,
       dragBar: false,
       showClose: true,
       onDisappear: () => {
-        this.licenceOpen = false;
+        this.openSheet = '';
       }
     })
-    .bindSheet(this.themePickerOpen, this.buildThemePicker(), {
-      height: SheetSize.MEDIUM,
-      dragBar: false,
-      showClose: true,
-      onDisappear: () => {
-        this.themePickerOpen = false;
-      }
-    })
-    .bindSheet(this.qualityPickerOpen, this.buildQualityPicker(), {
-      height: SheetSize.MEDIUM,
-      dragBar: false,
-      showClose: true,
-      onDisappear: () => {
-        this.qualityPickerOpen = false;
-      }
-    })
+  }
+
+  /** Whichever of this page's sheets is up. */
+  @Builder
+  private buildSheet() {
+    if (this.openSheet === SHEET_LICENCE) {
+      this.buildLicenceSheet()
+    } else if (this.openSheet === SHEET_THEME) {
+      this.buildThemePicker()
+    } else if (this.openSheet === SHEET_QUALITY) {
+      this.buildQualityPicker()
+    }
   }
 
   /**
@@ -470,7 +480,7 @@ export struct SettingsTab {
       hilog.warn(DOMAIN, TAG, 'could not store the quality: %{public}s', messageOf(e));
       promptAction.showToast({ message: $r('app.string.settings_save_failed') });
     }
-    this.qualityPickerOpen = false;
+    this.openSheet = '';
   }
 
   @Builder
@@ -551,7 +561,7 @@ export struct SettingsTab {
    */
   private chooseTheme(choice: number): void {
     this.themeChoice = choice;
-    this.themePickerOpen = false;
+    this.openSheet = '';
     const context: common.Context | undefined = this.getUIContext().getHostContext();
     if (context !== undefined) {
       applyTheme(context, choice);
