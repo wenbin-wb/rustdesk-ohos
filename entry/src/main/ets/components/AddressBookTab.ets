@@ -692,18 +692,27 @@ export struct AddressBookTab {
                 prefixSymbol: {
                   normal: new SymbolGlyphModifier($r('sys.symbol.circle_fill'))
                     .fontColor([this.tagChoiceColor(label)]),
+                  // White on the filled chip. The dot's job is to key this label to the coloured
+                  // dots on the cards below; a selected chip is already identified by its fill, and
+                  // a grey or green dot on brand blue mostly disappears.
                   activated: new SymbolGlyphModifier($r('sys.symbol.circle_fill'))
-                    .fontColor([this.tagChoiceColor(label)])
+                    .fontColor([$r('app.color.on_brand')])
                 },
                 label: {
                   text: this.textOf(this.tagChoiceText(label)),
                   fontColor: $r('app.color.text_body'),
-                  activatedFontColor: $r('app.color.brand_text')
+                  activatedFontColor: $r('app.color.on_brand')
                 },
                 size: ChipSize.SMALL,
                 activated: this.isTagChosen(label),
                 backgroundColor: $r('app.color.bg_card'),
-                activatedBackgroundColor: $r('app.color.bg_subtle'),
+                // Filled in the brand colour when selected, not a slightly-greyer white.
+                //
+                // The subtle background with brand-coloured text read as barely selected on a
+                // white card -- the fill was one shade off the card behind it, so the only signal
+                // was the text colour. A solid fill with white text is the state the platform's
+                // own selection controls use, and it is the one a user can see at a glance.
+                activatedBackgroundColor: $r('app.color.brand'),
                 // Off by default. The chip's default is ON, which put an X on every tag -- a
                 // second way to clear the filter, sitting on the same target as the way to turn
                 // one on. The hand-built pill had no close control and this should not add one.
