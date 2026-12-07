@@ -316,6 +316,19 @@ export struct FileTransferPage {
   }
 
   /**
+   * A routine status update that also ends the previous failure.
+   *
+   * `setStatus` deliberately keeps a failure on screen until something clears it, so two kinds of
+   * new activity need this one instead: the user opening another folder, and a transfer the peer
+   * has accepted. Otherwise a single failed transfer left its red line under every later, working
+   * folder -- the page said the last thing had failed while the current thing was fine.
+   */
+  private setStatusAfterAction(message: ResourceStr): void {
+    this.statusIsError = false;
+    this.status = message;
+  }
+
+  /**
    * Take one event from the bus, and say whether it was this page's.
    *
    * Returning false lets the next subscriber see it: the session's pointer data and the address
@@ -435,9 +448,9 @@ export struct FileTransferPage {
       // The read is over even though the answer was unusable, so the page must stop saying it is
       // waiting. `busy` is what disables every button and switches the empty list to "loading";
       // returning here with it still set left the page stuck on a spinner with no way to act,
-      // and no message, because nothing else clears it.
-      this.busy = false;
-      this.setStatus($r('app.string.files_status_read_failed'));
+      // and no message, because nothing else clears it. `fail` rather than `setStatus`, because
+      // this is a failure and the line is coloured as one.
+      this.fail($r('app.string.files_status_read_failed'));
       return;
     }
     this.remotePath = listing.path;
@@ -452,7 +465,9 @@ export struct FileTransferPage {
       this.entries = listing.entries;
     }
     this.busy = false;
-    this.setStatus($r('app.string.files_status_ready'));
+    // The folder opened. Whether the previous attempt failed is no longer what the user is
+    // looking at, so this clears the error rather than being swallowed by it.
+    this.setStatusAfterAction($r('app.string.files_status_ready'));
   }
 
   private parseListing(json: string): DirListing | null {
@@ -505,7 +520,7 @@ export struct FileTransferPage {
         ? (event.err as ResourceStr)
         : $r('app.string.files_error_transfer'));
     } else {
-      this.setStatus($r('app.string.files_status_done'));
+      this.setStatusAfterAction($r('app.string.files_status_done'));
       this.selected = [];
       this.reload();
     }
@@ -516,6 +531,9 @@ export struct FileTransferPage {
     if (this.sessionId.length === 0) {
       return;
     }
+    // A folder the user just opened is a new action, so whatever failed last no longer describes
+    // what is on screen.
+    this.setStatusAfterAction($r('app.string.files_status_loading'));
     this.busy = true;
     readRemoteDir(this.sessionId, path, true);
   }
@@ -555,7 +573,8 @@ export struct FileTransferPage {
     this.localPath = listing.path;
     this.path = listing.path;
     this.entries = listing.entries;
-    this.setStatus($r('app.string.files_status_ready'));
+    // A folder that opened is a successful action; see setStatusAfterAction.
+    this.setStatusAfterAction($r('app.string.files_status_ready'));
   }
 
   private reload(): void {
@@ -671,7 +690,7 @@ export struct FileTransferPage {
     }
     this.busy = true;
     this.progress = { fileNum: sent, speed: 0, finished: 0, text: sent.toString() };
-    this.status = $r('app.string.files_status_transferring');
+    this.setStatusAfterAction($r('app.string.files_status_transferring'));
   }
 
   /**
@@ -742,7 +761,7 @@ export struct FileTransferPage {
     }
     this.busy = true;
     this.progress = { fileNum: sent, speed: 0, finished: 0, text: sent.toString() };
-    this.status = $r('app.string.files_status_transferring');
+    this.setStatusAfterAction($r('app.string.files_status_transferring'));
   }
 
   /** A picked URI's last path segment. */
