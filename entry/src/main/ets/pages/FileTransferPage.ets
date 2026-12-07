@@ -406,7 +406,7 @@ export struct FileTransferPage {
 
     if (event.is_identical === 'true') {
       // Same bytes on both sides: skipping writes nothing and leaves the file correct.
-      confirmOverrideFile(this.sessionId, actId, fileNum, false, true, isUpload);
+      this.answerOverride(actId, fileNum, false, true, isUpload);
       return;
     }
 
@@ -418,21 +418,37 @@ export struct FileTransferPage {
       primaryButton: {
         value: $r('app.string.files_override_skip'),
         action: () => {
-          confirmOverrideFile(this.sessionId, actId, fileNum, false, false, isUpload);
+          this.answerOverride(actId, fileNum, false, false, isUpload);
         }
       },
       secondaryButton: {
         value: $r('app.string.files_override_replace'),
         fontColor: $r('app.color.danger'),
         action: () => {
-          confirmOverrideFile(this.sessionId, actId, fileNum, true, false, isUpload);
+          this.answerOverride(actId, fileNum, true, false, isUpload);
         }
       },
       cancel: () => {
         // Dismissed without answering: skip rather than leave the job waiting forever.
-        confirmOverrideFile(this.sessionId, actId, fileNum, false, false, isUpload);
+        this.answerOverride(actId, fileNum, false, false, isUpload);
       }
     });
+  }
+
+  /**
+   * Answer the peer's overwrite question, or drop it if the transfer is gone.
+   *
+   * The dialog outlives the page: it is a system dialog, so the user can answer it after backing
+   * out of the transfer, and by then closeSession has blanked the id. Every one of the three
+   * answers used to read `this.sessionId` at the moment it was tapped, so a late answer went to
+   * the core keyed on an empty id -- silently doing nothing while the peer waited.
+   */
+  private answerOverride(actId: number, fileNum: number, needOverride: boolean,
+                         remember: boolean, isUpload: boolean): void {
+    if (this.sessionId.length === 0) {
+      return;
+    }
+    confirmOverrideFile(this.sessionId, actId, fileNum, needOverride, remember, isUpload);
   }
 
   /**
