@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: AGPL-3.0
  */
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { CapsuleSegmentButtonV2, SegmentButtonV2Items } from '@kit.ArkUI';
+import { ColorMetrics, LengthMetrics } from '@kit.ArkUI';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Breakpoint, observeBreakpoint, maxContentWidth } from '../common/Breakpoint';
 import {
@@ -1069,29 +1071,50 @@ export struct FileTransferPage {
     .padding({ left: 12, right: 12, top: 8, bottom: 8 })
   }
 
-  /** Which end of the transfer is on screen. */
+  /**
+   * Which end of the transfer is on screen.
+   *
+   * The platform's segmented control rather than two buttons that each redraw themselves as
+   * selected. It brings the selected pill, the sliding indicator and the accessibility semantics
+   * with it -- and it reports the choice as an index, which `sideIndexOf`/`sideAt` translate.
+   */
   @Builder
   private buildSideSwitch() {
-    Row({ space: $r('app.float.space_sm') }) {
-      this.sideButton($r('app.string.files_remote'), SIDE_REMOTE)
-      this.sideButton($r('app.string.files_local'), SIDE_LOCAL)
-    }
-    .width('100%')
-    .padding({ left: 12, right: 12, bottom: 8 })
+    CapsuleSegmentButtonV2({
+      items: this.sideItems(),
+      selectedIndex: this.sideIndexOf(),
+      onItemClicked: (index: number) => {
+        this.showSide(this.sideAt(index));
+      },
+      // The page's own colours: the segmented control's defaults are the system palette, and this
+      // page is drawn in the app's.
+      itemSelectedBackgroundColor: ColorMetrics.resourceColor($r('app.color.brand')),
+      itemSelectedFontColor: ColorMetrics.resourceColor($r('app.color.on_brand')),
+      itemFontColor: ColorMetrics.resourceColor($r('app.color.text_title')),
+      buttonBackgroundColor: ColorMetrics.resourceColor($r('app.color.bg_card')),
+      itemBorderRadius: LengthMetrics.vp(20),
+      buttonBorderRadius: LengthMetrics.vp(22)
+    })
+      .width('100%')
+      .padding({ left: 12, right: 12, bottom: 8 })
   }
 
-  @Builder
-  private sideButton(label: Resource, value: string) {
-    Button(label)
-      .layoutWeight(1)
-      .height($r('app.float.control_height'))
-      .fontSize($r('app.float.font_caption'))
-      .backgroundColor(this.side === value ? $r('app.color.brand') : $r('app.color.bg_card'))
-      .fontColor(this.side === value ? $r('app.color.on_brand') : $r('app.color.text_title'))
-      .borderRadius($r('app.float.radius_control'))
-      .onClick(() => {
-        this.showSide(value);
-      })
+  /** The two ends, in the order the control shows them. */
+  private sideItems(): SegmentButtonV2Items {
+    return new SegmentButtonV2Items([
+      { text: $r('app.string.files_remote') },
+      { text: $r('app.string.files_local') }
+    ]);
+  }
+
+  /** Where the side on screen sits in that order. */
+  private sideIndexOf(): number {
+    return this.side === SIDE_LOCAL ? 1 : 0;
+  }
+
+  /** The side at an index of that order. */
+  private sideAt(index: number): string {
+    return index === 1 ? SIDE_LOCAL : SIDE_REMOTE;
   }
 
   @Builder
