@@ -343,8 +343,12 @@ export class ConfigManager {
     if (secure) {
       await secure.put('user_token', profile.token);
       await secure.flush();
-      // A plaintext copy left behind would defeat the move.
-      await this.pref.delete('user_token');
+      // A plaintext copy left behind would defeat the move -- unless the two stores are the same
+      // one, which is what passwordStore falls back to without EL2. Deleting it there would erase
+      // the token that was just written, and the next launch would show a signed-out app.
+      if (secure !== this.pref) {
+        await this.pref.delete('user_token');
+      }
     } else {
       await this.pref.put('user_token', profile.token);
     }
@@ -460,6 +464,11 @@ export class ConfigManager {
     if (legacy.length === 0) {
       return '';
     }
+    // Already where it belongs: passwordStore fell back to `pref`, so the "legacy" copy just read
+    // IS the store. Writing it back and then deleting the original would erase it.
+    if (store === this.pref) {
+      return legacy;
+    }
     try {
       await store.put(key, legacy);
       await store.flush();
@@ -489,6 +498,13 @@ export class ConfigManager {
     await store.flush();
     // The old file must not keep a plaintext copy alongside the encrypted one -- that would defeat
     // moving them here at all.
+    //
+    // Not when the two are the same store, which is what passwordStore now falls back to when EL2
+    // is unavailable: there the write above landed in `pref` itself, and this "cleanup" would
+    // delete the password that was just saved.
+    if (store === this.pref) {
+      return;
+    }
     await this.ensureInit();
     try {
       if (this.pref) {
@@ -514,32 +530,41 @@ export class ConfigManager {
    * those passwords are worth: this app is a remote-control client, and a saved password is a door
    * into someone else's machine.
    *
-   * Falling back to the ordinary store rather than failing: a device or an ability without an EL2
-   * context still has to be able to remember a password, and losing the feature outright would be a
-   * worse outcome than storing it where the rest of the settings are.
+   * An EL2 context that will not open falls back to the ordinary store, which is what the
+   * documentation here has always said it does and what the code did not do. Returning null meant
+   * every reader took "no store" for "no saved password": a device whose EL2 is unavailable -- a
+   * restricted user, a build without the area, an EL2 that fails while the user has not unlocked --
+   * silently forgot every password on every connection, and saving one silently did nothing.
+   * Degrading to where the rest of the settings live is a worse place for them than EL2 and still
+   * far better than losing the feature without a word.
    */
   private async passwordStore(): Promise<preferences.Preferences | null> {
     if (this.pwdPref) {
       return this.pwdPref;
     }
-    if (this.pwdStoreFailed) {
-      // Tried once and could not; do not retry on every read, and do not silently use the other
-      // store either -- see the caller, which reports the failure.
-      return null;
-    }
     await this.ensureInit();
-    try {
-      const context = this.context;
-      if (!context) {
-        return null;
-      }
-      const secure = context.createAreaModeContext(contextConstant.AreaMode.EL2);
-      this.pwdPref = await preferences.getPreferences(secure, 'rustdesk_peer_passwords');
-      return this.pwdPref;
-    } catch (e) {
-      hilog.error(DOMAIN, TAG, 'could not open the password store: %{public}s', messageOf(e));
-      this.pwdStoreFailed = true;
+    if (this.pref === null) {
       return null;
     }
+    if (!this.pwdStoreFailed) {
+      try {
+        const context = this.context;
+        if (!context) {
+          return null;
+        }
+        const secure = context.createAreaModeContext(contextConstant.AreaMode.EL2);
+        this.pwdPref = await preferences.getPreferences(secure, 'rustdesk_peer_passwords');
+        return this.pwdPref;
+      } catch (e) {
+        // Once, not on every read: the failure is a property of the device, and retrying it on
+        // each keystroke-length call would turn one broken open() into a storm of them.
+        hilog.error(DOMAIN, TAG, 'encrypted password store unavailable, using the regular one: %{public}s',
+          messageOf(e));
+        this.pwdStoreFailed = true;
+      }
+    }
+    // Same file the rest of the settings use. The password is then no better protected than the
+    // server address beside it, which is the trade this fallback makes and why it is logged.
+    return this.pref;
   }
 }
