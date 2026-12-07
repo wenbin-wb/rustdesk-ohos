@@ -11,7 +11,7 @@
  * which connected to nothing.
  */
 
-import { SectionCard } from './SectionCard';
+
 import { PeerCard } from './PeerCard';
 import { ChipGroup, ChipGroupItemOptions, promptAction } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
@@ -32,6 +32,14 @@ import { messageOf } from '../common/errors';
 
 const DOMAIN = 0x0000;
 const TAG = 'RustDeskRemote';
+
+/**
+ * The gap between the list's sections, in vp.
+ *
+ * A number rather than a resource because `List({ space })` takes a plain number, not a Length.
+ * The settings page keeps the same constant for the same reason.
+ */
+const LIST_GAP = 12;
 
 /** How often the server is asked which listed devices are online. */
 const ONLINE_POLL_MS = 15000;
@@ -122,6 +130,24 @@ export struct RemoteTab {
 
   /** Called after a device is removed, so the page can tell the address book to reload. */
   onPeerRemoved: () => void = () => {};
+
+  /**
+   * Room at the top of the list for the large title, and at the bottom for the floating bar.
+   *
+   * Supplied by the page because both depend on the layout band and on the shell's geometry, and
+   * applied INSIDE the list rather than by shrinking it: the list has to reach the screen edges so
+   * its cards scroll under the title bar and past the floating bar, which is what their
+   * transparency and blur are for.
+   */
+  @Prop contentTopInset: number = 0;
+  @Prop contentBottomInset: number = 0;
+  /**
+   * The list's scroller, so the shell's title bar can follow it.
+   *
+   * A plain member, not a @Prop: it is a handle the page creates once and this component only hands
+   * to the List. A @Prop would copy it, and the copy would scroll a list the title bar never sees.
+   */
+  scroller: Scroller = new Scroller();
 
   /**
    * Incremented by the page once a connection attempt is over.
@@ -532,12 +558,56 @@ export struct RemoteTab {
   }
 
   build() {
-    Column({ space: $r('app.float.space_md') }) {
-      this.buildThisDeviceCard()
-      this.buildConnectCard()
+    // A List of ListItemGroups in the platform's card style, the same arrangement the settings
+    // page uses: a heading row of its own, then the card. The heading is deliberately NOT the
+    // group's `header` -- the card surface is painted on the group node and a group's bounds
+    // include its header, which draws the heading inside the card.
+    //
+    // This replaced a hand-built SectionCard (Column + padding + background + radius). What the
+    // platform brings is the card's own elevation, its press and focus states, and the row
+    // dividers; what it takes away is three custom components' worth of layout that had to be kept
+    // consistent by hand.
+
+    List({ space: LIST_GAP, scroller: this.scroller }) {
+      ListItem() {
+        this.sectionHeader($r('app.string.home_this_device_title'))
+      }
+      ListItemGroup({ style: ListItemGroupStyle.CARD }) {
+        ListItem() {
+          this.buildThisDeviceCard()
+        }
+      }
+      .margin({ left: 0, right: 0 })
+
+      ListItem() {
+        this.sectionHeader($r('app.string.home_connect_title'))
+      }
+      ListItemGroup({ style: ListItemGroupStyle.CARD }) {
+        ListItem() {
+          this.buildConnectCard()
+        }
+      }
+      .margin({ left: 0, right: 0 })
+
       this.buildPeersCard()
     }
     .width('100%')
+    .scrollBar(BarState.Off)
+    // Room for the title bar above and the floating tab bar below, inside the list so the cards
+    // keep scrolling under both.
+    .contentStartOffset(this.contentTopInset)
+    .contentEndOffset(this.contentBottomInset)
+  }
+
+  /** A section heading, above its card rather than inside it. */
+  @Builder
+  private sectionHeader(title: ResourceStr) {
+    Text(title)
+      .fontSize($r('app.float.font_body'))
+      .fontWeight(FontWeight.Medium)
+      .fontColor($r('app.color.text_title'))
+      .width('100%')
+      .padding({ left: $r('app.float.space_xs'), bottom: $r('app.float.space_xs') })
   }
 
   /**
@@ -556,47 +626,47 @@ export struct RemoteTab {
    */
   @Builder
   private buildThisDeviceCard() {
-    SectionCard({ title: $r('app.string.home_this_device_title') }) {
-      Column({ space: $r('app.float.space_xs') }) {
-        Text($r('app.string.home_this_device_id_label'))
-          .fontSize($r('app.float.font_caption'))
-          .fontColor($r('app.color.text_secondary'))
-          .width('100%')
-
-        Row({ space: $r('app.float.space_sm') }) {
-          Text(this.myId.length > 0 ? formatId(this.myId) : this.loadingIdLabel())
-            .fontSize($r('app.float.font_title'))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.myId.length > 0 ? $r('app.color.text_title') : $r('app.color.text_hint'))
-            .layoutWeight(1)
-            .copyOption(CopyOptions.LocalDevice)
-
-          if (this.myId.length > 0) {
-            Button({ type: ButtonType.Normal, stateEffect: true }) {
-              SymbolGlyph($r('sys.symbol.doc'))
-                .fontSize($r('app.float.font_body'))
-                .fontColor([$r('app.color.brand_text')])
-            }
-            .width($r('app.float.touch_target_min'))
-            .height($r('app.float.touch_target_min'))
-            .backgroundColor(Color.Transparent)
-            .accessibilityText($r('app.string.home_copy_id'))
-            .onClick(() => {
-              this.copyMyId();
-            })
-          }
-        }
+    Column({ space: $r('app.float.space_xs') }) {
+      Text($r('app.string.home_this_device_id_label'))
+        .fontSize($r('app.float.font_caption'))
+        .fontColor($r('app.color.text_secondary'))
         .width('100%')
 
-        // Said plainly rather than implied by the absence of controls: a user who expects to be
-        // controlled will look for the settings, and this is the answer.
-        Text($r('app.string.home_this_device_note'))
-          .fontSize($r('app.float.font_caption'))
-          .fontColor($r('app.color.text_hint'))
-          .width('100%')
+      Row({ space: $r('app.float.space_sm') }) {
+        Text(this.myId.length > 0 ? formatId(this.myId) : this.loadingIdLabel())
+          .fontSize($r('app.float.font_title'))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.myId.length > 0 ? $r('app.color.text_title') : $r('app.color.text_hint'))
+          .layoutWeight(1)
+          .copyOption(CopyOptions.LocalDevice)
+
+        if (this.myId.length > 0) {
+          Button({ type: ButtonType.Normal, stateEffect: true }) {
+            SymbolGlyph($r('sys.symbol.doc'))
+              .fontSize($r('app.float.font_body'))
+              .fontColor([$r('app.color.brand_text')])
+          }
+          .width($r('app.float.touch_target_min'))
+          .height($r('app.float.touch_target_min'))
+          .backgroundColor(Color.Transparent)
+          .accessibilityText($r('app.string.home_copy_id'))
+          .onClick(() => {
+            this.copyMyId();
+          })
+        }
       }
       .width('100%')
+
+      // Said plainly rather than implied by the absence of controls: a user who expects to be
+      // controlled will look for the settings, and this is the answer.
+      Text($r('app.string.home_this_device_note'))
+        .fontSize($r('app.float.font_caption'))
+        .fontColor($r('app.color.text_hint'))
+        .width('100%')
     }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+    .padding($r('app.float.space_lg'))
   }
 
   /** The placeholder while the core has not answered yet; see loadDeviceIdentity. */
@@ -621,12 +691,7 @@ export struct RemoteTab {
 
   @Builder
   private buildConnectCard() {
-    SectionCard({
-      title: $r('app.string.home_connect_title')
-      // No trailing server here: the title bar carries it as the page's subtitle, on every page.
-      // Showing it twice a centimetre apart is how a screen starts to look busy without saying more.
-    }) {
-      Column({ space: $r('app.float.space_md') }) {
+    Column({ space: $r('app.float.space_md') }) {
         // The raw digits are kept in state and formatting is applied only for display of the
         // local id and at submission. Reformatting on every keystroke -- which is what putting
         // formatId() in onChange did -- rewrites the field the user is typing into, moves the
@@ -703,9 +768,10 @@ export struct RemoteTab {
         })
         .backgroundColor($r('app.color.bg_subtle'))
         .borderRadius($r('app.float.radius_control'))
-      }
-      .width('100%')
     }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+    .padding($r('app.float.space_lg'))
   }
 
   @Builder

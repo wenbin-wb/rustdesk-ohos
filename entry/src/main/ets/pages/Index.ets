@@ -248,6 +248,15 @@ struct Index {
    */
   private bookScroller: Scroller = new Scroller();
 
+  /**
+   * The remote tab's own list scroller.
+   *
+   * Same reason as the address book's: that tab now brings a List, and the title bar's collapse is
+   * driven by whichever scroller it is told about. Left out, the large title stayed full size while
+   * the list moved under it -- the title then overlapped the first card.
+   */
+  private remoteScroller: Scroller = new Scroller();
+
   /** The address book's search text, held here because the field lives in the title bar. */
   @State private searchQuery: string = '';
 
@@ -968,7 +977,7 @@ struct Index {
     .hideNavBar(false)
     .mode(NavigationMode.Stack)
     .titleMode(HdsNavigationTitleMode.FULL)
-    .bindToScrollable([this.shellScroller, this.bookScroller, this.settingsScroller])
+    .bindToScrollable([this.shellScroller, this.bookScroller, this.settingsScroller, this.remoteScroller])
     // The collapse the platform provides, and the reason the title bar is worth having: the panel
     // under the title -- here the search field -- goes first, and the large title follows. Both
     // come back on a downward scroll.
@@ -1402,36 +1411,46 @@ struct Index {
         })
           .width('100%')
           .layoutWeight(1)
+      } else if (index === 0) {
+        // The remote tab brings its own List too, now that its sections are ListItemGroups in the
+        // platform's card style. Same reason as the address book: a List nested in a Scroll cannot
+        // size itself, so the card sections would either grow without bound or scroll as one row.
+        //
+        // The page padding and the room for the title bar are applied inside that list rather than
+        // here, because the list is what scrolls.
+        RemoteTab({
+          peersRevision: this.peersRevision,
+          attemptRevision: this.attemptRevision,
+          scroller: this.remoteScroller,
+          contentTopInset: CONTENT_TOP_INSET,
+          contentBottomInset: usesSideNavigation(this.breakpoint) ? 24 : 104,
+          onConnect: (targetId: string) => {
+            this.beginConnect(targetId);
+          },
+          onOpenServerSettings: () => {
+            this.openServerSettings();
+          }
+        })
+          .width('100%')
+          .layoutWeight(1)
+          .padding({ left: pagePadding(this.breakpoint), right: pagePadding(this.breakpoint) })
       } else {
         Scroll(this.shellScroller) {
           Column() {
-            if (index === 0) {
-              RemoteTab({
-                peersRevision: this.peersRevision,
-                attemptRevision: this.attemptRevision,
-                onConnect: (targetId: string) => {
-                  this.beginConnect(targetId);
-                },
-                onOpenServerSettings: () => {
-                  this.openServerSettings();
-                }
-              })
-            } else {
-              SettingsTab({
-                userProfile: this.userProfile,
-                serverLabel: this.serverLabelValue(),
-                serverRevision: this.serverRevision,
-                onLogin: () => {
-                  this.loginDialogController.open();
-                },
-                onLogout: () => {
-                  this.handleLogout();
-                },
-                onOpenServerSettings: () => {
-                  this.openServerSettings();
-                }
-              })
-            }
+            SettingsTab({
+              userProfile: this.userProfile,
+              serverLabel: this.serverLabelValue(),
+              serverRevision: this.serverRevision,
+              onLogin: () => {
+                this.loginDialogController.open();
+              },
+              onLogout: () => {
+                this.handleLogout();
+              },
+              onOpenServerSettings: () => {
+                this.openServerSettings();
+              }
+            })
           }
           .width('100%')
           .constraintSize({ maxWidth: maxContentWidth(this.breakpoint) })
