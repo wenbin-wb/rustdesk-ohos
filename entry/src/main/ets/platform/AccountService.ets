@@ -94,7 +94,17 @@ export interface LoginStep {
 export interface SyncResult {
   success: boolean;
   message: ResourceStr;
-  peers: number;}
+  peers: number;
+  /**
+   * The server refused the token rather than failing.
+   *
+   * A 401 is not a network problem and not a server that is too old: it means the stored token is
+   * no longer accepted, so every later request will fail the same way until the user signs in
+   * again. Nothing in the app acted on that before -- the app went on claiming to be signed in
+   * and every sync failed with a generic message the user could do nothing about.
+   */
+  unauthorized?: boolean;
+}
 
 /**
  * A replied HTTP response before it is interpreted.
@@ -496,7 +506,11 @@ export async function syncAddressBook(): Promise<SyncResult> {
       return { success: true, message: $r('app.string.account_server_too_old'), peers: 0 };
     }
     if (!personalReply.ok) {
-      return { success: false, message: errorOf(personalReply), peers: 0 };
+      // 401 here is the token itself being refused, not a transient failure: see SyncResult.
+      return {
+        success: false, message: errorOf(personalReply), peers: 0,
+        unauthorized: personalReply.status === 401
+      };
     }
 
     const personal = JSON.parse(personalReply.text) as PersonalBookReply;

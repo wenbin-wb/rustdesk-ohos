@@ -187,6 +187,7 @@
     { "name": "account_need_email_code", "value": "An email verification code is required" },
     { "name": "account_signed_in", "value": "Signed in" },
     { "name": "account_not_signed_in", "value": "Not signed in" },
+    { "name": "account_session_expired", "value": "Your session has expired. Please sign in again." },
     { "name": "account_server_too_old", "value": "This server is too old; skipping the address book" },
     { "name": "account_book_synced", "value": "Address book synced" },
     { "name": "account_cannot_connect", "value": "Cannot reach the server at %s" },

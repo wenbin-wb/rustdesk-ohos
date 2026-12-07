@@ -474,12 +474,42 @@ struct Index {
     const result = await syncAddressBook();
     if (!result.success) {
       hilog.warn(DOMAIN, TAG, 'address book refresh: %{public}s', result.message);
+      if (result.unauthorized === true) {
+        await this.handleExpiredSession();
+      }
       return;
     }
     hilog.info(DOMAIN, TAG, 'address book refreshed: %{public}d peers', result.peers);
     // The tabs read the stored book in their own aboutToAppear, which has already run by now, so
     // they are told to read it again.
     this.peersRevision += 1;
+  }
+
+  /**
+   * The server refused the stored token: sign the app out of that account and say so.
+   *
+   * Without this the app went on presenting itself as signed in while every request failed, and
+   * the user's only clue was "address book sync failed" -- which reads like a network problem and
+   * has no action attached to it. A 401 has exactly one action: sign in again.
+   *
+   * `handleLogout` clears the token and the stored profile, so the settings card goes back to its
+   * signed-out state and the next sign-in starts clean.
+   */
+  private async handleExpiredSession(): Promise<void> {
+    if (!isSignedIn()) {
+      // Already dealt with by an earlier call in this session.
+      return;
+    }
+    hilog.info(DOMAIN, TAG, 'the stored token was refused; signing out');
+    await this.handleLogout();
+    try {
+      this.getUIContext().getPromptAction().showToast({
+        message: $r('app.string.account_session_expired')
+      });
+    } catch (e) {
+      // A toast that cannot be shown must not undo the sign-out.
+      hilog.warn(DOMAIN, TAG, 'could not report the expired session: %{public}s', messageOf(e));
+    }
   }
 
   aboutToDisappear(): void {

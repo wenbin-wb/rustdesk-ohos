@@ -186,6 +186,7 @@
     { "name": "account_need_email_code", "value": "需要邮箱验证码" },
     { "name": "account_signed_in", "value": "登录成功" },
     { "name": "account_not_signed_in", "value": "未登录" },
+    { "name": "account_session_expired", "value": "登录已失效，请重新登录" },
     { "name": "account_server_too_old", "value": "服务器为旧版，跳过地址簿同步" },
     { "name": "account_book_synced", "value": "地址簿已同步" },
     { "name": "account_cannot_connect", "value": "无法连接到服务器 %s" },
