@@ -38,3 +38,12 @@ core/src/version.rs
 *.keystore
 *.jks
 
+# Skills installed by `devecocli skills add`. They are agent tooling, not part of the app, and each
+# is tens of megabytes of reference material.
+.claude/skills/
+.codebuddy/
+.codex/
+.deveco/
+.opencode/
+.trae-cn/
+

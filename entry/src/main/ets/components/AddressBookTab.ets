@@ -3,7 +3,10 @@
  * Copyright (C) 2026 wenbin
  * SPDX-License-Identifier: AGPL-3.0
  */
-import { ChipGroup, ChipGroupItemOptions, promptAction } from '@kit.ArkUI';
+import {
+  AccessibilitySelectedType, Chip, ChipGroup, ChipGroupItemOptions, ChipSize,
+  SymbolGlyphModifier, promptAction
+} from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
   loadAddressBook, loadFavouritePeerIds, loadStoredPeers, queryOnlines,
@@ -677,33 +680,42 @@ export struct AddressBookTab {
         Scroll() {
           Row({ space: $r('app.float.space_sm') }) {
             ForEach(this.tagChoiceLabels(), (label: string) => {
-              Row({ space: $r('app.float.space_tight') }) {
-                Circle()
-                  .width(10)
-                  .height(10)
-                  .fill(this.tagChoiceColor(label))
-                  .flexShrink(0)
-                  // A colour is not something a screen reader can convey, and the label beside it
-                  // already says which tag this is.
-                  .accessibilityLevel('no')
-                Text(this.tagChoiceText(label))
-                  .fontSize($r('app.float.font_body_small'))
-                  .fontColor(this.isTagChosen(label)
-                    ? $r('app.color.brand_text')
-                    : $r('app.color.text_body'))
-                  .maxLines(1)
-              }
-              .padding({ left: 12, right: 12, top: 7, bottom: 7 })
-              .backgroundColor(this.isTagChosen(label)
-                ? $r('app.color.bg_subtle')
-                : $r('app.color.bg_card'))
-              .borderRadius($r('app.float.radius_pill'))
-              // One statement per chip, and it says whether the filter is on: the colour of the
-              // label and the fill of the pill carry that visually and not at all to a reader.
-              .accessibilityGroup(true)
-              .accessibilityText(this.tagChoiceA11y(label))
-              .onClick(() => {
-                this.toggleTag(this.tagChoiceIndex(label));
+              // The platform's Chip, not a hand-built dot-and-text pill.
+              //
+              // This used to be composed by hand, with a note saying the platform's component
+              // could not carry a per-tag colour. That is true of ChipGroup's icon options, which
+              // carry only `src` and `size` -- but a Chip used on its own takes a prefixIcon with
+              // its own fillColor and activatedFillColor, which is exactly what was needed. The
+              // hand-built version also had to restate the selected state for a screen reader; the
+              // Chip reports it itself through activated.
+              Chip({
+                prefixSymbol: {
+                  normal: new SymbolGlyphModifier($r('sys.symbol.circle_fill'))
+                    .fontColor([this.tagChoiceColor(label)]),
+                  activated: new SymbolGlyphModifier($r('sys.symbol.circle_fill'))
+                    .fontColor([this.tagChoiceColor(label)])
+                },
+                label: {
+                  text: this.textOf(this.tagChoiceText(label)),
+                  fontColor: $r('app.color.text_body'),
+                  activatedFontColor: $r('app.color.brand_text')
+                },
+                size: ChipSize.SMALL,
+                activated: this.isTagChosen(label),
+                backgroundColor: $r('app.color.bg_card'),
+                activatedBackgroundColor: $r('app.color.bg_subtle'),
+                // Off by default. The chip's default is ON, which put an X on every tag -- a
+                // second way to clear the filter, sitting on the same target as the way to turn
+                // one on. The hand-built pill had no close control and this should not add one.
+                allowClose: false,
+                // The chip has no accessibilityText of its own; the description is where the
+                // on/off state goes, because the label already carries the tag's name and colour
+                // is not something a reader can see.
+                accessibilityDescription: this.tagChoiceA11y(label),
+                accessibilitySelectedType: AccessibilitySelectedType.CHECKED,
+                onClicked: () => {
+                  this.toggleTag(this.tagChoiceIndex(label));
+                }
               })
             }, (label: string) => label)
           }
