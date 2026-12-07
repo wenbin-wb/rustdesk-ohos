@@ -148,6 +148,16 @@ struct Index {
   @State private peersRevision: number = 0;
 
   /**
+   * Bumped when the server configuration changes.
+   *
+   * The settings tab reads the API server and the two switches from the core once, in
+   * aboutToAppear, and a TabContent never runs that again. So after the server dialog saved, the
+   * tab's own rows still described the previous configuration -- including the API server it
+   * shows and the "server" row that names the relay network.
+   */
+  @State private serverRevision: number = 0;
+
+  /**
    * Bumped once a connection attempt is over, so the home page can stop saying it is under way.
    *
    * The status line under the connect button is written when the attempt starts, and the only
@@ -317,6 +327,8 @@ struct Index {
         this.serverCfg = cfg;
         this.applyServerLabel(cfg.idServer, cfg.relayServer);
         this.loadServerConfig();
+        // The settings tab's own rows read the core once; see serverRevision.
+        this.serverRevision += 1;
       }
     }),
     alignment: DialogAlignment.Center,
@@ -1378,6 +1390,7 @@ struct Index {
               SettingsTab({
                 userProfile: this.userProfile,
                 serverLabel: this.serverLabelValue(),
+                serverRevision: this.serverRevision,
                 onLogin: () => {
                   this.loginDialogController.open();
                 },

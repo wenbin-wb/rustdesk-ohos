@@ -82,6 +82,15 @@ export struct SettingsTab {
   onLogout: () => void = () => {};
   onOpenServerSettings: () => void = () => {};
 
+  /**
+   * Bumped by the page when the server configuration changes.
+   *
+   * This tab's rows read the core in aboutToAppear, and a TabContent never runs that again -- so
+   * saving a new server left the API server row showing the one the app launched with. Watched
+   * rather than re-read on every frame: the read is a synchronous native call.
+   */
+  @Prop @Watch('onServerChanged') serverRevision: number = 0;
+
   @State private coreVersion: string = '';
   @State private bridgeVersion: string = '';
   @State private buildDate: string = '';
@@ -115,15 +124,26 @@ export struct SettingsTab {
   scroller: Scroller = new Scroller();
 
   aboutToAppear(): void {
-    // The row has to show what was chosen, not this component's default: the theme is applied to
-    // the application at launch, so a page that reported "follow system" while the app was dark
-    // would be describing a different setting from the one in force.
-    ConfigManager.getInstance().getThemeChoice().then((stored: number) => {
-      this.themeChoice = stored;
-    }).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not read the theme choice: %{public}s', messageOf(e));
-    });
+    this.loadCoreFacts();
+    this.loadPreferences();
+  }
 
+  /** The server configuration changed; re-read what came from the core. */
+  onServerChanged(): void {
+    if (this.serverRevision > 0) {
+      this.loadCoreFacts();
+    }
+  }
+
+  /**
+   * The values that come from the core: versions, the API server, and the two switches.
+   *
+   * Split out because it is also run when the server settings dialog closes: the API server is
+   * read from the core, and it is one of the things that dialog can change. Read only in
+   * aboutToAppear -- which a TabContent runs once and never again -- the row went on showing the
+   * API server the app launched with.
+   */
+  loadCoreFacts(): void {
     // Guarded: these run before the first frame, and a throwing bridge call there takes the
     // process down instead of leaving a blank row.
     try {
@@ -131,17 +151,8 @@ export struct SettingsTab {
       this.bridgeVersion = getBridgeVersion();
       this.buildDate = getCoreBuildDate();
       this.apiServer = getApiServer();
-      } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'core versions unavailable: %{public}s', messageOf(e));
-    }
-
-    try {
-      const quality = getUserDefaultOption(OPTION_IMAGE_QUALITY);
-      if (quality.length > 0) {
-        this.imageQuality = quality;
-      }
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'quality preference unavailable: %{public}s', messageOf(e));
+      hilog.warn(DOMAIN, TAG, 'core versions unavailable: %{public}s', messageOf(e));
     }
 
     // Read from the core's own option store, not from a preference of this page: these are the
@@ -153,6 +164,27 @@ export struct SettingsTab {
       this.lockAfterEnd = isOptionOn(getUserDefaultOption(OPTION_LOCK_AFTER_SESSION_END));
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'session preferences unavailable: %{public}s', messageOf(e));
+    }
+  }
+
+  /** The values this page owns: the theme choice and the default quality. */
+  private loadPreferences(): void {
+    // The row has to show what was chosen, not this component's default: the theme is applied to
+    // the application at launch, so a page that reported "follow system" while the app was dark
+    // would be describing a different setting from the one in force.
+    ConfigManager.getInstance().getThemeChoice().then((stored: number) => {
+      this.themeChoice = stored;
+    }).catch((e: Object) => {
+      hilog.warn(DOMAIN, TAG, 'could not read the theme choice: %{public}s', messageOf(e));
+    });
+
+    try {
+      const quality = getUserDefaultOption(OPTION_IMAGE_QUALITY);
+      if (quality.length > 0) {
+        this.imageQuality = quality;
+      }
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'quality preference unavailable: %{public}s', messageOf(e));
     }
   }
 
