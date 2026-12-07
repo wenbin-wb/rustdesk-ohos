@@ -266,6 +266,7 @@
     { "name": "files_status_loading", "value": "正在读取远端目录…" },
     { "name": "files_status_ready", "value": "就绪" },
     { "name": "files_status_read_failed", "value": "无法读取远端目录" },
+    { "name": "files_selected_count", "value": "已选 %d 项" },
     { "name": "files_status_transferring", "value": "正在传输…" },
     { "name": "files_status_done", "value": "传输完成" },
     { "name": "files_error_open", "value": "无法打开文件传输会话" },

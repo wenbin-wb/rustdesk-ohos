@@ -266,6 +266,7 @@
     { "name": "files_status_loading", "value": "Reading the remote folder…" },
     { "name": "files_status_ready", "value": "Ready" },
     { "name": "files_status_read_failed", "value": "Could not read the remote folder" },
+    { "name": "files_selected_count", "value": "%d selected" },
     { "name": "files_status_transferring", "value": "Transferring…" },
     { "name": "files_status_done", "value": "Transfer finished" },
     { "name": "files_error_open", "value": "Could not open the file transfer" },

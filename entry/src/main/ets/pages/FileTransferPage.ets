@@ -686,10 +686,15 @@ export struct FileTransferPage {
       sent += 1;
     }
     if (sent === 0) {
+      // Nothing was handed to the core -- the selection no longer matched the listing. Marking the
+      // page busy here would leave it busy forever, since no job exists to report a completion.
+      this.fail($r('app.string.files_error_transfer'));
       return;
     }
     this.busy = true;
     this.progress = { fileNum: sent, speed: 0, finished: 0, text: sent.toString() };
+    // Handed over, so the ticks have done their job; leaving them on invites sending it twice.
+    this.selected = [];
     this.setStatusAfterAction($r('app.string.files_status_transferring'));
   }
 
@@ -1128,10 +1133,24 @@ export struct FileTransferPage {
       // denominator, and one drawn from the file number is full from the first byte. The numbers
       // themselves are shown instead: they are the truth, and a bar that lies is worse than none.
       Row({ space: $r('app.float.space_sm') }) {
-        Text(this.progress !== null ? this.progress.text : this.selected.length.toString())
-          .fontSize($r('app.float.font_caption'))
-          .fontColor($r('app.color.text_secondary'))
-          .layoutWeight(1)
+        // A bare number here read as "3" with nothing to say what it counted. While a job is
+        // reporting it shows the core's own per-file figures, which are the only numbers it sends;
+        // otherwise it counts the selection.
+        if (this.progress !== null) {
+          Text(this.progress.text)
+            .fontSize($r('app.float.font_caption'))
+            .fontColor($r('app.color.text_secondary'))
+            .layoutWeight(1)
+        } else if (this.selected.length > 0) {
+          Text($r('app.string.files_selected_count', this.selected.length))
+            .fontSize($r('app.float.font_caption'))
+            .fontColor($r('app.color.text_secondary'))
+            .layoutWeight(1)
+        } else {
+          // Nothing selected: hold the row's height so the buttons beside it do not move when a
+          // selection starts.
+          Blank().layoutWeight(1)
+        }
 
         // Choose from the system picker rather than only from this app's own sandbox.
         //
