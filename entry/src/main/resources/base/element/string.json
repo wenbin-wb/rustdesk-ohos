@@ -122,6 +122,11 @@
     { "name": "dialog_server_key", "value": "公钥 Key" },
     { "name": "dialog_server_reset", "value": "重置" },
     { "name": "dialog_server_save", "value": "保存" },
+    { "name": "dialog_server_saving", "value": "保存中…" },
+    { "name": "dialog_server_test", "value": "测试连接" },
+    { "name": "dialog_server_testing", "value": "测试中…" },
+    { "name": "dialog_server_test_ok", "value": "服务器可达" },
+    { "name": "dialog_server_test_failed", "value": "无法连接到服务器" },
 
     { "name": "session_connecting", "value": "正在连接…" },
     { "name": "connection_direct", "value": "直连" },

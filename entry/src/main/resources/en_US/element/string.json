@@ -123,6 +123,11 @@
     { "name": "dialog_server_key", "value": "Public key" },
     { "name": "dialog_server_reset", "value": "Reset" },
     { "name": "dialog_server_save", "value": "Save" },
+    { "name": "dialog_server_saving", "value": "Saving…" },
+    { "name": "dialog_server_test", "value": "Test connection" },
+    { "name": "dialog_server_testing", "value": "Testing…" },
+    { "name": "dialog_server_test_ok", "value": "Server reachable" },
+    { "name": "dialog_server_test_failed", "value": "Could not reach the server" },
 
     { "name": "session_connecting", "value": "Connecting…" },
     { "name": "connection_direct", "value": "Direct" },

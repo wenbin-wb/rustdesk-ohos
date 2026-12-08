@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: AGPL-3.0
  */
 import { ConfigManager, ServerConfig } from '../platform/ConfigStorage';
+import { testApiServer } from '../platform/AccountService';
+import { CustomContentDialog } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { messageOf } from '../common/errors';
 
@@ -48,8 +50,56 @@ export struct ServerSettingsDialog {
    * configuration twice and called `onSaved` twice, which rebuilt the page under the dialog.
    */
   @State saving: boolean = false;
+  /**
+   * Whether a reachability test is in flight.
+   *
+   * Separate from `saving` because the two are different actions with different outcomes: a test
+   * leaves the dialog open either way, and a save closes it on success.
+   */
+  @State testing: boolean = false;
+  /** The last test's outcome, and whether it was a success -- the line is coloured by that. */
+  @State testOk: boolean = false;
+  @State hasTest: boolean = false;
+  /** The test's own message, kept apart from statusMsg so a save error and a test result do not
+   * overwrite each other -- they answer different questions and can both be true at once. */
+  @State testMsg: ResourceStr = '';
   /** Handed the configuration that was just written, so the page need not read it back. */
   onSaved?: (cfg: ServerConfig) => void;
+
+  /**
+   * Try the address in the API field, without saving it.
+   *
+   * A self-hosted server is the field most likely to be wrong and the hardest to check by reading:
+   * a typo in the host, a port that is not forwarded, an http/https mismatch. Saving first and
+   * finding out on the next connect turns a typo into "the app does not work".
+   *
+   * Does nothing without an address: an empty field means the built-in server, which the app is
+   * already using, so there is nothing to test.
+   */
+  private async testConnection(): Promise<void> {
+    if (this.testing) {
+      return;
+    }
+    const api = this.serverCfg.apiServer.trim();
+    if (api.length === 0) {
+      return;
+    }
+    this.testing = true;
+    this.hasTest = false;
+    try {
+      const result = await testApiServer(api);
+      this.testOk = result.ok;
+      this.testMsg = result.message;
+      this.hasTest = true;
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'server test threw: %{public}s', messageOf(e));
+      this.testOk = false;
+      this.testMsg = $r('app.string.dialog_server_test_failed');
+      this.hasTest = true;
+    } finally {
+      this.testing = false;
+    }
+  }
 
   /**
    * Save and close.
@@ -167,35 +217,65 @@ export struct ServerSettingsDialog {
   }
 
   build() {
-    Column({ space: $r('app.float.space_lg') }) {
-      Row() {
-        Text($r('app.string.dialog_server_title'))
-          .fontSize($r('app.float.font_subtitle'))
-          .fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.text_title'))
-        Blank()
-        Button($r('app.string.common_close'))
-          .fontSize($r('app.float.font_caption'))
-          .fontColor($r('app.color.text_secondary'))
-          .backgroundColor(Color.Transparent)
-          .onClick(() => {
-            this.controller.close();
-          })
-      }
-      .width('100%')
+    // The platform's content dialog: title, content area, button row. It supplies the surface, the
+    // corner, the maximum height and the scroll specification; the content between the title and
+    // the buttons is the four fields and the warnings that belong with them.
+    //
+    // Its buttons do not close the dialog on tap, which is what this needs: Save has to be able to
+    // refuse, and Reset must leave the dialog up.
+    CustomContentDialog({
+      controller: this.controller,
+      primaryTitle: $r('app.string.dialog_server_title'),
+      secondaryTitle: $r('app.string.dialog_server_hint'),
+      contentBuilder: () => {
+        this.buildContent()
+      },
+      buttons: [
+        {
+          value: $r('app.string.dialog_server_reset'),
+          action: () => {
+            // Clearing the fields restores the core's built-in default, which is the public
+            // servers; save is still what applies it.
+            this.serverCfg = {
+              idServer: '',
+              relayServer: '',
+              apiServer: '',
+              key: '',
+              webClientUrl: ''
+            };
+            this.hasStatus = false;
+            this.hasTest = false;
+          }
+        },
+        {
+          value: this.testing
+            ? $r('app.string.dialog_server_testing')
+            : $r('app.string.dialog_server_test'),
+          // Disabled while either action is in flight: two requests to the same host overlapping
+          // is a way to make a slow server look like a broken one.
+          action: () => {
+            this.testConnection();
+          }
+        },
+        {
+          value: this.saving ? $r('app.string.dialog_server_saving') : $r('app.string.dialog_server_save'),
+          buttonStyle: ButtonStyleMode.EMPHASIZED,
+          action: () => {
+            this.saveConfig();
+          }
+        }
+      ]
+    })
+  }
 
-      Text($r('app.string.dialog_server_hint'))
-        .fontSize($r('app.float.font_caption'))
-        .fontColor($r('app.color.text_hint'))
-        .width('100%')
-
-      Column({ space: $r('app.float.space_md') }) {
-        this.field(ServerField.Id, $r('app.string.dialog_server_id'), 'custom.rustdesk.com')
-        this.field(ServerField.Relay, $r('app.string.dialog_server_relay'), 'relay.example.com')
-        this.field(ServerField.Api, $r('app.string.dialog_server_api'), 'http://custom.rustdesk.com:21114')
-        this.field(ServerField.Key, $r('app.string.dialog_server_key'), 'Base64')
-      }
-      .width('100%')
+  /** The four fields, and the two lines that say something about them. */
+  @Builder
+  private buildContent() {
+    Column({ space: $r('app.float.space_md') }) {
+      this.field(ServerField.Id, $r('app.string.dialog_server_id'), 'custom.rustdesk.com')
+      this.field(ServerField.Relay, $r('app.string.dialog_server_relay'), 'relay.example.com')
+      this.field(ServerField.Api, $r('app.string.dialog_server_api'), 'http://custom.rustdesk.com:21114')
+      this.field(ServerField.Key, $r('app.string.dialog_server_key'), 'Base64')
 
       // Said only when it is true, and said rather than changed.
       //
@@ -217,47 +297,27 @@ export struct ServerSettingsDialog {
           .width('100%')
       }
 
-      Row({ space: $r('app.float.space_md') }) {
-        Button($r('app.string.dialog_server_reset'))
-          .layoutWeight(1)
-          .height($r('app.float.control_height'))
-          .fontSize($r('app.float.font_body'))
-          .backgroundColor($r('app.color.bg_subtle'))
-          .fontColor($r('app.color.text_body'))
-          .borderRadius($r('app.float.radius_control'))
-          .onClick(() => {
-            // Clearing the fields restores the core's built-in default, which is the public
-            // servers; save is still what applies it.
-            this.serverCfg = {
-              idServer: '',
-              relayServer: '',
-              apiServer: '',
-              key: '',
-              webClientUrl: ''
-            };
-          })
-
-        Button($r('app.string.dialog_server_save'))
-          .layoutWeight(1)
-          .height($r('app.float.control_height'))
-          .fontSize($r('app.float.font_body'))
-          .fontWeight(FontWeight.Medium)
-          .backgroundColor($r('app.color.brand'))
-          .fontColor($r('app.color.on_brand'))
-          .borderRadius($r('app.float.radius_control'))
-          // A second tap while the write is in flight saved twice and called onSaved twice.
-          .enabled(!this.saving)
-          .onClick(() => {
-            this.saveConfig();
-          })
+      // A test result is not a failure of saving, so it gets its own line and its own colour --
+      // green for reachable, red for not. Reusing the status line would have made "reachable" look
+      // like an error.
+      if (this.hasTest) {
+        Row({ space: $r('app.float.space_tight') }) {
+          SymbolGlyph(this.testOk
+            ? $r('sys.symbol.checkmark_circle')
+            : $r('sys.symbol.exclamationmark_circle'))
+            .fontSize($r('app.float.font_caption'))
+            .fontColor([this.testOk ? $r('app.color.status_online') : $r('app.color.danger')])
+          Text(this.testMsg)
+            .fontSize($r('app.float.font_caption'))
+            .fontColor(this.testOk ? $r('app.color.status_online') : $r('app.color.danger'))
+            .layoutWeight(1)
+        }
+        .width('100%')
+        .accessibilityGroup(true)
       }
-      .width('100%')
-      .margin({ top: 8 })
     }
-    .width('92%')
-    .padding($r('app.float.space_lg'))
-    .backgroundColor($r('app.color.dialog_bg'))
-    .borderRadius($r('app.float.radius_card'))
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
   }
 }
 

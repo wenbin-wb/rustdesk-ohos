@@ -490,6 +490,57 @@ async function deviceIdentityPayload(): Promise<Record<string, string>> {
   return payload;
 }
 
+/**
+ * Whether an API server answers, for the settings dialog's Test button.
+ *
+ * This is a reachability check, not an authentication one -- it deliberately sends no token and
+ * expects no particular body. What it answers is the question the user has after typing a host:
+ * "is there anything at this address", which is the one thing that cannot be told by looking at
+ * the text. Whether the credentials are right is a different question, answered when they sign in.
+ *
+ * A 401 or 403 still counts as reachable: the server is there and is refusing, which is a different
+ * problem from "nothing is listening", and reporting it as unreachable would send the user looking
+ * at their network.
+ *
+ * `server` is the address as typed, so the field can be tried before it is saved.
+ */
+export async function testApiServer(server: string): Promise<TestResult> {
+  const base = await resolveApiServer(server);
+  if (!base) {
+    return { ok: false, message: $r('app.string.account_no_server') };
+  }
+  const request = http.createHttp();
+  try {
+    // The personal-book endpoint needs a token, so it answers 401 for a server that is up. That is
+    // exactly the answer wanted here: something replied.
+    const response = await request.request(`${base}/api/ab/personal`, {
+      method: http.RequestMethod.GET,
+      connectTimeout: 5000,
+      readTimeout: 5000
+    });
+    if (response.responseCode > 0) {
+      return { ok: true, message: $r('app.string.dialog_server_test_ok') };
+    }
+    return { ok: false, message: $r('app.string.dialog_server_test_failed') };
+  } catch (e) {
+    // A refused connection, an unknown host, a TLS failure -- all the same answer to this question.
+    hilog.warn(DOMAIN, TAG, 'server test failed for %{public}s: %{public}s', base, messageOf(e));
+    return { ok: false, message: $r('app.string.dialog_server_test_failed') };
+  } finally {
+    request.destroy();
+  }
+}
+
+/**
+ * The answer to "is anything listening at this address".
+ *
+ * `ok` is reachability; `message` says which, in the user's language.
+ */
+export interface TestResult {
+  ok: boolean;
+  message: ResourceStr;
+}
+
 export async function syncAddressBook(): Promise<SyncResult> {
   const token = getLocalOption(LOCAL_OPTION_ACCESS_TOKEN);
   if (token.length === 0) {
