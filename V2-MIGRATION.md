@@ -92,13 +92,12 @@ V1（旧）与 V2（新）两套状态管理**不能在同一组件内混用**�
 ## 复杂对象跨 V1/V2 的处理
 
 官方要求 V1→V2 传**复杂对象**时用 `UIUtils.enableV2Compatibility(...)` 标记，否则属性级变更不联动。
-已处理：
-- `Index.ets` → `SettingsTab.userProfile`
-- `AddressBookTab.ets` → `PeerCard.tagColors`
+迁移中途曾在 `Index.ets` → `SettingsTab.userProfile`、`AddressBookTab.ets` → `PeerCard.tagColors`
+两处包过；**现在两端都已是 V2，包装已删**——该接口对 V2 对象是恒等返回，留着会让"全部 V2"
+这个结论自相矛盾。若将来出现新的 V1→V2 边界，按官方《状态管理V1和V2混用指导》在调用处补包。
 
-未包裹：`tags` / `menuItems`（每行每帧新建的数组，逐帧包代理得不偿失）。这两者的约束是
-**父组件整体替换、子组件只读**，当前代码满足；将来若改成就地改字段，需要在调用处补
-`enableV2Compatibility`。
+不论哪一端，`tags` / `menuItems` 这类每帧新建的数组都没有包（逐帧包代理得不偿失），它们的约束
+是**父组件整体替换、子组件只读**；改成就地改字段时要重新评估。
 ## 窗口安全区改成 V2（2026-12-08 晚）
 
 新增 `common/WindowInsets.ets`：`@ObservedV2 class WindowInsets { @Trace statusBarPx; @Trace navIndicatorPx }`，
@@ -140,6 +139,7 @@ PersistenceStorage → PersistenceV2）。
 | 文件传输页：路径栏、远程/本地切换、目录列表、底部栏 | ✅ |
 | 窗口安全区（共享 insets）：文件页顶栏、首页 tab 栏不入状态栏/手势条 | ✅ |
 | ToolBarV2 当前项高亮（键盘打开时「键盘」变蓝） | ✅ |
+
 ## 复核意见的处理（2026-12-08 20:20，提交 9293611）
 
 独立复核（reviewer）对收尾三个提交的结论是「有问题」，其中唯一的功能回归与若干清理项已处理：
@@ -156,3 +156,10 @@ PersistenceStorage → PersistenceV2）。
 | R3 | applyActivation 会覆盖 DISABLE | 跳过 DISABLE 项 |
 | R1 | 地址簿搜索框（子报父再回灌）在中文 IME 下可能抖动 | **未验证**：模拟器无法模拟中文 IME 组合输入，需真机上中文连打确认；若抖动，把编辑值改放子组件 `@Local`、`@Event` 只上报 |
 | R5 | 会话内按返回键 | **已验证**：会话中点返回键回到首页，状态行回到「就绪」 |
+
+## 两条静态规则上的例外，写在这里以免下次被当成问题
+
+1. `WindowInsets` 的 `store!` 是本仓**唯一**的非空断言：仓库的 ArkTS 规则写"不用 `!`"，而官方
+   `AppStorageV2` 示例正是 `connect(...)!`，且该 key 私有、类型固定，断言不可能错。改动它之前请
+   先确认官方示例是否变了。
+2. `Index.setServerField` 用逐字段复制而不是对象展开：ArkTS 不支持对象展开（`arkts-no-spread`）。

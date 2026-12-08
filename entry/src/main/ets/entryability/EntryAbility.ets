@@ -181,6 +181,9 @@ export default class EntryAbility extends UIAbility {
    * One store, now that the last V1 page is migrated: the shared `WindowInsets` object is what
    * every page subscribes to, through `AppStorageV2`. The `AppStorage` key that stood beside it
    * during the migration is gone with the `@StorageProp` reads it fed.
+   *
+   * UI thread only, because `AppStorageV2` is UI state and is not thread-safe. Both callers are on
+   * it: the window callbacks and this ability's lifecycle run on the UI thread.
    */
   private writeInset(key: string, height: number): void {
     const store = windowInsets();
