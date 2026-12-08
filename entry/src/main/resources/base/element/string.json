@@ -46,7 +46,6 @@
     { "name": "tab_settings", "value": "设置" },
 
     { "name": "status_ready", "value": "就绪" },
-    { "name": "status_offline", "value": "离线" },
 
     { "name": "home_connect_title", "value": "控制远程设备" },
     { "name": "home_id_placeholder", "value": "输入远程设备 ID" },
@@ -137,7 +136,6 @@
 
     { "name": "common_cancel", "value": "取消" },
     { "name": "common_confirm", "value": "确定" },
-    { "name": "common_close", "value": "关闭" },
     { "name": "common_more", "value": "更多" },
 
     { "name": "error_invalid_id", "value": "请输入有效的设备 ID" },
@@ -292,7 +290,6 @@
     { "name": "display_custom", "value": "自定义缩放" },
     { "name": "quality_best", "value": "高画质" },
     { "name": "settings_quality", "value": "默认画质" },
-    { "name": "settings_quality_hint", "value": "新会话开始时使用" },
     { "name": "quality_low_hint", "value": "移动网络下更跟手" },
     { "name": "quality_balanced_hint", "value": "清晰度与延迟兼顾" },
     { "name": "quality_best_hint", "value": "优先画面细节，适合局域网" },
@@ -320,7 +317,6 @@
     { "name": "option_reverse_wheel", "value": "反转滚轮" },
     { "name": "option_swap_mouse", "value": "左右键互换" },
     { "name": "session_keyboard_show", "value": "键盘" },
-    { "name": "session_keyboard_hint", "value": "在此输入，内容会发送到远端" },
 
     { "name": "a11y_session_surface", "value": "远程桌面画面" },
     { "name": "session_disconnect_confirm", "value": "将断开与远端设备的连接，当前会话会结束。确定继续吗？" }
