@@ -13,6 +13,9 @@ import { ConfigManager } from '../platform/ConfigStorage';
 import { initCore, getLastError } from '../platform/RustDeskBridge';
 import { applyStoredTheme, applySystemBarIcons } from '../platform/ThemeService';
 import { messageOf } from '../common/errors';
+import {
+  NAV_INDICATOR_INSET_KEY, STATUS_BAR_INSET_KEY, windowInsets
+} from '../common/WindowInsets';
 
 const DOMAIN = 0x0000;
 const TAG = 'RustDeskCore';
@@ -163,11 +166,30 @@ export default class EntryAbility extends UIAbility {
       const height = type === window.AvoidAreaType.TYPE_SYSTEM
         ? area.topRect.height
         : area.bottomRect.height;
-      AppStorage.setOrCreate(key, height);
+      this.writeInset(key, height);
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'avoid area unavailable: %{public}s', key);
       // Explicit 0 rather than leaving the previous value: "no inset" is self-consistent.
-      AppStorage.setOrCreate(key, 0);
+      this.writeInset(key, 0);
+    }
+  }
+
+  /**
+   * Write one inset where the pages read it.
+   *
+   * Both stores while the V1→V2 migration runs: the shared object (V2, `WindowInsets`) is what the
+   * migrated pages subscribe to, and the plain `AppStorage` key is what the pages that have not
+   * been migrated yet still read through `@StorageProp`. One assignment is the only difference
+   * between them, and when the last page is migrated the second line -- with its two key constants
+   * -- goes away.
+   */
+  private writeInset(key: string, height: number): void {
+    AppStorage.setOrCreate(key, height);
+    const store = windowInsets();
+    if (key === STATUS_BAR_INSET_KEY) {
+      store.statusBarPx = height;
+    } else if (key === NAV_INDICATOR_INSET_KEY) {
+      store.navIndicatorPx = height;
     }
   }
 

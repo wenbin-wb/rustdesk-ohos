@@ -9,6 +9,7 @@ import { ColorMetrics, LengthMetrics } from '@kit.ArkUI';
 import { ActionBarButton, ActionBarStyle, HdsActionBar } from '@kit.UIDesignKit';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Breakpoint, observeBreakpoint, maxContentWidth } from '../common/Breakpoint';
+import { WindowInsets, windowInsets } from '../common/WindowInsets';
 import {
   addFileTransferSession, readRemoteDir, readLocalDir, sendFiles,
   createDir, removeFile, removeDirAll, renameFile, confirmOverrideFile,
@@ -131,10 +132,10 @@ function formatSize(bytes: number): string {
  * without showing more of anything: the transfer is chosen from whichever side is on screen and
  * sent to the other.
  */
-@Component
+@ComponentV2
 export struct FileTransferPage {
-  @Prop targetId: string = '';
-  @Prop password: string = '';
+  @Param targetId: string = '';
+  @Param password: string = '';
   /**
    * Whether to keep the password once the peer has accepted it.
    *
@@ -142,38 +143,37 @@ export struct FileTransferPage {
    * a transfer can also start with a password already in the store, in which case there is nothing
    * to ask. See rememberAcceptedPassword.
    */
-  @Prop rememberPassword: boolean = true;
-  onExit: () => void = () => {};
+  @Param rememberPassword: boolean = true;
+  @Event onExit: () => void = () => {};
 
-  // Published by EntryAbility from the window's avoid areas, in px. The window is laid out full
-  // screen, so the framework does not inset anything and this page has to keep the path bar clear
-  // of the status bar itself. See safeTop/safeBottom.
-  @StorageProp('statusBarInsetPx') statusBarInsetPx: number = 0;
-  @StorageProp('navIndicatorInsetPx') navIndicatorInsetPx: number = 0;
+  // The window's avoid areas, in px, from the shared V2 store EntryAbility publishes into. The
+  // window is laid out full screen, so the framework does not inset anything and this page has to
+  // keep the path bar clear of the status bar itself. See safeTop/safeBottom.
+  @Local private insets: WindowInsets = windowInsets();
 
   /** Whether the transfer's connection has ended, so the page says so instead of looking busy. */
-  @State private sessionEnded: boolean = false;
+  @Local private sessionEnded: boolean = false;
   /** The core's handle for this transfer. */
-  @State private sessionId: string = '';
+  @Local private sessionId: string = '';
   /** Which side is on screen. */
-  @State side: string = SIDE_REMOTE;
-  @State path: string = '';
-  @State entries: FileEntry[] = [];
-  @State selected: string[] = [];
-  @State progress: TransferProgress | null = null;
-  @State status: ResourceStr = '';
+  @Local side: string = SIDE_REMOTE;
+  @Local path: string = '';
+  @Local entries: FileEntry[] = [];
+  @Local selected: string[] = [];
+  @Local progress: TransferProgress | null = null;
+  @Local status: ResourceStr = '';
   /** Whether the line above is a failure, which is coloured and which a routine update must not hide. */
-  @State statusIsError: boolean = false;
-  @State busy: boolean = false;
+  @Local statusIsError: boolean = false;
+  @Local busy: boolean = false;
   /** The name sheet: what it is for, and what it starts with. */
-  @State private nameSheetOpen: boolean = false;
-  @State private nameSheetTitle: ResourceStr = '';
-  @State private nameInput: string = '';
+  @Local private nameSheetOpen: boolean = false;
+  @Local private nameSheetTitle: ResourceStr = '';
+  @Local private nameInput: string = '';
   /** The entry being renamed, or null when the sheet is making a new folder. */
   private renameTarget: FileEntry | null = null;
 
   /** The window's width band, which decides how wide this page may be. */
-  @State private breakpoint: Breakpoint = Breakpoint.Sm;
+  @Local private breakpoint: Breakpoint = Breakpoint.Sm;
   private stopObservingBreakpoint: () => void = () => {};
   private started: boolean = false;
   /**
@@ -534,7 +534,7 @@ export struct FileTransferPage {
       // times a second for a transfer that is still on the same file. The text is what the bar
       // draws, so it is the gate: when it has not changed, there is nothing to redraw.
       //
-      // A nested field cannot be mutated instead (@State watches the reference, not its fields),
+      // A nested field cannot be mutated instead (@Local watches the reference, not its fields),
       // so the assignment stays; what goes away is the redundant one.
       if (this.progress !== null && this.progress.text === text) {
         return;
@@ -997,18 +997,18 @@ export struct FileTransferPage {
 
   /** Room for the status bar, in vp. */
   private safeTop(): number {
-    if (this.statusBarInsetPx <= 0) {
+    if (this.insets.statusBarPx <= 0) {
       return 0;
     }
-    return this.getUIContext().px2vp(this.statusBarInsetPx);
+    return this.getUIContext().px2vp(this.insets.statusBarPx);
   }
 
   /** Room for the gesture indicator, in vp. */
   private safeBottom(): number {
-    if (this.navIndicatorInsetPx <= 0) {
+    if (this.insets.navIndicatorPx <= 0) {
       return 0;
     }
-    return this.getUIContext().px2vp(this.navIndicatorInsetPx);
+    return this.getUIContext().px2vp(this.insets.navIndicatorPx);
   }
 
   /**

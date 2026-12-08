@@ -2087,10 +2087,25 @@ struct Index {
         // Nesting it in a Scroll makes the list unable to size itself -- it would either grow
         // without bound or scroll as one oversized row.
         AddressBookTab({
-          bookNames: $bookNames,
-          bookFilter: $selectedBook,
-          subTab: $selectedView,
-          query: $searchQuery,
+          // Values, not bindings: the tab is a V2 component, and V2 has no two-way binding. What
+          // the tab reads arrives as a value, and what it would once have written back arrives as
+          // one of the change callbacks below -- this page stays the owner of all four.
+          bookNames: this.bookNames,
+          bookFilter: this.selectedBook,
+          subTab: this.selectedView,
+          query: this.searchQuery,
+          onBookNamesChange: (value: string[]) => {
+            this.bookNames = value;
+          },
+          onBookFilterChange: (value: number) => {
+            this.selectedBook = value;
+          },
+          onSubTabChange: (value: number) => {
+            this.selectedView = value;
+          },
+          onQueryChange: (value: string) => {
+            this.searchQuery = value;
+          },
           bookScroller: this.bookScroller,
           peersRevision: this.peersRevision,
           // The bar floats over the content, so the list needs room at its end. Passed in rather

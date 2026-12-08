@@ -39,9 +39,9 @@ V1（旧）与 V2（新）两套状态管理**不能在同一组件内混用**�
 | `components/RemoteCursor.ets` | 16 | 8 个 `@Prop @Watch('repaint')` 合并成一个 `@Monitor`；`feed` 普通成员改 `@Param`（V2 禁止父组件初始化普通成员） | ✅ 已迁移 |
 | `components/VideoSurface.ets` | 16 | 11 个父传回调 → @Event（`SurfaceLifecycle` 是普通类，其回调不加 @Event） | ✅ 已迁移 |
 | `components/RemoteTab.ets` | 19 | @State 12 / @Prop 4 / @Watch 2；`scroller` 普通成员→@Param | ✅ 已迁移 |
-| `components/AddressBookTab.ets` | 21 | 含 **4 个 @Link**（面板草稿值），要改成 @Param + @Event | 待做 |
+| `components/AddressBookTab.ets` | 21 | 含 **4 个 @Link** → `@Param` + 4 个 `@Event`（父 Index 记录值）；`bookScroller`→@Param | ✅ 已迁移 |
 | `components/SettingsTab.ets` | 13 | @State 9 / @Prop 3 / @Watch 1；两个 @Prop 无初值 → `@Require @Param` | ✅ 已迁移 |
-| `pages/FileTransferPage.ets` | 20 | 含 **2 个 @StorageProp**（键盘/安全区高度） | 待做 |
+| `pages/FileTransferPage.ets` | 20 | 2 个 `@StorageProp` → `@Local insets = windowInsets()`（见 `common/WindowInsets.ets`） | ✅ 已迁移 |
 | `pages/RemoteSessionPage.ets` | 66 | 最大，61 个 @State；含 2 个 @StorageProp | 待做 |
 | `pages/Index.ets` | 42 | `@Entry`，41 个 @State，三个弹窗状态都在这里 | 待做 |
 
@@ -99,3 +99,12 @@ V1（旧）与 V2（新）两套状态管理**不能在同一组件内混用**�
 未包裹：`tags` / `menuItems`（每行每帧新建的数组，逐帧包代理得不偿失）。这两者的约束是
 **父组件整体替换、子组件只读**，当前代码满足；将来若改成就地改字段，需要在调用处补
 `enableV2Compatibility`。
+## 窗口安全区改成 V2（2026-12-08 晚）
+
+新增 `common/WindowInsets.ets`：`@ObservedV2 class WindowInsets { @Trace statusBarPx; @Trace navIndicatorPx }`，
+通过 `AppStorageV2.connect(WindowInsets, 'windowInsets', …)` 共享。`EntryAbility.publishAvoidArea`
+现在同时写两处——V2 的共享对象 + 旧的 `AppStorage` 键（未迁移完的页面还在用 `@StorageProp` 读）。
+最后一个页面迁移完时，`writeInset` 里那行 `AppStorage.setOrCreate` 和两个键常量一起删。
+
+这是 `@StorageProp` 的官方迁移路径（《应用内状态变量迁移》：AppStorage → AppStorageV2、
+PersistenceStorage → PersistenceV2）。

@@ -113,9 +113,19 @@ interface AppliedFilter {
 const FILTER_BOOK = 'book';
 const FILTER_TAG = 'tag';
 
-@Component
+// Migrated from V1 state management to V2 (see V2-MIGRATION.md): @Component → @ComponentV2,
+// @State → @Local, @Prop → @Param, @Watch → @Monitor, and the four @Link members → @Param plus an
+// @Event that hands the new value back to the page. The page above is still V1 and owns the state.
+@ComponentV2
 export struct AddressBookTab {
-  @Prop @Watch('onRevisionChanged') peersRevision: number = 0;
+  /**
+   * Incremented by the page whenever the stored book changes.
+   *
+   * A @Param watched through @Monitor rather than a @Prop with @Watch: this is the V1 → V2
+   * migration, and V2 reports a change to a decorated method instead of naming one in the
+   * decorator on the variable.
+   */
+  @Param peersRevision: number = 0;
 
   /**
    * How much room to leave at the end of the list for the floating bar.
@@ -125,7 +135,7 @@ export struct AddressBookTab {
    * as padding on the container, so the list still runs to the screen edge and its content passes
    * under the bar.
    */
-  @Prop contentBottomInset: number = 104;
+  @Param contentBottomInset: number = 104;
 
   /**
    * How much room to leave at the start of the list for the title bar.
@@ -136,27 +146,36 @@ export struct AddressBookTab {
    * offset the list still reaches the top of the screen and its first rows slide under the bar as
    * soon as it scrolls, which is what the other two tabs do.
    */
-  @Prop contentTopInset: number = 136;
+  @Param contentTopInset: number = 136;
 
   /**
    * The page's scroller, so the title bar can follow this list.
    *
-   * A plain member, not a @Prop: it is a handle the page owns and hands over, not a value this
-   * component reacts to. The title bar collapses according to how far its bound list has moved, and
-   * this list is the one on screen when the address book tab is showing.
+   * A @Param, and no longer the plain member it was: V2 does not let the page initialize a plain
+   * member (10905324), and a @Prop would copy the handle while a @Param hands over the page's own
+   * object. It is a handle the page owns, not a value this component reacts to. The title bar
+   * collapses according to how far its bound list has moved, and this list is the one on screen
+   * when the address book tab is showing.
    */
-  bookScroller: Scroller = new Scroller();
+  @Param bookScroller: Scroller = new Scroller();
 
-  onConnect: (targetId: string) => void = () => {};
+  /**
+   * Called when the user asks to connect to `targetId`.
+   *
+   * An @Event rather than the plain member it was: V2 does not let the page initialize a plain
+   * member, and a callback the page supplies is exactly what @Event is for.
+   */
+  @Event onConnect: (targetId: string) => void = () => {};
 
   /**
    * Called when a device has been removed, so the page can tell the other tab.
    *
    * The remote tab's recent list reads the same local store this page just cleared, and a
    * TabContent is kept alive after its first build, so it would otherwise keep showing the device
-   * that was just deleted until the app restarted.
+   * that was just deleted until the app restarted. An @Event now, for the same reason as
+   * `onConnect`.
    */
-  onPeerRemoved: () => void = () => {};
+  @Event onPeerRemoved: () => void = () => {};
 
   /**
    * The books, and which one is showing.
@@ -164,35 +183,50 @@ export struct AddressBookTab {
    * Owned by the page rather than by this component, because the page's title bar shows the current
    * book's name and offers a chooser for it: two views of one piece of state, so it lives wherever
    * both can reach it. This component is still the one that reads the store and writes the list.
+   *
+   * These two were @Link, which is the one place this migration changes the shape of the data flow:
+   * a V2 @Param is read-only, so the new list is handed to the page through `onBookNamesChange`
+   * instead of being assigned here, and the page replaces its own state with it. Every `on…Change`
+   * member below works the same way.
    */
-  @Link bookNames: string[];
-  @Link bookFilter: number;
+  @Param bookNames: string[] = [];
+  @Event onBookNamesChange: (value: string[]) => void = () => {};
+  /** -1 means no book selected, so every book shows -- which is where the page's own state starts. */
+  @Param bookFilter: number = -1;
+  @Event onBookFilterChange: (value: number) => void = () => {};
 
-  @State private groups: PeerGroup[] = [];
-  @State private favourites: PeerRow[] = [];
-  @State private recent: PeerRow[] = [];
+  @Local private groups: PeerGroup[] = [];
+  @Local private favourites: PeerRow[] = [];
+  @Local private recent: PeerRow[] = [];
   /**
    * Which list is showing.
    *
    * Owned by the page for the same reason the book selection is: the overflow menu in the title bar
    * offers the three lists, so it is a second view of this state.
+   *
+   * @Link in V1, @Param here. Nothing in this file ever switches list -- the page's menu does -- so
+   * `onSubTabChange` is declared to keep the four members shaped alike rather than because a write
+   * site in here needs it.
    */
-  @Link subTab: number;
+  @Param subTab: number = TAB_ADDRESS_BOOK;
+  @Event onSubTabChange: (value: number) => void = () => {};
   /**
    * The search text.
    *
    * Owned by the page, because the field itself is in the title bar: it shares the bar's collapse
-   * with the title, and only the page can put it there.
+   * with the title, and only the page can put it there. @Link in V1, @Param in V2: the field reports
+   * every keystroke through `onQueryChange`, and the page writes it back.
    */
-  @Link query: string;
-  @State private signedIn: boolean = false;
+  @Param query: string = '';
+  @Event onQueryChange: (value: string) => void = () => {};
+  @Local private signedIn: boolean = false;
 
   /** The tags in the books on screen, with the special untagged entry first. */
-  @State private tagNames: string[] = [];
+  @Local private tagNames: string[] = [];
   /** Which tags are selected, as indices into {@link tagNames}. Empty means no tag filter. */
-  @State private tagFilter: number[] = [];
+  @Local private tagFilter: number[] = [];
   /** Whether the filter panel is up. */
-  @State private sheetOpen: boolean = false;
+  @Local private sheetOpen: boolean = false;
   /**
    * The selections being made in the panel, applied only when the user confirms.
    *
@@ -200,8 +234,8 @@ export struct AddressBookTab {
    * was. Editing the live values directly would make every tap take effect immediately and leave
    * nothing for a cancel to undo.
    */
-  @State private draftBook: number = -1;
-  @State private draftTags: number[] = [];
+  @Local private draftBook: number = -1;
+  @Local private draftTags: number[] = [];
   /** Tag colours by name, from the account where it defines one and derived otherwise. */
   private tagColors: Record<string, string> = {};
   /**
@@ -210,11 +244,11 @@ export struct AddressBookTab {
    * Keyed by id rather than stored on the rows, because the answer arrives separately from the
    * lists, and writing a flag into every row would rebuild the whole list on each poll.
    */
-  @State private online: Record<string, boolean> = {};
+  @Local private online: Record<string, boolean> = {};
 
   private onlineTimerId: number = -1;
   private editDialog: CustomDialogController | null = null;
-  @State private editTitle: ResourceStr = '';
+  @Local private editTitle: ResourceStr = '';
   /**
    * What the field starts with, and then what it holds.
    *
@@ -222,8 +256,8 @@ export struct AddressBookTab {
    * so it belongs in the controller's builder -- see Index.serverSettingsDialogController), which
    * means the text being edited lives on the page rather than inside a component of its own.
    */
-  @State private editValue: string = '';
-  @State private editHint: ResourceStr = '';
+  @Local private editValue: string = '';
+  @Local private editHint: ResourceStr = '';
   private editTargetId: string = '';
   private editIsNote: boolean = false;
 
@@ -245,7 +279,14 @@ export struct AddressBookTab {
     EventBus.getInstance().unsubscribe(EVENT_OWNER);
   }
 
-  onRevisionChanged(): void {
+  /**
+   * The page's revision counter moved, so the stores are read again.
+   *
+   * @Monitor instead of the @Watch this was: V2 decorates the method itself rather than naming it
+   * in the decorator on the variable. The name and the body are the ones the @Watch used.
+   */
+  @Monitor('peersRevision')
+  onRevisionChanged(monitor: IMonitor): void {
     this.reload();
   }
 
@@ -265,13 +306,17 @@ export struct AddressBookTab {
       this.signedIn = (book.access_token ?? '').length > 0;
       const shape = shapeOf(book);
       this.groups = shape.groups;
-      this.bookNames = shape.bookNames;
+      // Handed back to the page rather than assigned here: a V2 @Param is read-only, so the books
+      // travel the other way (see the member comment at the top). The checks below read
+      // `shape.bookNames` for the same reason -- `this.bookNames` still holds the old list until the
+      // page has written the new one and it has been synced down again.
+      this.onBookNamesChange(shape.bookNames);
       this.tagNames = shape.tagNames;
       this.tagColors = shape.tagColors;
       // A filter that outlives the list it referred to would hide everything with nothing on
       // screen to explain why, so it is dropped when the books it indexed are gone.
-      if (this.bookFilter >= this.bookNames.length) {
-        this.bookFilter = this.bookNames.length > 1 ? 0 : -1;
+      if (this.bookFilter >= shape.bookNames.length) {
+        this.onBookFilterChange(shape.bookNames.length > 1 ? 0 : -1);
       }
       if (this.tagFilter.some((i: number) => i > this.tagNames.length + 1)) {
         this.tagFilter = [];
@@ -695,7 +740,8 @@ export struct AddressBookTab {
       .borderRadius($r('app.float.radius_control'))
       .border({ width: 1, color: $r('app.color.border_subtle') })
       .onChange((value: string) => {
-        this.query = value;
+        // The field belongs to the page, so the typing is reported rather than kept here.
+        this.onQueryChange(value);
       })
   }
 
@@ -983,7 +1029,7 @@ export struct AddressBookTab {
             left: $r('app.float.space_xs'), top: 5, bottom: 5
           })
           .onClick(() => {
-            this.bookFilter = this.bookNames.length > 1 ? 0 : -1;
+            this.onBookFilterChange(this.bookNames.length > 1 ? 0 : -1);
             this.tagFilter = [];
           })
       }
@@ -1030,7 +1076,7 @@ export struct AddressBookTab {
   /** Remove one applied filter. */
   private clearFilter(filter: AppliedFilter): void {
     if (filter.kind === FILTER_BOOK) {
-      this.bookFilter = this.bookNames.length > 1 ? 0 : -1;
+      this.onBookFilterChange(this.bookNames.length > 1 ? 0 : -1);
       return;
     }
     this.tagFilter = this.tagFilter.filter((index: number) => index !== filter.index);
@@ -1110,7 +1156,9 @@ export struct AddressBookTab {
       online: this.online[peer.id] === true,
       hasPassword: peer.hasPassword,
       tags: peer.tags,
-      // V1 object into a V2 component: marked compatible so it stays linked (see V2-MIGRATION.md).
+      // A plain member of this (now V2) component, handed to a V2 child. The V1 → V2 compatibility
+      // mark it needed while this component was V1 is a pass-through now; it stays because the map is
+      // replaced wholesale and only read here (see V2-MIGRATION.md).
       tagColors: UIUtils.enableV2Compatibility(this.tagColors),
       menuItems: this.peerMenu(peer),
       // The row is one thing to tap and one thing to hear: name, id, presence. The pieces are
