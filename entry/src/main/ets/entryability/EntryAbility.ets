@@ -177,14 +177,11 @@ export default class EntryAbility extends UIAbility {
   /**
    * Write one inset where the pages read it.
    *
-   * Both stores while the V1→V2 migration runs: the shared object (V2, `WindowInsets`) is what the
-   * migrated pages subscribe to, and the plain `AppStorage` key is what the pages that have not
-   * been migrated yet still read through `@StorageProp`. One assignment is the only difference
-   * between them, and when the last page is migrated the second line -- with its two key constants
-   * -- goes away.
+   * One store, now that the last V1 page is migrated: the shared `WindowInsets` object is what
+   * every page subscribes to, through `AppStorageV2`. The `AppStorage` key that stood beside it
+   * during the migration is gone with the `@StorageProp` reads it fed.
    */
   private writeInset(key: string, height: number): void {
-    AppStorage.setOrCreate(key, height);
     const store = windowInsets();
     if (key === STATUS_BAR_INSET_KEY) {
       store.statusBarPx = height;

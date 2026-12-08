@@ -42,8 +42,8 @@ V1（旧）与 V2（新）两套状态管理**不能在同一组件内混用**�
 | `components/AddressBookTab.ets` | 21 | 含 **4 个 @Link** → `@Param` + 4 个 `@Event`（父 Index 记录值）；`bookScroller`→@Param | ✅ 已迁移 |
 | `components/SettingsTab.ets` | 13 | @State 9 / @Prop 3 / @Watch 1；两个 @Prop 无初值 → `@Require @Param` | ✅ 已迁移 |
 | `pages/FileTransferPage.ets` | 20 | 2 个 `@StorageProp` → `@Local insets = windowInsets()`（见 `common/WindowInsets.ets`） | ✅ 已迁移 |
-| `pages/RemoteSessionPage.ets` | 66 | 最大，61 个 @State；含 2 个 @StorageProp | 待做 |
-| `pages/Index.ets` | 42 | `@Entry`，41 个 @State，三个弹窗状态都在这里 | 待做 |
+| `pages/RemoteSessionPage.ets` | 66 | 61 个 @State→@Local、4 个 @Prop→@Param、2 个 @StorageProp→共享 insets、两个回调→@Event | ✅ 已迁移 |
+| `pages/Index.ets` | 42 | `@Entry @ComponentV2`，41 个 @State→@Local、2 个 @StorageProp→共享 insets | ✅ 已迁移 |
 
 ## 推进顺序
 
@@ -108,3 +108,35 @@ V1（旧）与 V2（新）两套状态管理**不能在同一组件内混用**�
 
 这是 `@StorageProp` 的官方迁移路径（《应用内状态变量迁移》：AppStorage → AppStorageV2、
 PersistenceStorage → PersistenceV2）。
+## 迁完了（2026-12-08 晚）
+
+全部 `entry/src/main/ets` 下的组件/页面都在 V2：
+- 10 个文件（EmptyState、PeerCard、RemoteCursor、VideoSurface、RemoteTab、AddressBookTab、
+  SettingsTab、FileTransferPage、RemoteSessionPage、Index）+ 本来就 V2 的 SessionBar；
+- 全仓 `@State/@Prop/@Link/@Watch/@StorageProp/@Component` 只剩注释里的历史说明，代码 0 处；
+- `EntryAbility` 不再写旧的 `AppStorage` 键，窗口安全区只有 `AppStorageV2` 一个来源；
+- `Index` 是 `@Entry @ComponentV2`，三个弹窗（服务器/登录/密码）都在 `CustomDialogController`
+  的 `builder: CustomContentDialog(...)` 里，实测服务器设置、重命名、密码提示都能正常打开且
+  带出当前值。
+
+## ToolBarV2 的「当前项高亮」：根因与修法
+
+迁移前 `activatedIndex` 传了却不亮。迁完仍是如此，说明**与 V1/V2 混用无关**。查 SDK：
+`ToolBarV2ItemState` 有 `ENABLE=1 / DISABLE=2 / ACTIVATE=3` 三个值——**高亮是由子项的
+`state === ACTIVATE` 决定的**，只传 `activatedIndex` 不会切换配色。修法在
+`SessionBar.applyActivation()`：按 `activatedIndex` 逐项设置 `state`（`ToolBarV2Item` 是
+`@ObservedV2`、`state` 是 `@Trace`，赋值即刷新），并在 `@Monitor('activatedIndex')` 里重算。
+实测：打开键盘后「键盘」入口变品牌蓝（`out/probe/crop_activated_now.png`），关闭后恢复。
+
+## 最终上机验证（模拟器 x86_64，2026-12-08 19:00–20:00）
+
+| 验证项 | 结果 |
+|---|---|
+| 首页三 tab 渲染 / 书籍切换（未分类 29→14 台）/ 搜索 "desktop" 筛到 1 行 | ✅ |
+| 设置页 + 服务器设置弹窗（字段、保存按钮） | ✅ |
+| 设备行菜单（重命名/备注/连接/忘记密码）与重命名弹窗（带出当前名称） | ✅ |
+| 密码提示弹窗（忘记密码后连接：标题/说明/记住密码/取消/连接） | ✅ |
+| 会话：出图、底部五个入口、「操作」「互动」面板、键盘单行、结束确认 | ✅ |
+| 文件传输页：路径栏、远程/本地切换、目录列表、底部栏 | ✅ |
+| 窗口安全区（共享 insets）：文件页顶栏、首页 tab 栏不入状态栏/手势条 | ✅ |
+| ToolBarV2 当前项高亮（键盘打开时「键盘」变蓝） | ✅ |

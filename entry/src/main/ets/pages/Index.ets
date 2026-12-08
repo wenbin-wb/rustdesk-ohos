@@ -22,6 +22,7 @@ import {
   TextSymbolGlyphOptions
 } from '@kit.UIDesignKit';
 import { curves, CustomContentDialog, SymbolGlyphModifier, UIUtils } from '@kit.ArkUI';
+import { WindowInsets, windowInsets } from '../common/WindowInsets';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { Breakpoint, observeBreakpoint, usesSideNavigation, pagePadding, maxContentWidth } from '../common/Breakpoint';
 import { RemoteTab } from '../components/RemoteTab';
@@ -116,16 +117,16 @@ interface ViewChoice {
 }
 
 @Entry
-@Component
+@ComponentV2
 struct Index {
-  @State private breakpoint: Breakpoint = Breakpoint.Sm;
+  @Local private breakpoint: Breakpoint = Breakpoint.Sm;
   /**
    * The server shown under the page title; empty means the built-in public servers.
    *
    * A plain string rather than a ResourceStr: the empty case is what makes the resource fallback
    * unambiguous, and a union-typed state is a poor thing to compare against.
    */
-  @State private serverLabelText: string = '';
+  @Local private serverLabelText: string = '';
   /**
    * Bumped when the title's subtitle changes.
    *
@@ -134,8 +135,8 @@ struct Index {
    * user saved new server settings, and only a restart (which rebuilt the container) showed it.
    * Changing this key rebuilds the shell, and with it the title.
    */
-  @State private titleBarEpoch: number = 0;
-  @State private userProfile: UserProfile = emptyProfile();
+  @Local private titleBarEpoch: number = 0;
+  @Local private userProfile: UserProfile = emptyProfile();
   /**
    * Bumped whenever the stored peer list changes.
    *
@@ -144,7 +145,7 @@ struct Index {
    * peer therefore left both lists showing their contents as of first build. The tabs watch
    * this value and reload when it changes.
    */
-  @State private peersRevision: number = 0;
+  @Local private peersRevision: number = 0;
 
   /**
    * Bumped when the server configuration changes.
@@ -154,7 +155,7 @@ struct Index {
    * tab's own rows still described the previous configuration -- including the API server it
    * shows and the "server" row that names the relay network.
    */
-  @State private serverRevision: number = 0;
+  @Local private serverRevision: number = 0;
 
   /**
    * Bumped once a connection attempt is over, so the home page can stop saying it is under way.
@@ -163,20 +164,20 @@ struct Index {
    * other place that could clear it is the page that knows how the attempt ended. So this counter
    * is that signal: a session that closed, however it ended, means "not connecting any more".
    */
-  @State private attemptRevision: number = 0;
+  @Local private attemptRevision: number = 0;
 
-  @State private isInRemoteSession: boolean = false;
+  @Local private isInRemoteSession: boolean = false;
   /**
    * Whether the file transfer is open.
    *
    * Separate from a remote session rather than a mode of one: the core opens a second connection
    * for it, with its own id, so the two can be open on the same peer without sharing anything.
    */
-  @State private isInFileTransfer: boolean = false;
-  @State private connectedTargetId: string = '';
+  @Local private isInFileTransfer: boolean = false;
+  @Local private connectedTargetId: string = '';
 
   /** Which tab is showing, so the title bar can name the page it is over. */
-  @State private currentTab: number = 0;
+  @Local private currentTab: number = 0;
 
   /**
    * The address books, and which one the address book tab is showing.
@@ -184,10 +185,10 @@ struct Index {
    * Held here rather than in that tab because the title bar shows the current book's name and
    * carries the chooser for it. -1 means all books together.
    */
-  @State private bookNames: string[] = [];
-  @State private selectedBook: number = -1;
+  @Local private bookNames: string[] = [];
+  @Local private selectedBook: number = -1;
   /** Which of the address book's three lists is showing. */
-  @State private selectedView: number = 0;
+  @Local private selectedView: number = 0;
   /**
    * The shell's sheet: which one is up, if any.
    *
@@ -196,8 +197,8 @@ struct Index {
    * stopped opening the book chooser when the two were separate. Measured on device: tapping the
    * switcher did nothing and the page was unchanged.
    */
-  @State private sheetOpen: boolean = false;
-  @State private sheetKind: string = SHEET_MORE;
+  @Local private sheetOpen: boolean = false;
+  @Local private sheetKind: string = SHEET_MORE;
 
   /**
    * Server configuration, owned here and linked into the settings dialog.
@@ -207,7 +208,7 @@ struct Index {
    * even after a successful save. Owning it here and refreshing before each open makes what
    * the dialog shows the same thing the app actually uses.
    */
-  @State private serverCfg: ServerConfig = {
+  @Local private serverCfg: ServerConfig = {
     idServer: '',
     relayServer: '',
     apiServer: '',
@@ -257,7 +258,7 @@ struct Index {
   private remoteScroller: Scroller = new Scroller();
 
   /** The address book's search text, held here because the field lives in the title bar. */
-  @State private searchQuery: string = '';
+  @Local private searchQuery: string = '';
 
   /**
    * The immersive material the system draws under the title bar and the tab bar.
@@ -317,11 +318,10 @@ struct Index {
     };
   }
 
-  // Published by EntryAbility from the window's avoid areas, in px. The window is laid out
-  // full screen, so the framework does not inset content on its own and these have to be
-  // applied here. Measured on device: without them the tab bar sat on the last pixel row.
-  @StorageProp('statusBarInsetPx') statusBarInsetPx: number = 0;
-  @StorageProp('navIndicatorInsetPx') navIndicatorInsetPx: number = 0;
+  // The window's avoid areas, in px, from the shared V2 store EntryAbility publishes into. The
+  // window is laid out full screen, so the framework does not inset content on its own and these
+  // have to be applied here. Measured on device: without them the tab bar sat on the last pixel row.
+  @Local private insets: WindowInsets = windowInsets();
 
   // --- dialogs ---------------------------------------------------------------------------------
   //
@@ -378,28 +378,28 @@ struct Index {
    * Kept apart from the test result below on purpose: they answer different questions and can both
    * be true at once.
    */
-  @State private serverStatusMsg: ResourceStr = '';
+  @Local private serverStatusMsg: ResourceStr = '';
   /** Whether there is anything to show: a resource has no emptiness of its own. */
-  @State private serverHasStatus: boolean = false;
+  @Local private serverHasStatus: boolean = false;
   /**
    * Whether a save is in flight.
    *
    * The write is a preferences flush behind an await. A second tap while it was in flight wrote the
    * configuration twice and ran the saved-callback twice, which rebuilt the page under the dialog.
    */
-  @State private serverSaving: boolean = false;
+  @Local private serverSaving: boolean = false;
   /**
    * Whether a reachability test is in flight.
    *
    * Separate from `serverSaving` because the two are different actions with different outcomes: a
    * test leaves the dialog open either way, and a save closes it on success.
    */
-  @State private serverTesting: boolean = false;
+  @Local private serverTesting: boolean = false;
   /** The last test's outcome, and whether there is one -- the line is coloured by that. */
-  @State private serverTestOk: boolean = false;
-  @State private serverHasTest: boolean = false;
+  @Local private serverTestOk: boolean = false;
+  @Local private serverHasTest: boolean = false;
   /** The test's own message, kept apart from `serverStatusMsg`; see above. */
-  @State private serverTestMsg: ResourceStr = '';
+  @Local private serverTestMsg: ResourceStr = '';
 
   private loginDialogController: CustomDialogController = new CustomDialogController({
     builder: CustomContentDialog({
@@ -429,17 +429,17 @@ struct Index {
   });
 
   /** Cleared per open, so a previous attempt's password is not left on screen. */
-  @State private loginAccount: string = '';
-  @State private loginPassword: string = '';
-  @State private loginLoading: boolean = false;
+  @Local private loginAccount: string = '';
+  @Local private loginPassword: string = '';
+  @Local private loginLoading: boolean = false;
   /**
    * What went wrong, and whether anything did.
    *
    * The message is a resource where this page wrote it and a plain string where the server did, so
    * the two cannot share a type and emptiness cannot be read off the message. Hence the flag.
    */
-  @State private loginErrorMsg: ResourceStr = '';
-  @State private loginHasError: boolean = false;
+  @Local private loginErrorMsg: ResourceStr = '';
+  @Local private loginHasError: boolean = false;
   /**
    * The second step, when the server asked for one.
    *
@@ -447,20 +447,20 @@ struct Index {
    * way to a code field: repeating them would invite the user to retype a password that has already
    * been accepted, and the server would then treat the call as a fresh first step.
    */
-  @State private loginStepKind: string = '';
-  @State private loginStepCode: string = '';
+  @Local private loginStepKind: string = '';
+  @Local private loginStepCode: string = '';
   /** The secret that ties the code to the half-finished login. */
   private loginStepSecret: string = '';
 
   // Target of the password dialog. The dialog needs it at open time, so it is state on the
   // page rather than a constructor argument.
-  @State private passwordTargetId: string = '';
+  @Local private passwordTargetId: string = '';
 
   /** The field, the remember box and the error line; all reset on open. */
-  @State private passwordInputValue: string = '';
-  @State private passwordRememberValue: boolean = true;
-  @State private passwordErrorMessage: ResourceStr = '';
-  @State private passwordHasError: boolean = false;
+  @Local private passwordInputValue: string = '';
+  @Local private passwordRememberValue: boolean = true;
+  @Local private passwordErrorMessage: ResourceStr = '';
+  @Local private passwordHasError: boolean = false;
 
   /**
    * The password to authorise the session with.
@@ -468,7 +468,7 @@ struct Index {
    * Set from the dialog, or from the store when the peer has a remembered one. Held here because
    * the session page is built from this page's state and the core needs the value at that point.
    */
-  @State private sessionPassword: string = '';
+  @Local private sessionPassword: string = '';
 
   /**
    * Whether the user asked for that password to be remembered.
@@ -477,7 +477,7 @@ struct Index {
    * yet, and storing it before it has means a typo becomes the remembered password. The session
    * stores it on the first frame, which is the first evidence it works.
    */
-  @State private sessionPasswordRemember: boolean = true;
+  @Local private sessionPasswordRemember: boolean = true;
 
   /**
    * What the password dialog is being answered for.
@@ -485,7 +485,7 @@ struct Index {
    * A transfer and a session share the password step, and the dialog does not know which one asked.
    * Without this, the first transfer that needed a password came back into a desktop session.
    */
-  @State private pendingAction: string = ACTION_SESSION;
+  @Local private pendingAction: string = ACTION_SESSION;
 
   /**
    * Held as a member, not as a local.
@@ -1715,8 +1715,8 @@ struct Index {
     // window no longer does for us. The background layer underneath still bleeds, so the page
     // reads as full screen while nothing sits under a system bar.
     .padding({
-      top: this.getUIContext().px2vp(this.statusBarInsetPx),
-      bottom: this.getUIContext().px2vp(this.navIndicatorInsetPx)
+      top: this.getUIContext().px2vp(this.insets.statusBarPx),
+      bottom: this.getUIContext().px2vp(this.insets.navIndicatorPx)
     })
     // One sheet for both of the shell's panels, chosen by kind. See sheetKind.
     .bindSheet(this.sheetOpen, this.buildSheet(), {

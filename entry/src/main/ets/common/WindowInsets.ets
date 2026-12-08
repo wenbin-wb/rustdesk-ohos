@@ -29,10 +29,10 @@ export class WindowInsets {
 const WINDOW_INSETS_KEY: string = 'windowInsets';
 
 /**
- * The V1 storage keys still written while the migration runs.
+ * The store keys, named once so the ability and this file cannot drift apart.
  *
- * Pages that have not been migrated read them through `@StorageProp`; once the last one is, the
- * ability stops writing them and these go away with it.
+ * They were the V1 `AppStorage` keys too, during the migration; nothing reads them as storage any
+ * more, but the names stay because they say what the two numbers are.
  */
 export const STATUS_BAR_INSET_KEY: string = 'statusBarInsetPx';
 export const NAV_INDICATOR_INSET_KEY: string = 'navIndicatorInsetPx';

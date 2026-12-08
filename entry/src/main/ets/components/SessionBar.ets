@@ -50,6 +50,29 @@ export struct SessionBar {
     this.addItem('interact', $r('app.string.session_bar_interact'), $r('sys.symbol.link'));
     this.addItem('screen', $r('app.string.session_bar_screen'), $r('sys.symbol.display'));
     this.addItem('keyboard', $r('app.string.session_keyboard_show'), $r('sys.symbol.keyboard'));
+    this.applyActivation();
+  }
+
+  /**
+   * Light the entry whose panel is open.
+   *
+   * `activatedIndex` alone does not do it: the component draws an item in its activated colours only
+   * when that item's own `state` is `ACTIVATE`. Measured on device: passing `activatedIndex: 4`
+   * changed nothing on screen until the item's state was set as well -- which is this method.
+   *
+   * The items are `@ObservedV2` with `@Trace` fields, so assigning `state` re-renders the bar.
+   */
+  private applyActivation(): void {
+    for (let i = 0; i < this.items.length; i++) {
+      this.items[i].state = i === this.activatedIndex
+        ? ToolBarV2ItemState.ACTIVATE
+        : ToolBarV2ItemState.ENABLE;
+    }
+  }
+
+  @Monitor('activatedIndex')
+  onActivatedChanged(monitor: IMonitor): void {
+    this.applyActivation();
   }
 
   private addItem(key: string, label: ResourceStr, icon: Resource): void {
