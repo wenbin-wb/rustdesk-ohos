@@ -1011,21 +1011,54 @@ export struct FileTransferPage {
     return this.getUIContext().px2vp(this.navIndicatorInsetPx);
   }
 
+  /**
+   * Where the browser is, and what can be done there.
+   *
+   * The path stays a plain Text rather than moving into an action bar: it is the one thing on this
+   * page that has to be readable at a glance, and it is as long as the peer's directories -- so it
+   * takes the width it needs. The three commands are the platform's round buttons.
+   */
   @Builder
   private buildPathBar() {
     Row({ space: $r('app.float.space_sm') }) {
-      Button({ type: ButtonType.Normal, stateEffect: true }) {
-        SymbolGlyph($r('sys.symbol.arrow_up'))
-          .fontSize($r('app.float.font_title'))
-          .fontColor([$r('app.color.text_title')])
-      }
-      .width($r('app.float.control_height'))
-      .height($r('app.float.control_height'))
-      .borderRadius($r('app.float.radius_control'))
-      .backgroundColor($r('app.color.bg_card'))
-      .accessibilityText($r('app.string.files_up'))
-      .onClick(() => {
-        this.goUp();
+      HdsActionBar({
+        startButtons: [
+          new ActionBarButton({
+            baseIcon: $r('sys.symbol.arrow_up'),
+            iconFillColor: ColorMetrics.resourceColor($r('app.color.text_title')),
+            accessibilityText: $r('app.string.files_up'),
+            enabled: this.path.length > 0,
+            onClick: () => {
+              this.goUp();
+            }
+          })
+        ],
+        endButtons: [
+          new ActionBarButton({
+            baseIcon: $r('sys.symbol.folder_badge_plus'),
+            iconFillColor: ColorMetrics.resourceColor($r('app.color.text_title')),
+            accessibilityText: $r('app.string.files_new_folder'),
+            onClick: () => {
+              this.renameTarget = null;
+              this.nameInput = '';
+              this.nameSheetTitle = $r('app.string.files_new_folder');
+              this.nameSheetOpen = true;
+            }
+          }),
+          new ActionBarButton({
+            baseIcon: $r('sys.symbol.xmark'),
+            iconFillColor: ColorMetrics.resourceColor($r('app.color.text_title')),
+            accessibilityText: $r('app.string.files_close'),
+            onClick: () => {
+              if (this.onExit) {
+                this.onExit();
+              }
+            }
+          })
+        ],
+        actionBarStyle: new ActionBarStyle({
+          backgroundColor: ColorMetrics.resourceColor(Color.Transparent)
+        })
       })
 
       Text(this.path.length > 0 ? this.path : '/')
@@ -1034,41 +1067,9 @@ export struct FileTransferPage {
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
-
-      Button({ type: ButtonType.Normal, stateEffect: true }) {
-        SymbolGlyph($r('sys.symbol.folder_badge_plus'))
-          .fontSize($r('app.float.font_title'))
-          .fontColor([$r('app.color.text_title')])
-      }
-      .width($r('app.float.control_height'))
-      .height($r('app.float.control_height'))
-      .borderRadius($r('app.float.radius_control'))
-      .backgroundColor($r('app.color.bg_card'))
-      .accessibilityText($r('app.string.files_new_folder'))
-      .onClick(() => {
-        this.renameTarget = null;
-        this.nameInput = '';
-        this.nameSheetTitle = $r('app.string.files_new_folder');
-        this.nameSheetOpen = true;
-      })
-
-      Button({ type: ButtonType.Normal, stateEffect: true }) {
-        SymbolGlyph($r('sys.symbol.xmark'))
-          .fontSize($r('app.float.font_title'))
-          .fontColor([$r('app.color.text_title')])
-      }
-      .width($r('app.float.control_height'))
-      .height($r('app.float.control_height'))
-      .borderRadius($r('app.float.radius_control'))
-      .backgroundColor($r('app.color.bg_card'))
-      .accessibilityText($r('app.string.files_close'))
-      .onClick(() => {
-        if (this.onExit) {
-          this.onExit();
-        }
-      })
     }
     .width('100%')
+    .alignItems(VerticalAlign.Center)
     .padding({ left: 12, right: 12, top: 8, bottom: 8 })
   }
 
