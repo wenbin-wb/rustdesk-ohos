@@ -6,10 +6,6 @@
 import { ColorMetrics } from '@kit.ArkUI';
 import { ActionBarButton, ActionBarStyle, HdsActionBar } from '@kit.UIDesignKit';
 import { SessionEffects } from './SessionEffects';
-import {
-  QUALITY_BALANCED,
-  DISPLAY_FIT
-} from '../platform/RustDeskBridge';
 
 /**
  * The controls a session shows over the picture.
@@ -44,23 +40,16 @@ export struct SessionToolbar {
    */
   @Prop connectionKind: ResourceStr = '';
   @Prop keyboardOpen: boolean = false;
-  /** Which quality and fit are in force, so the menu can mark them. */
-  @Prop quality: string = QUALITY_BALANCED;
-  @Prop displayMode: number = DISPLAY_FIT;
-  @Prop fullscreen: boolean = false;
 
   onKeyboard: () => void = () => {};
   /** Whether a drag moves a pointer rather than pointing at a spot. */
   @Prop trackpad: boolean = false;
   onPointerMode: () => void = () => {};
   onDisconnect: () => void = () => {};
-  onQuality: (value: string) => void = () => {};
   /** Open the quality sheet, rather than naming a quality outright. */
   onQualitySheet: () => void = () => {};
   /** Open the display sheet: fit, fill, original, custom, full screen. */
   onDisplaySheet: () => void = () => {};
-  onDisplayMode: (mode: number) => void = () => {};
-  onDisplayScale: () => void = () => {};
   onOptions: () => void = () => {};
   /** Open the actions sheet: trackpad, refresh, reset view, restart, and the rest. */
   onActions: () => void = () => {};

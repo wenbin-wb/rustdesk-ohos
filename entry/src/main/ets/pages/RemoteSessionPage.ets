@@ -1341,8 +1341,9 @@ export struct RemoteSessionPage {
     }
     this.submittedPassword = answer;
     this.passwordPromptOpen = false;
-    // The sheet is bound to `activeSheet`, not to `passwordPromptOpen`: clearing only the flag left it
-    // on screen with the answer already sent, covering the desktop the user had just unlocked.
+    // The sheet's visibility is its own flag (`sheetOpen`); clearing `passwordPromptOpen` alone used
+    // to leave the prompt on screen with the answer already sent, covering the desktop the user had
+    // just unlocked.
     this.closeSheet();
     try {
       sessionLogin(this.sessionId, answer, true);
@@ -2617,9 +2618,6 @@ export struct RemoteSessionPage {
           // carry-kind beside it ("直连" / "中继") was decided by an event that had not arrived.
           connected: this.firstFrame,
           keyboardOpen: this.keyboardOpen,
-          quality: this.imageQuality,
-          displayMode: this.displayMode,
-          fullscreen: this.fullscreen,
           onKeyboard: () => {
             this.toggleKeyboard();
           },
@@ -2649,20 +2647,11 @@ export struct RemoteSessionPage {
               cancel: () => {}
             });
           },
-          onQuality: (value: string) => {
-            this.chooseQuality(value);
-          },
           onQualitySheet: () => {
             this.openSheet('quality');
           },
           onDisplaySheet: () => {
             this.openSheet('display');
-          },
-          onDisplayMode: (mode: number) => {
-            this.chooseDisplayMode(mode);
-          },
-          onDisplayScale: () => {
-            this.openSheet('scale');
           },
           onOptions: () => {
             this.openOptionsSheet();
@@ -2715,9 +2704,14 @@ export struct RemoteSessionPage {
       showClose: true,
       onDisappear: () => {
         const closing = this.activeSheet;
+        // A sheet opened while this one was still animating out owns the state now. Without this
+        // guard its content was cleared (and its visibility reset) by the previous sheet's exit,
+        // which is how a password challenge could be lost between two frames.
+        if (this.sheetOpen) {
+          return;
+        }
         // Now that nothing is drawing it any more, the content can be let go. Clearing it earlier
         // is what left the closed sheet's empty surface on screen while it animated away.
-        this.sheetOpen = false;
         this.activeSheet = 'none';
         // The password prompt is the core waiting for an answer, so dismissing it is not the same
         // as closing a panel: it leaves a session that looks connected and can never proceed.
