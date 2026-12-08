@@ -103,7 +103,41 @@ hdc shell aa start -a EntryAbility -b com.wenbin.rdremote
 
 现在的任务：真机验证上一批改动，发现问题就修。
 
-环境：
+## 动手之前，先查官方工具（这是硬性要求）
+
+任何要写或改 ArkTS/ArkUI 代码的地方，都按这个顺序先找答案，找不到再自己写：
+
+1. **先查已装的 skill**。仓库 .claude/skills 下已经有两个，随仓库携带，不用再装：
+   - hmos-arkui-develop-skill —— ArkTS 语法陷阱与 API 速查。**写第一个 .ets 之前读它**，
+     尤其是 references/quick-rules/ 下的语法限制，我这一路上撞进去的
+     arkts-no-untyped-obj-literals、ResourceStr 没有 .length、@Builder 里不能声明
+     局部变量，那里都有。
+   - hmos-arkts-deprecated-interface-checker —— 改完代码用它扫废弃接口。
+
+2. **再查官方文档库**：`devecocli docs search "<关键词>"` 然后 `docs read <id>`。
+   组件参数、类名、默认值都要以它为准，不要凭记忆。
+
+3. **缺什么就装**：`devecocli skills list` 看全量（61 个），
+   `devecocli skills add --skill <名字> --project .` 安装。
+   注意它会**给每个 agent 各装一份**（.claude/.codebuddy/.codex/.deveco/.opencode/.trae-cn），
+   每份体积相同；装完只保留你用的那个，其余可删（.gitignore 已忽略）。
+
+4. **官方组件优先，布局可以重构。**
+
+   这是本项目的一条原则，不是建议。要加或改任何 UI 之前先问：官方有没有对应组件？
+
+   - 有 → 用它。**不要为了保持现有布局而自绘**。现有布局是早期版本的，可以随意改；
+     布局服从组件，不是组件服从布局。
+   - 组件能力不完全够（比如 HdsActionBar 只有图标没有文字）→ **重新设计布局**把信息
+     放到别处，而不是退回自绘。会话操作栏就是这样处理的：动作进 HdsActionBar，身份与
+     状态文字移到它旁边。
+   - 官方确实没有 → 才自建，并在代码注释里写清为什么（VideoSurface 的视频面、
+     RemoteCursor 的指针、EmptyState 的空态，目前就这三个）。
+
+   完成标准是功能对得上、用上了官方组件，**不要求和新旧任何一版 UI 长得一样**。
+
+## 环境
+
 - DevEco Studio 在 <路径>，hdc 在 %DEVECO_SDK_HOME%\openharmony\toolchains\
 - 设备序列号：<填>
 - 签名用 devecocli auth login + devecocli signature generate 生成
@@ -111,12 +145,14 @@ hdc shell aa start -a EntryAbility -b com.wenbin.rdremote
 
 验证顺序见 HANDOFF-VERIFY.md 的表格，从会话操作栏开始（风险最高）。
 
-工作方式：
+## 工作方式
+
 - 确认功能状态用 `node tools/ui-probe.js find "文字"` 拿坐标，不要靠截图目测
 - 截图只用来看外观（颜色、间距、有没有画出来）
 - 每验一项，更新 VERIFY.md / DEVICE_TESTS.md，已验标 ✅ 并附证据
 - 发现问题先修，修完重新验，再提交
 - 提交信息写清「为什么」和「怎么验」
+- 查系统符号名用 tools/system-symbols.txt，别凭猜；但记住名字存在不等于字形合适
 ```
 
 ---
