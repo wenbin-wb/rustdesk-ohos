@@ -3,7 +3,7 @@
 写于 2026-12-08。上一台机器的设备连接断了，此后所有改动**只有编译和静态门禁的保证，没有一条上过真机**。
 
 > **2026-12-08 续：已在本机（DevEco 模拟器 x86_64）把下面 8 项跑完一遍。**
-> 结论、证据与修复清单在 [DEVICE_TESTS.md](DEVICE_TESTS.md) 第九节，汇总在 [VERIFY.md](VERIFY.md)
+> 结论、证据与修复清单在 [DEVICE_TESTS.md](DEVICE_TESTS.md) 第十二节，汇总在 [VERIFY.md](VERIFY.md)
 > 的「真机已验（2026-12-08…）」一节。8 项里 1/3/4/5 发现并修掉了问题，2/6/7/8 原样通过；
 > 剩余待办也在那一节末尾。模拟器不是手机：先补了 x86_64 的原生核心，见
 > `build_bridge_x86_64.ps1` 与 `rust_ohos_build.ps1 -Target`。

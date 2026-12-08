@@ -318,6 +318,8 @@
     { "name": "option_reverse_wheel", "value": "Reverse mouse wheel" },
     { "name": "option_swap_mouse", "value": "Swap left and right mouse" },
     { "name": "session_keyboard_show", "value": "Keyboard" },
+    { "name": "session_more_keys", "value": "More keys" },
+    { "name": "session_keys_title", "value": "Keys" },
 
     { "name": "a11y_session_surface", "value": "Remote desktop view" },
     { "name": "session_disconnect_confirm", "value": "This ends the session with the remote device. Continue?" }

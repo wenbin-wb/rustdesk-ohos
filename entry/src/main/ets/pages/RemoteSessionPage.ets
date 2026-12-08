@@ -149,6 +149,8 @@ const SESSION_OPTIONS: string[] = [
 
 /** The handle's own size, which is also what keeps it on screen. */
 const HANDLE_VP = 44;
+/** The handle is two buttons tall: keyboard on top, show/hide the bar below. */
+const HANDLE_H_VP = HANDLE_VP * 2;
 
 /**
  * The focus key of the keyboard panel's typing field.
@@ -174,7 +176,7 @@ const KEYBOARD_FOCUS_DELAY_MS = 120;
  * the children the framework gave it whatever space remained, which squeezed the buttons to 28vp
  * and cut the last row off entirely.
  */
-const KEYBOARD_PANEL_VP = 3 * 44 + 2 * 8 + 2 * 8;
+const KEYBOARD_PANEL_VP = 44 + 2 * 8 + 2 * 8;
 
 /**
  * The key combinations worth one tap.
@@ -1390,6 +1392,14 @@ export struct RemoteSessionPage {
     // already failed -- which is what a first connection looked like.
     if (!this.firstFrame && drawnScalePercent() > 0) {
       this.firstFrame = true;
+      // The core's own line at this point is "Connected, waiting for image..." -- a placeholder,
+      // not news. It stayed on screen for the whole session because the status line was only
+      // allowed to speak once (`statusReported`) and that placeholder had already claimed it. The
+      // picture arriving is the event that makes it false, so it is replaced here; an error that is
+      // already showing is left alone.
+      if (!this.statusIsError) {
+        this.report($r('app.string.session_status_connected'), false);
+      }
       this.askGestureGuide();
     }
     // The queue is drained by the bus, on this page's own 20ms tick; see handleBusEvent.
@@ -2300,69 +2310,91 @@ export struct RemoteSessionPage {
   }
 
   /**
-   * The handle that brings the bar and takes it away.
+   * The floating control at the edge of the screen.
    *
-   * Called from the end of the stack rather than the middle. As a plain child before the bar it sat
-   * underneath the bar's strip -- which reaches this corner -- and never received a press: measured
-   * on the device, a plain click with no gesture attached did not reach it either, while the buttons
-   * inside the bar worked. Being last is what makes it hittable.
+   * Two buttons in one slim vertical pill: the keyboard, and the one that shows or hides the bar.
+   *
+   * The keyboard used to live on the bar, which meant it vanished with the rest of the chrome and
+   * took two taps to reach (raise the bar, then press it). Typing is the most common thing a remote
+   * session does, so it lives here, permanently on screen, next to the only other thing needed while
+   * the bar is hidden. A vertical pill rather than the single round button it replaced: one round
+   * button over a black desktop read as a floating dot with an arrow in it, and the click target for
+   * "show the bar" was not obviously one.
+   *
+   * It is draggable, and clamped so it cannot be thrown off an edge and lost.
    */
   @Builder
   private buildHandle() {
     if (this.surfaceW > 0 && this.surfaceH > 0) {
-      Button({ type: ButtonType.Normal, stateEffect: true }) {
-          SymbolGlyph(this.chromeVisible ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_up'))
-            .fontSize($r('app.float.font_body'))
-            .fontColor([$r('app.color.text_title')])
-        }
-        .width(HANDLE_VP)
-        .height(HANDLE_VP)
-        .borderRadius(HANDLE_VP / 2)
-        .backgroundColor($r('app.color.bg_card'))
-        .opacity(0.85)
-        .visualEffect(SessionEffects.control(false, $r('app.color.brand')))
-        .position({
-          x: this.handleX(),
-          y: this.handleY()
-        })
-        .accessibilityText($r('app.string.session_toggle_bar'))
-        // Over the bar, which is the last child of the stack and reaches this corner.
-        //
-        // Kept because being above the bar is right whether or not it is the whole story. It is
-        // not: raising it did not make the handle respond, so the bar's overlap is not what stops
-        // it. See DEVICE_TESTS.md -- the handle does not receive taps, and a plain click with no
-        // gesture attached does not either, while the buttons inside the bar do.
-        .zIndex(2)
-        // A tap works the bar; a drag moves the handle out of the way.
-        //
-        // The tap is the Button's own `onClick`, not a TapGesture in a group. Two attempts had
-        // already failed here: a bare `onClick` next to a `PanGesture` never fired (the pan claimed
-        // the sequence), and an exclusive group of TapGesture + PanGesture still did not fire,
-        // while the buttons inside the bar -- which use `onClick` and no gesture -- did.
-        //
-        // That is the clue: this control is a Button, so it already carries the framework's own
-        // click recogniser. Wrapping a TapGesture around it put two recognisers of the same kind in
-        // a competition the group did not arbitrate, and neither won. `onClick` is the recogniser
-        // the Button is built around, so it is the one that fires. The pan stays in a group, on its
-        // own, where it can claim travel without a sibling to argue with.
-        .onClick(() => {
-          this.toggleChrome();
-        })
-        .gesture(
-          PanGesture({ fingers: 1, distance: 8 })
-            .onActionStart(() => {
-              this.handleFromX = this.handleX();
-              this.handleFromY = this.handleY();
-            })
-            .onActionUpdate((event: GestureEvent) => {
-              // Clamped so it cannot be pushed off an edge and lost: it is the only way back to
-              // the bar, and a control that can be thrown away is worse than one in the way.
-              this.handlePlaceX = this.clampHandle(this.handleFromX + event.offsetX,
-                this.surfaceW - HANDLE_VP);
-              this.handlePlaceY = this.clampHandle(this.handleFromY + event.offsetY,
-                this.surfaceH - HANDLE_VP);
-            })
-        )
+      Column() {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+            SymbolGlyph($r('sys.symbol.keyboard'))
+              .fontSize($r('app.float.font_body'))
+              .fontColor([this.keyboardOpen ? $r('app.color.brand') : $r('app.color.text_title')])
+          }
+          .width(HANDLE_VP)
+          .height(HANDLE_VP)
+          .borderRadius(HANDLE_VP / 2)
+          .backgroundColor(Color.Transparent)
+          .accessibilityText($r('app.string.session_keyboard_show'))
+          .onClick(() => {
+            this.toggleKeyboard();
+          })
+
+        Divider()
+          .color($r('app.color.divider'))
+          .margin({ left: 10, right: 10 })
+
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+            SymbolGlyph(this.chromeVisible
+              ? $r('sys.symbol.chevron_down')
+              : $r('sys.symbol.chevron_up'))
+              .fontSize($r('app.float.font_body'))
+              .fontColor([$r('app.color.text_title')])
+          }
+          .width(HANDLE_VP)
+          .height(HANDLE_VP)
+          .borderRadius(HANDLE_VP / 2)
+          .backgroundColor(Color.Transparent)
+          .accessibilityText($r('app.string.session_toggle_bar'))
+          .onClick(() => {
+            this.toggleChrome();
+          })
+      }
+      .width(HANDLE_VP)
+      .backgroundColor($r('app.color.bg_card'))
+      .borderRadius(HANDLE_VP / 2)
+      .opacity(0.85)
+      .visualEffect(SessionEffects.control(false, $r('app.color.brand')))
+      .position({
+        x: this.handleX(),
+        y: this.handleY()
+      })
+      // Over the bar, which is the last child of the stack and reaches this corner.
+      //
+      // Kept because being above the bar is right whether or not it is the whole story. It is
+      // not: raising it did not make the handle respond, so the bar's overlap is not what stops
+      // it. See DEVICE_TESTS.md -- the handle does not receive taps, and a plain click with no
+      // gesture attached does not either, while the buttons inside the bar do.
+      .zIndex(2)
+      // The drag lives on the pill, not on the buttons: a pan grouped with a Button's own click
+      // recogniser loses the click, and each half of this control needs its own tap. Drag anywhere
+      // on the surface of the pill to move it.
+      .gesture(
+        PanGesture({ fingers: 1, distance: 8 })
+          .onActionStart(() => {
+            this.handleFromX = this.handleX();
+            this.handleFromY = this.handleY();
+          })
+          .onActionUpdate((event: GestureEvent) => {
+            // Clamped so it cannot be pushed off an edge and lost: it is the only way back to
+            // the bar, and a control that can be thrown away is worse than one in the way.
+            this.handlePlaceX = this.clampHandle(this.handleFromX + event.offsetX,
+              this.surfaceW - HANDLE_VP);
+            this.handlePlaceY = this.clampHandle(this.handleFromY + event.offsetY,
+              this.surfaceH - HANDLE_H_VP);
+          })
+      )
     }
   }
 
@@ -2617,13 +2649,16 @@ export struct RemoteSessionPage {
           // dialled -- so the dot was green over a connection that could still fail, and the
           // carry-kind beside it ("直连" / "中继") was decided by an event that had not arrived.
           connected: this.firstFrame,
-          keyboardOpen: this.keyboardOpen,
-          onKeyboard: () => {
-            this.toggleKeyboard();
-          },
           trackpad: this.trackpad,
           onPointerMode: () => {
             this.setPointerMode(!this.trackpad);
+          },
+          onMore: () => {
+            // A sheet, not a popup Menu. The Menu lived in its own window with its own item style,
+            // so it read as a foreign popup over an otherwise system-looking page -- and every
+            // other panel in this app (quality, display, actions, options) is a system sheet. The
+            // button opens a list of those instead, and the list is a sheet like them.
+            this.openSheet('more');
           },
           onDisconnect: () => {
             // Asked first. The power button is the last control in the bar, next to the quality
@@ -2646,22 +2681,9 @@ export struct RemoteSessionPage {
               },
               cancel: () => {}
             });
-          },
-          onQualitySheet: () => {
-            this.openSheet('quality');
-          },
-          onDisplaySheet: () => {
-            this.openSheet('display');
-          },
-          onOptions: () => {
-            this.openOptionsSheet();
-          },
-          onActions: () => {
-            this.openSheet('actions');
-          },
+          }
         })
-        .width('100%')
-      }
+        .width('100%')      }
       .width('100%')
       .alignItems(HorizontalAlign.Center)
       .margin({ bottom: $r('app.float.space_lg') })
@@ -2979,7 +3001,8 @@ export struct RemoteSessionPage {
   private sheetHeight(): SheetSize {
     // The display list and the scale slider are short; a medium sheet would be mostly empty.
     if (this.activeSheet === 'display' || this.activeSheet === 'scale'
-        || this.activeSheet === 'actions' || this.activeSheet === 'note') {
+        || this.activeSheet === 'actions' || this.activeSheet === 'note'
+        || this.activeSheet === 'more') {
       return SheetSize.FIT_CONTENT;
     }
     // A dozen sizes scroll; a fitted sheet would cut them off.
@@ -3034,10 +3057,109 @@ export struct RemoteSessionPage {
     .alignItems(HorizontalAlign.Start)
   }
 
+  /**
+   * The list of session panels.
+   *
+   * This is what the bar's primary button opens. It replaced a popup `Menu` holding the same four
+   * entries: the menu rendered in a window of its own with the framework's menu styling, which read
+   * as a foreign popup over a page whose other panels are all system sheets. A sheet also gives the
+   * four rows room to be named and described rather than squeezed into a list of menu items.
+   *
+   * Selecting a row swaps the sheet's content for that panel (`openSheet` on the new kind), so the
+   * user goes from "which panel" to the panel in one tap and back out with the system gesture.
+   */
+  @Builder
+  private buildMoreSheet() {
+    this.buildChoiceSheet($r('app.string.common_more'), [
+      { key: 'display', label: $r('app.string.session_display'),
+        chosen: false,
+        action: () => {
+          this.openSheet('display');
+        } },
+      { key: 'quality', label: $r('app.string.session_quality'),
+        chosen: false,
+        action: () => {
+          this.openSheet('quality');
+        } },
+      { key: 'actions', label: $r('app.string.session_actions'),
+        chosen: false,
+        action: () => {
+          this.openSheet('actions');
+        } },
+      { key: 'options', label: $r('app.string.session_options'),
+        chosen: false,
+        action: () => {
+          this.openOptionsSheet();
+        } }
+    ])
+  }
+
+  /**
+   * The keys a phone keyboard cannot send, and the combinations used every day.
+   *
+   * These were two more rows in the keyboard panel, above the system keyboard, where they cost the
+   * picture more than they were worth. A sheet has room for all of them at once, wraps instead of
+   * scrolling sideways, and gets out of the way with the same gesture as every other panel.
+   */
+  @Builder
+  private buildKeysSheet() {
+    Scroll() {
+      Column({ space: $r('app.float.space_md') }) {
+        Text($r('app.string.session_keys_title'))
+          .fontSize($r('app.float.font_title'))
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.text_title'))
+          .width('100%')
+          .padding({ top: $r('app.float.sheet_top_inset') })
+
+        Flex({ wrap: FlexWrap.Wrap }) {
+          ForEach(SHORTCUTS, (item: Shortcut) => {
+            Button(item.label)
+              .height($r('app.float.control_height'))
+              .margin({ right: $r('app.float.space_sm'), bottom: $r('app.float.space_sm') })
+              .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
+              .fontSize($r('app.float.font_caption'))
+              .backgroundColor($r('app.color.bg_subtle'))
+              .fontColor($r('app.color.text_body'))
+              .borderRadius($r('app.float.radius_control'))
+              .onClick(() => {
+                this.sendShortcut(item);
+              })
+          }, (item: Shortcut) => item.key + item.ctrl.toString() + item.alt.toString())
+        }
+        .width('100%')
+
+        Flex({ wrap: FlexWrap.Wrap }) {
+          ForEach(SPECIAL_KEYS, (name: string) => {
+            Button(this.keyLabel(name))
+              .height($r('app.float.control_height'))
+              .margin({ right: $r('app.float.space_sm'), bottom: $r('app.float.space_sm') })
+              .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
+              .fontSize($r('app.float.font_caption'))
+              .backgroundColor($r('app.color.bg_subtle'))
+              .fontColor($r('app.color.text_body'))
+              .borderRadius($r('app.float.radius_control'))
+              .onClick(() => {
+                this.sendSpecialKey(name);
+              })
+          }, (name: string) => name)
+        }
+        .width('100%')
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .scrollBar(BarState.Auto)
+  }
+
   /** The contents of whichever sheet is up. */
   @Builder
   private buildActiveSheet() {
-    if (this.activeSheet === 'quality') {
+    if (this.activeSheet === 'more') {
+      this.buildMoreSheet()
+    } else if (this.activeSheet === 'keys') {
+      this.buildKeysSheet()
+    } else if (this.activeSheet === 'quality') {
       this.buildQualitySheet()
     } else if (this.activeSheet === 'display') {
       this.buildDisplaySheet()
@@ -3964,37 +4086,16 @@ export struct RemoteSessionPage {
           this.typed = '';
         })
 
-      // The combinations a phone keyboard cannot express, one tap each. Modifiers can also be
-      // latched and combined by hand below; this row is for the ones used daily.
+      // One row, and the rest behind one button.
       //
-      // Scrolling rather than wrapping: eleven shortcuts in a wrapping block were three lines
-      // tall, and every line is picture the user loses. The row is one line and slides sideways.
-      Scroll() {
-        Row({ space: $r('app.float.space_sm') }) {
-          ForEach(SHORTCUTS, (item: Shortcut) => {
-            Button(item.label)
-              .height($r('app.float.control_height'))
-              .flexShrink(0)
-              .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
-              .fontSize($r('app.float.font_caption'))
-              .backgroundColor($r('app.color.bg_subtle'))
-              .fontColor($r('app.color.text_body'))
-              .borderRadius($r('app.float.radius_control'))
-              .onClick(() => {
-                this.sendShortcut(item);
-              })
-          }, (item: Shortcut) => item.key + item.ctrl.toString() + item.alt.toString())
-        }
-      }
-      .width('100%')
-      .height($r('app.float.control_height'))
-      .scrollable(ScrollDirection.Horizontal)
-      .scrollBar(BarState.Off)
-      .align(Alignment.Start)
-
-      // Modifiers. Tapping one latches it for the next keystroke; tapping it again releases it
-      // without sending anything, which is how a stuck modifier is undone.
+      // This used to be three rows -- shortcuts, modifiers, special keys -- above the system
+      // keyboard. On a phone in landscape the two together came to more than the screen could
+      // spare, and the picture the keyboard exists to type into was the first thing to go. One row
+      // of modifiers is what typing needs continuously; the combinations and the keys a phone
+      // keyboard cannot send are a tap away, in their own sheet.
       Row({ space: $r('app.float.space_sm') }) {
+        // Tapping one latches it for the next keystroke; tapping it again releases it without
+        // sending anything, which is how a stuck modifier is undone.
         ForEach(['Ctrl', 'Alt', 'Shift', 'Win'], (label: string) => {
           Button(label)
             .layoutWeight(1)
@@ -4007,37 +4108,24 @@ export struct RemoteSessionPage {
               this.toggleModifier(label);
             })
         }, (label: string) => label)
-      }
-      .width('100%')
 
-      // The rest on one scrolling row rather than a wrapping block: with eleven keys the block
-      // was three lines tall on a phone, and every line took picture away.
-      Scroll() {
-        Row({ space: $r('app.float.space_sm') }) {
-          ForEach(SPECIAL_KEYS, (name: string) => {
-            Button(this.keyLabel(name))
-              .height($r('app.float.control_height'))
-              .flexShrink(0)
-              .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
-              .fontSize($r('app.float.font_caption'))
-              .backgroundColor($r('app.color.bg_subtle'))
-              .fontColor($r('app.color.text_body'))
-              .borderRadius($r('app.float.radius_control'))
-              .onClick(() => {
-                this.sendSpecialKey(name);
-              })
-          }, (name: string) => name)
-        }
+        Button($r('app.string.session_more_keys'))
+          .layoutWeight(1)
+          .height($r('app.float.control_height'))
+          .fontSize($r('app.float.font_caption'))
+          .backgroundColor($r('app.color.bg_subtle'))
+          .fontColor($r('app.color.text_body'))
+          .borderRadius($r('app.float.radius_control'))
+          .onClick(() => {
+            this.openSheet('keys');
+          })
       }
       .width('100%')
-      .scrollable(ScrollDirection.Horizontal)
-      .scrollBar(BarState.Off)
-      .align(Alignment.Start)
     }
     .width('100%')
-    // Three rows of controls and the gaps between them, stated rather than left to the children:
-    // the panel sits above the system keyboard, and without a height the framework shrank it to
-    // whatever was left -- which squeezed every button to 28vp and cut the last row off.
+    // One row and the padding around it, stated rather than left to the children: the panel sits
+    // above the system keyboard, and without a height the framework shrank it to whatever was left
+    // -- which squeezed every button to 28vp and cut the row off.
     .height(KEYBOARD_PANEL_VP)
     .flexShrink(0)
     .padding({
