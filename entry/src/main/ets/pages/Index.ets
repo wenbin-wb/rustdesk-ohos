@@ -21,7 +21,7 @@ import {
   HdsNavigationTitleBarStyle, HideMode, ScrollEffectType, SystemMaterialParams,
   TextSymbolGlyphOptions
 } from '@kit.UIDesignKit';
-import { curves, CustomContentDialog, SymbolGlyphModifier, UIUtils } from '@kit.ArkUI';
+import { curves, CustomContentDialog, SymbolGlyphModifier } from '@kit.ArkUI';
 import { WindowInsets, windowInsets } from '../common/WindowInsets';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { Breakpoint, observeBreakpoint, usesSideNavigation, pagePadding, maxContentWidth } from '../common/Breakpoint';
@@ -889,13 +889,30 @@ struct Index {
     }
   }
 
+  /**
+   * One field of the server settings, as it is typed.
+   *
+   * The whole configuration is replaced rather than one of its fields written in place. Under V2 a
+   * `@Local` object is watched as a whole value -- writing `this.serverCfg.apiServer = value` does
+   * not re-render, and the cleartext warning that depends on the address then appeared and
+   * disappeared a frame late (or not at all until something else changed). V1's `@State` watched one
+   * level into the object, which is the behaviour this restores.
+   */
   private setServerField(field: ServerField, value: string): void {
+    const next: ServerConfig = {
+      idServer: this.serverCfg.idServer,
+      relayServer: this.serverCfg.relayServer,
+      apiServer: this.serverCfg.apiServer,
+      key: this.serverCfg.key,
+      webClientUrl: this.serverCfg.webClientUrl
+    };
     switch (field) {
-      case ServerField.Id: this.serverCfg.idServer = value; break;
-      case ServerField.Relay: this.serverCfg.relayServer = value; break;
-      case ServerField.Api: this.serverCfg.apiServer = value; break;
-      default: this.serverCfg.key = value; break;
+      case ServerField.Id: next.idServer = value; break;
+      case ServerField.Relay: next.relayServer = value; break;
+      case ServerField.Api: next.apiServer = value; break;
+      default: next.key = value; break;
     }
+    this.serverCfg = next;
   }
 
   /**
@@ -2100,9 +2117,7 @@ struct Index {
           onBookFilterChange: (value: number) => {
             this.selectedBook = value;
           },
-          onSubTabChange: (value: number) => {
-            this.selectedView = value;
-          },
+
           onQueryChange: (value: string) => {
             this.searchQuery = value;
           },
@@ -2151,10 +2166,7 @@ struct Index {
         Scroll(this.shellScroller) {
           Column() {
             SettingsTab({
-              // A V1 object handed to a V2 component: the platform asks for it to be marked
-              // compatible when it crosses that boundary, or property-level changes stop
-              // propagating. It is replaced wholesale in this page, so linkage is all that is asked.
-              userProfile: UIUtils.enableV2Compatibility(this.userProfile),
+              userProfile: this.userProfile,
               serverLabel: this.serverLabelValue(),
               serverRevision: this.serverRevision,
               onLogin: () => {

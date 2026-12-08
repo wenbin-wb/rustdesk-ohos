@@ -60,10 +60,15 @@ export struct SessionBar {
    * when that item's own `state` is `ACTIVATE`. Measured on device: passing `activatedIndex: 4`
    * changed nothing on screen until the item's state was set as well -- which is this method.
    *
-   * The items are `@ObservedV2` with `@Trace` fields, so assigning `state` re-renders the bar.
+   * The items are `@ObservedV2` with `@Trace` fields, so assigning `state` re-renders the bar. A
+   * disabled item keeps its state: these five are never disabled today, but overwriting one would
+   * quietly make it tappable again if one ever is.
    */
   private applyActivation(): void {
     for (let i = 0; i < this.items.length; i++) {
+      if (this.items[i].state === ToolBarV2ItemState.DISABLE) {
+        continue;
+      }
       this.items[i].state = i === this.activatedIndex
         ? ToolBarV2ItemState.ACTIVATE
         : ToolBarV2ItemState.ENABLE;

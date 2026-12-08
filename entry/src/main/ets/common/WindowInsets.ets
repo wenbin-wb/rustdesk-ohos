@@ -40,13 +40,16 @@ export const NAV_INDICATOR_INSET_KEY: string = 'navIndicatorInsetPx';
 /**
  * The one shared instance.
  *
- * `connect` creates it on first use and hands back the same object afterwards, from any thread of
- * the UI process -- including the ability, which publishes the values before the first page is
- * built.
+ * `connect` creates it on first use and hands back the same object afterwards. It must be called on
+ * the UI thread -- `AppStorageV2` is UI state and is not thread-safe (the official page says so:
+ * "需要配合UI使用（UI线程）"). Everything that calls it here already is: the ability's
+ * `onWindowStageCreate`/window callbacks run on the UI thread, as do the pages.
  */
 export function windowInsets(): WindowInsets {
   const store = AppStorageV2.connect(WindowInsets, WINDOW_INSETS_KEY, () => new WindowInsets());
-  // connect returns undefined only for a mismatched type at that key, which cannot happen here:
-  // the key is private to this file.
-  return store as WindowInsets;
+  // `connect` types its result as `WindowInsets | undefined`, undefined only when another type is
+  // already registered at the key. The key is private to this file and the type never changes, so
+  // the assertion cannot be wrong at runtime; failing here loudly would be better than a silently
+  // missing inset, which is a layout bug nobody sees until it is on a real screen.
+  return store!;
 }

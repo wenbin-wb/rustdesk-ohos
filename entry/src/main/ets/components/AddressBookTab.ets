@@ -5,7 +5,6 @@
  */
 import { AccessibilitySelectedType, Chip, ChipGroup, ChipGroupItemOptions, ChipSize,
   CustomContentDialog, SymbolGlyphModifier, promptAction } from '@kit.ArkUI';
-import { UIUtils } from '@kit.ArkUI';
 import { HdsListItem, HdsSwipeActionOptions, SwipeIconConfigurations } from '@kit.UIDesignKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
@@ -205,11 +204,10 @@ export struct AddressBookTab {
    * offers the three lists, so it is a second view of this state.
    *
    * @Link in V1, @Param here. Nothing in this file ever switches list -- the page's menu does -- so
-   * `onSubTabChange` is declared to keep the four members shaped alike rather than because a write
-   * site in here needs it.
+   * this is read-only with no change callback: the other three have one because something in here
+   * writes them, and a callback that is never called would read as a write path that does not exist.
    */
   @Param subTab: number = TAB_ADDRESS_BOOK;
-  @Event onSubTabChange: (value: number) => void = () => {};
   /**
    * The search text.
    *
@@ -1156,10 +1154,10 @@ export struct AddressBookTab {
       online: this.online[peer.id] === true,
       hasPassword: peer.hasPassword,
       tags: peer.tags,
-      // A plain member of this (now V2) component, handed to a V2 child. The V1 → V2 compatibility
-      // mark it needed while this component was V1 is a pass-through now; it stays because the map is
-      // replaced wholesale and only read here (see V2-MIGRATION.md).
-      tagColors: UIUtils.enableV2Compatibility(this.tagColors),
+      // A plain member handed to a V2 child, and only read there: the map is replaced wholesale, so
+      // a whole-value change is all the child needs. No V1 → V2 compatibility mark -- both ends are
+      // V2 now, and the mark is defined to be a pass-through for a V2 object.
+      tagColors: this.tagColors,
       menuItems: this.peerMenu(peer),
       // The row is one thing to tap and one thing to hear: name, id, presence. The pieces are
       // separate Texts otherwise, and a reader would stop between each of them.

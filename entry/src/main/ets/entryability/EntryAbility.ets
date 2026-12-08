@@ -130,8 +130,9 @@ export default class EntryAbility extends UIAbility {
       // the tab bar sat flush against y=2848, the last row of pixels. So the insets have to be
       // read and applied by the page. Publishing the raw px here keeps the window arithmetic in
       // the ability and the layout in the page.
-      this.publishAvoidArea(win, window.AvoidAreaType.TYPE_SYSTEM, 'statusBarInsetPx');
-      this.publishAvoidArea(win, window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR, 'navIndicatorInsetPx');
+      this.publishAvoidArea(win, window.AvoidAreaType.TYPE_SYSTEM, STATUS_BAR_INSET_KEY);
+      this.publishAvoidArea(win, window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR,
+        NAV_INDICATOR_INSET_KEY);
       // lifts its keyboard panel by this, and needs the number as it changes, not at launch.
 
       // And again whenever they change. Reading them once was enough for a launch in one
@@ -139,9 +140,9 @@ export default class EntryAbility extends UIAbility {
       // all change these heights, and the page kept laying out against the launch-time numbers --
       // a header under the status bar after rotating, or a tab bar under the gesture bar.
       win.on('avoidAreaChange', () => {
-        this.publishAvoidArea(win, window.AvoidAreaType.TYPE_SYSTEM, 'statusBarInsetPx');
+        this.publishAvoidArea(win, window.AvoidAreaType.TYPE_SYSTEM, STATUS_BAR_INSET_KEY);
         this.publishAvoidArea(win, window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR,
-          'navIndicatorInsetPx');
+          NAV_INDICATOR_INSET_KEY);
       });
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'immersive window setup skipped: %{public}s', messageOf(e));

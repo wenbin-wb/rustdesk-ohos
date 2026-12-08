@@ -1056,9 +1056,7 @@ export struct FileTransferPage {
             iconFillColor: ColorMetrics.resourceColor($r('app.color.text_title')),
             accessibilityText: $r('app.string.files_close'),
             onClick: () => {
-              if (this.onExit) {
-                this.onExit();
-              }
+              this.onExit();
             }
           })
         ],
