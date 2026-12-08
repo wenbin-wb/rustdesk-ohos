@@ -217,7 +217,15 @@ export class RemoteInput {
   /** The peer's display size, or undefined until the peer announces it. */
   displaySize(): DisplaySize | undefined {
     try {
-      return getDisplaySize(this.sessionId, 0);
+      // The native module answers `null` for "not announced yet", not `undefined`.
+      //
+      // Every caller on this side -- the page's settings poll, the surface, the pointer overlay --
+      // tests `!== undefined`, so an absent size used to arrive as an object and the first read of
+      // `.width` threw. One throw was enough to turn the whole settings poll into a failure, and
+      // the page reported 核心状态读取失败 while the peer was only still asking for its password.
+      // Normalised here, at the single door to the value.
+      const size: DisplaySize | undefined = getDisplaySize(this.sessionId, 0);
+      return size ? size : undefined;
     } catch (e) {
       return undefined;
     }

@@ -599,6 +599,14 @@ export struct RemoteSessionPage {
   /** How many attempts this connection has made, so the user can see it is not their imagination. */
   @State private promptAttempts: number = 0;
   @State private passwordInput: string = '';
+  /**
+   * Whether the last submit was refused for being empty.
+   *
+   * The sheet's confirm button cannot be disabled (`ButtonOptions` has no `enabled`), so an empty
+   * answer used to do nothing at all: the sheet stayed, the button looked pale but reacted, and
+   * nothing said why. Reported from the device as "重新输入发现弹出一直没消失".
+   */
+  @State private passwordNeedsAnswer: boolean = false;
   /** Whether the alternative codecs have been asked for, so an empty answer is not re-asked. */
   private codecsAsked: boolean = false;
   @State private started: boolean = false;
@@ -716,6 +724,20 @@ export struct RemoteSessionPage {
    * device, where the quality sheet was tapped, the state changed, and nothing appeared.
    */
   @State private activeSheet: string = 'none';
+  /**
+   * Whether the sheet is showing, kept apart from which sheet it is.
+   *
+   * These are two states, not one. `bindSheet` used to be given the expression
+   * `activeSheet !== 'none'`, so closing a sheet had to clear `activeSheet` -- and the content
+   * builder keys off that same value. The content therefore vanished the instant the close began,
+   * while the surface went on animating out: on the emulator, after submitting a password the user
+   * was left looking at an empty white sheet with its close button for a moment, which reads as a
+   * popup that will not go away (and was reported as exactly that).
+   *
+   * Two values means the content stays mounted until the sheet has actually disappeared, and
+   * `activeSheet` is cleared in onDisappear, once nothing is drawing it any more.
+   */
+  @State private sheetOpen: boolean = false;
   /** The scale for the custom fit, as a percentage. */
   @State private customScale: number = 100;
   /** The scale a pinch has reached, before it is written into `customScale` when the fingers leave. */
@@ -1268,6 +1290,7 @@ export struct RemoteSessionPage {
     this.promptQuestion = challenge.text;
     this.promptAttempts += 1;
     this.passwordInput = '';
+    this.passwordNeedsAnswer = false;
     this.promptTrustDevice = false;
     this.promptCanTrustDevice = this.promptKind === PROMPT_2FA
       && sessionGetEnableTrustedDevices(this.sessionId);
@@ -1276,7 +1299,7 @@ export struct RemoteSessionPage {
     // the flag above left the challenge invisible: the peer waited for an answer, nothing asked for
     // one, and the session sat there looking connected and doing nothing. Every other sheet is
     // opened the same way.
-    this.activeSheet = 'password';
+    this.openSheet('password');
   }
 
   /**
@@ -1299,13 +1322,15 @@ export struct RemoteSessionPage {
   private submitPassword(): void {
     const answer = this.passwordInput;
     if (answer.trim().length === 0) {
+      this.passwordNeedsAnswer = true;
       return;
     }
+    this.passwordNeedsAnswer = false;
     if (this.promptKind === PROMPT_2FA) {
       // Not held for storage: a second factor is not a password and remembering it as one would
       // overwrite the real one on the next successful connect.
       this.passwordPromptOpen = false;
-      this.activeSheet = 'none';
+      this.closeSheet();
       try {
         sessionSend2fa(this.sessionId, answer, this.promptTrustDevice);
       } catch (e) {
@@ -1318,7 +1343,7 @@ export struct RemoteSessionPage {
     this.passwordPromptOpen = false;
     // The sheet is bound to `activeSheet`, not to `passwordPromptOpen`: clearing only the flag left it
     // on screen with the answer already sent, covering the desktop the user had just unlocked.
-    this.activeSheet = 'none';
+    this.closeSheet();
     try {
       sessionLogin(this.sessionId, answer, true);
     } catch (e) {
@@ -1337,7 +1362,7 @@ export struct RemoteSessionPage {
    */
   private cancelPrompt(): void {
     this.passwordPromptOpen = false;
-    this.activeSheet = 'none';
+    this.closeSheet();
     this.passwordInput = '';
     this.submittedPassword = '';
     // The dialog that asks "reconnect or leave" already exists for a dropped peer; a session
@@ -2628,22 +2653,22 @@ export struct RemoteSessionPage {
             this.chooseQuality(value);
           },
           onQualitySheet: () => {
-            this.activeSheet = 'quality';
+            this.openSheet('quality');
           },
           onDisplaySheet: () => {
-            this.activeSheet = 'display';
+            this.openSheet('display');
           },
           onDisplayMode: (mode: number) => {
             this.chooseDisplayMode(mode);
           },
           onDisplayScale: () => {
-            this.activeSheet = 'scale';
+            this.openSheet('scale');
           },
           onOptions: () => {
             this.openOptionsSheet();
           },
           onActions: () => {
-            this.activeSheet = 'actions';
+            this.openSheet('actions');
           },
         })
         .width('100%')
@@ -2684,12 +2709,15 @@ export struct RemoteSessionPage {
     // The peer's password challenge. A sheet rather than a custom dialog because it is raised from
     // the event poll, where a manager-owned dialog would have to be created and torn down across
     // frames; this is a value change like every other piece of state on the page.
-    .bindSheet(this.activeSheet !== 'none', this.buildActiveSheet(), {
+    .bindSheet(this.sheetOpen, this.buildActiveSheet(), {
       height: this.sheetHeight(),
       dragBar: this.activeSheet !== 'password',
       showClose: true,
       onDisappear: () => {
         const closing = this.activeSheet;
+        // Now that nothing is drawing it any more, the content can be let go. Clearing it earlier
+        // is what left the closed sheet's empty surface on screen while it animated away.
+        this.sheetOpen = false;
         this.activeSheet = 'none';
         // The password prompt is the core waiting for an answer, so dismissing it is not the same
         // as closing a panel: it leaves a session that looks connected and can never proceed.
@@ -2762,10 +2790,20 @@ export struct RemoteSessionPage {
         .placeholderColor($r('app.color.input_placeholder'))
         .onChange((value: string) => {
           this.passwordInput = value;
+          this.passwordNeedsAnswer = false;
         })
         .onSubmit(() => {
           this.submitPassword();
         })
+
+      // Said when the answer was empty: the confirm button cannot be disabled, so without this a
+      // tap on it with nothing typed did nothing at all and read as a button that does not work.
+      if (this.passwordNeedsAnswer) {
+        Text($r('app.string.password_required'))
+          .fontSize($r('app.float.font_caption'))
+          .fontColor($r('app.color.danger'))
+          .width('100%')
+      }
 
       // Only when the peer offers it: a checkbox that moves and changes nothing is worse than its
       // absence, and the peer may not have trusted devices enabled at all.
@@ -2870,7 +2908,7 @@ export struct RemoteSessionPage {
     // Kept apart from the list: it is a property of the session rather than an option the core
     // toggles, and turning it on has to reach every input path at once.
     this.viewOnly = getToggleOption(this.sessionId, 'view-only');
-    this.activeSheet = 'options';
+    this.openSheet('options');
     this.showChrome();
   }
 
@@ -2919,6 +2957,29 @@ export struct RemoteSessionPage {
       case 'swap-left-right-mouse': return $r('app.string.option_swap_mouse');
       default: return $r('app.string.session_options');
     }
+  }
+
+  /**
+   * Show a sheet, saying which one.
+   *
+   * One entry point because the two pieces of state -- visible, and which -- have to move together;
+   * setting only one is how a sheet opens with the wrong content, or with none at all. See the note
+   * on `sheetOpen` for why they are two values rather than one.
+   */
+  private openSheet(kind: string): void {
+    this.activeSheet = kind;
+    this.sheetOpen = true;
+  }
+
+  /**
+   * Dismiss the sheet.
+   *
+   * `activeSheet` is deliberately left alone: the content stays mounted for the length of the
+   * dismiss animation and is cleared in the sheet's own onDisappear. Clearing it here is what made
+   * a closed sheet flash an empty white card.
+   */
+  private closeSheet(): void {
+    this.sheetOpen = false;
   }
 
   private sheetHeight(): SheetSize {
@@ -2971,7 +3032,7 @@ export struct RemoteSessionPage {
         .enabled(this.noteText.trim().length > 0)
         .onClick(() => {
           sendNote(this.sessionId, this.noteText);
-          this.activeSheet = 'none';
+          this.closeSheet();
         })
     }
     .width('100%')
@@ -3087,12 +3148,12 @@ export struct RemoteSessionPage {
     if (custom[1] > 0) {
       this.customFps = custom[1];
     }
-    this.activeSheet = 'quality';
+    this.openSheet('quality');
     this.showChrome();
   }
 
   private openDisplaySheet(): void {
-    this.activeSheet = 'display';
+    this.openSheet('display');
     this.showChrome();
   }
 
@@ -3474,7 +3535,7 @@ export struct RemoteSessionPage {
         this.buildChoiceSheet($r('app.string.session_resolution'), [
           { key: 'resolution', label: this.resolutionLabel(),
             chosen: false,
-            action: () => { this.activeSheet = 'resolution'; } }
+            action: () => { this.openSheet('resolution'); } }
         ])
       }
 
@@ -3489,7 +3550,7 @@ export struct RemoteSessionPage {
           chosen: this.displayMode === DISPLAY_CUSTOM,
           action: () => {
             this.chooseDisplayMode(DISPLAY_CUSTOM);
-            this.activeSheet = 'scale';
+            this.openSheet('scale');
           } },
         { key: 'fill', label: $r('app.string.display_fill'),
           chosen: this.displayMode === DISPLAY_FILL,
@@ -3591,7 +3652,7 @@ export struct RemoteSessionPage {
    */
   private chooseResolution(size: PeerResolution): void {
     changeResolution(this.sessionId, this.currentDisplay, size.width, size.height);
-    this.activeSheet = 'none';
+    this.closeSheet();
     this.showChrome();
   }
 
@@ -3614,13 +3675,13 @@ export struct RemoteSessionPage {
           chosen: false,
           action: () => {
             refreshVideo(this.sessionId, this.currentDisplay);
-            this.activeSheet = 'none';
+            this.closeSheet();
           } },
         { key: 'fit-again', label: $r('app.string.action_reset_view'),
           chosen: false,
           action: () => {
             this.chooseDisplayMode(DISPLAY_FIT);
-            this.activeSheet = 'none';
+            this.closeSheet();
           } },
         { key: 'restart', label: $r('app.string.action_restart_peer'),
           chosen: false,
@@ -3642,7 +3703,7 @@ export struct RemoteSessionPage {
               },
               cancel: () => {}
             });
-            this.activeSheet = 'none';
+            this.closeSheet();
           } },
         // The seven the bar's menu used to carry.
         //
@@ -3653,13 +3714,13 @@ export struct RemoteSessionPage {
           chosen: false,
           action: () => {
             lockRemoteScreen(this.sessionId);
-            this.activeSheet = 'none';
+            this.closeSheet();
           } },
         { key: 'shot', label: $r('app.string.action_screenshot'),
           chosen: false,
           action: () => {
             takeScreenshot(this.sessionId, this.currentDisplay);
-            this.activeSheet = 'none';
+            this.closeSheet();
           } },
         { key: 'sides', label: $r('app.string.action_switch_sides'),
           chosen: false,
@@ -3681,7 +3742,7 @@ export struct RemoteSessionPage {
               },
               cancel: () => {}
             });
-            this.activeSheet = 'none';
+            this.closeSheet();
           } },
         { key: 'gestures', label: $r('app.string.session_gesture_hint_title'),
           chosen: false,
@@ -3691,25 +3752,25 @@ export struct RemoteSessionPage {
             // existed after the note was dismissed, and the ones that matter -- single-finger
             // scroll, long press for right click -- are not discoverable by trying. This repeats it
             // on demand; dismissing it below does not touch the stored flag.
-            this.activeSheet = 'none';
+            this.closeSheet();
             this.gestureGuide = true;
           } },
         { key: 'note', label: $r('app.string.action_note'),
           chosen: false,
           action: () => {
             this.noteText = '';
-            this.activeSheet = 'note';
+            this.openSheet('note');
           } },
         { key: 'paste-keys', label: $r('app.string.action_paste_keystrokes'),
           chosen: false,
           action: () => {
             this.sendClipboardAsKeystrokes();
-            this.activeSheet = 'none';
+            this.closeSheet();
           } },
         { key: 'files', label: $r('app.string.files_title'),
           chosen: false,
           action: () => {
-            this.activeSheet = 'none';
+            this.closeSheet();
             if (this.onFileTransfer) {
               this.onFileTransfer();
             }
@@ -3722,7 +3783,7 @@ export struct RemoteSessionPage {
                 hilog.warn(DOMAIN, TAG, 'could not copy the fingerprint');
               }
             });
-            this.activeSheet = 'none';
+            this.closeSheet();
           } }
       ])
     }
@@ -3850,7 +3911,7 @@ export struct RemoteSessionPage {
   private chooseCodec(name: string): void {
     this.codec = name;
     setCodecPreference(this.sessionId, name);
-    this.activeSheet = 'none';
+    this.closeSheet();
   }
 
   /** A codec as a user reads it. */
