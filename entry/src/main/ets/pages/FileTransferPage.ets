@@ -1020,7 +1020,13 @@ export struct FileTransferPage {
    */
   @Builder
   private buildPathBar() {
-    Row({ space: $r('app.float.space_sm') }) {
+    // Two lines rather than one: the commands, then the path.
+    //
+    // Side by side, the action bar's three round buttons took about 640 of the 1232 usable pixels
+    // and the path was left with 430 -- on the emulator "C:\Users\Administrator" rendered as
+    // "C:...", so the one thing on this page that has to be readable at a glance was the thing
+    // that was cut off. The bar keeps the buttons; the path gets the full width on its own line.
+    Column({ space: $r('app.float.space_xs') }) {
       HdsActionBar({
         startButtons: [
           new ActionBarButton({
@@ -1066,10 +1072,10 @@ export struct FileTransferPage {
         .fontColor($r('app.color.text_secondary'))
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .layoutWeight(1)
+        .width('100%')
     }
     .width('100%')
-    .alignItems(VerticalAlign.Center)
+    .alignItems(HorizontalAlign.Start)
     .padding({ left: 12, right: 12, top: 8, bottom: 8 })
   }
 
@@ -1265,7 +1271,14 @@ export struct FileTransferPage {
           }),
           actionBarStyle: new ActionBarStyle({
             backgroundColor: ColorMetrics.resourceColor(Color.Transparent)
-          })
+          }),
+          // Expanded, always.
+          //
+          // A bar with a primary button starts collapsed -- the primary alone, with the other
+          // buttons hidden until it is tapped -- and that default is what this bar had. On the
+          // device the bottom strip therefore showed one round button where there are two: the
+          // pick-from-device control was not drawn, and the only way to send a file was missing.
+          isExpand: true
         })
       }
       .width('100%')
