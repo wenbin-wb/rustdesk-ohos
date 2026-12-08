@@ -251,8 +251,10 @@ export struct ServerSettingsDialog {
           value: this.testing
             ? $r('app.string.dialog_server_testing')
             : $r('app.string.dialog_server_test'),
-          // Disabled while either action is in flight: two requests to the same host overlapping
-          // is a way to make a slow server look like a broken one.
+          // The dialog's own buttons have no `enabled` -- ButtonOptions carries value, action,
+          // style, colour and focus, and nothing to disable one. So a tap while a test is already
+          // running is turned away inside testConnection instead, which is where the flag lives
+          // anyway. What the label does here is say that the first tap was heard.
           action: () => {
             this.testConnection();
           }
