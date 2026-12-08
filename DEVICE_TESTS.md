@@ -393,6 +393,20 @@ V1 页面里传 `activatedIndex` 未确认生效；横屏 + 系统键盘同时�
    键盘=keyboard、手势=hand_tap、显示器=display……），只在**命令类**面板加；画质、按键这种
    "选项列表"保持纯文字，让两种面板有区别。`ChoiceRow` 增加可选 `icon` 字段。
 
+**第四轮：按官方「底部操作弹窗」方案对齐 sheet 外观**
+- 官方方案用 `uiContext.openBindSheet(contentNode, SheetOptions, targetId)` 命令式打开，核心收益是
+  `title`、`backgroundColor`、`detents` 三个选项。前两个在声明式 `.bindSheet` 上同样有
+  （`SheetOptions` 继承 `BindOptions`，`backgroundColor` 来自基类），`detents` 也有 —— 所以**只取
+  这三项表现能力，不迁移到命令式 API**：本页所有面板共用一个 `.bindSheet`、内容由 `activeSheet`
+  状态决定，密码提示还挂在核心事件的生命周期上；改成 `ComponentContent` 要自己管理创建与
+  `dispose()`，换不来任何可见差别。
+- 已落地：`title`（系统 sheet 头，含关闭按钮，替代页内自绘的大标题）、
+  `backgroundColor = bg_page`（官方示例的 `#F1F3F5`）、`detents: [MEDIUM, LARGE]`（列表类面板
+  可变高度、跟手拖动）。同时删掉 6 处页内标题与对应的 `sheet_top_inset` 内边距。
+- 实测：操作面板顶部是系统标题「操作」+ 关闭按钮，下面是灰底上的白卡片行；面板可上拉变大。
+  密码提示保持无系统标题（它自己画标题 + 核心的原因文案）。
+
+
 
 
 ### 12.6 本轮用到的取证命令

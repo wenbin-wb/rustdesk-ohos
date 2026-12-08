@@ -2788,6 +2788,14 @@ export struct RemoteSessionPage {
     // frames; this is a value change like every other piece of state on the page.
     .bindSheet(this.sheetOpen, this.buildActiveSheet(), {
       height: this.sheetHeight(),
+      // The system header: title, close control, spacing. See sheetTitleOptions.
+      title: this.sheetTitleOptions(),
+      // Draggable between two heights for the list panels; fitted for the small ones.
+      detents: this.sheetDetents(),
+      // The grouped-list page colour, so the white rows have an edge to sit against. The password
+      // prompt keeps the plain card colour: it is a form, not a list.
+      backgroundColor: this.activeSheet === 'password'
+        ? $r('app.color.bg_card') : $r('app.color.bg_page'),
       dragBar: this.activeSheet !== 'password',
       showClose: true,
       onDisappear: () => {
@@ -3087,12 +3095,6 @@ export struct RemoteSessionPage {
   @Builder
   private buildNoteSheet() {
     Column({ space: $r('app.float.space_md') }) {
-      Text($r('app.string.action_note'))
-        .fontSize($r('app.float.font_title'))
-        .fontWeight(FontWeight.Bold)
-        .fontColor($r('app.color.text_title'))
-        .width('100%')
-        .padding({ top: $r('app.float.sheet_top_inset') })
 
       TextArea({ text: this.noteText, placeholder: $r('app.string.action_note_hint') })
         .width('100%')
@@ -3134,12 +3136,6 @@ export struct RemoteSessionPage {
   private buildKeysSheet() {
     Scroll() {
       Column({ space: $r('app.float.space_md') }) {
-        Text($r('app.string.session_keys_title'))
-          .fontSize($r('app.float.font_title'))
-          .fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.text_title'))
-          .width('100%')
-          .padding({ top: $r('app.float.sheet_top_inset') })
 
         Flex({ wrap: FlexWrap.Wrap }) {
           ForEach(SHORTCUTS, (item: Shortcut) => {
@@ -3181,6 +3177,76 @@ export struct RemoteSessionPage {
     .scrollBar(BarState.Auto)
   }
 
+  /**
+   * The sheet's own header, as the platform draws it.
+   *
+   * A bindSheet can carry a title, and the system then renders it with its own type, its own close
+   * control and its own spacing. The panels used to draw a heading of their own inside the content,
+   * which is why they looked like a plain list with a big line of text on top rather than like a
+   * system sheet -- and every panel had to repeat the same padding that clears the close button.
+   *
+   * Undefined for the password prompt: it draws its own title together with the core's question,
+   * and a second heading above it would say the same thing twice.
+   */
+  private sheetTitleOptions(): SheetTitleOptions | undefined {
+    if (this.activeSheet === 'password') {
+      return undefined;
+    }
+    return { title: this.sheetTitleText() };
+  }
+
+  private sheetTitleText(): ResourceStr {
+    if (this.activeSheet === 'ops') {
+      return $r('app.string.session_actions');
+    }
+    if (this.activeSheet === 'input') {
+      return $r('app.string.session_bar_input');
+    }
+    if (this.activeSheet === 'interact') {
+      return $r('app.string.session_bar_interact');
+    }
+    if (this.activeSheet === 'screen') {
+      return $r('app.string.session_bar_screen');
+    }
+    if (this.activeSheet === 'keys') {
+      return $r('app.string.session_keys_title');
+    }
+    if (this.activeSheet === 'quality') {
+      return $r('app.string.session_quality');
+    }
+    if (this.activeSheet === 'resolution') {
+      return $r('app.string.session_resolution');
+    }
+    if (this.activeSheet === 'scale') {
+      return $r('app.string.display_custom');
+    }
+    if (this.activeSheet === 'options') {
+      return $r('app.string.session_options');
+    }
+    if (this.activeSheet === 'note') {
+      return $r('app.string.action_note');
+    }
+    return '';
+  }
+
+  /**
+   * Variable height for the list panels.
+   *
+   * The platform's detents let the user drag a sheet between MEDIUM and LARGE. That is what the
+   * official operation-list pattern does, and it is worth having here: the command lists are longer
+   * than a MEDIUM sheet on a phone, and a panel that can be pulled up beats one that has to be
+   * scrolled in a fixed box. Small panels (the note editor, the scale slider) keep a fitted height.
+   */
+  private sheetDetents(): [SheetSize | Length, SheetSize | Length] | undefined {
+    if (this.activeSheet === 'ops' || this.activeSheet === 'input'
+        || this.activeSheet === 'interact' || this.activeSheet === 'screen'
+        || this.activeSheet === 'keys' || this.activeSheet === 'quality'
+        || this.activeSheet === 'resolution' || this.activeSheet === 'options') {
+      return [SheetSize.MEDIUM, SheetSize.LARGE];
+    }
+    return undefined;
+  }
+
   /** The contents of whichever sheet is up. */
   @Builder
   private buildActiveSheet() {
@@ -3219,12 +3285,6 @@ export struct RemoteSessionPage {
   @Builder
   private buildScaleSheet() {
     Column({ space: $r('app.float.space_md') }) {
-      Text($r('app.string.display_custom'))
-        .fontSize($r('app.float.font_title'))
-        .fontWeight(FontWeight.Bold)
-        .fontColor($r('app.color.text_title'))
-        .width('100%')
-        .padding({ top: $r('app.float.sheet_top_inset') })
 
       // The floor is the fit-to-screen size, the same limit a pinch has: below it the desktop is a
       // stamp in the middle of black, and the slider would let the user lose the picture entirely.
@@ -3518,21 +3578,11 @@ export struct RemoteSessionPage {
    * sheet is already at the height where that starts to matter.
    */
   @Builder
-  private buildChoiceSheet(title: Resource, rows: ChoiceRow[]) {
+  private buildChoiceSheet(rows: ChoiceRow[]) {
     List() {
+      // A little air under the sheet's own header (the title lives there now, not here).
       ListItem() {
-        Text(title)
-          .fontSize($r('app.float.font_title'))
-          .fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.text_title'))
-          .width('100%')
-          // Starts below the sheet's own close control. Every sheet here draws one, and content at
-          // the top edge sits under it -- which is what the display sheet did while the settings
-          // sheet, inset the same way, did not.
-          .padding({
-            left: 16, right: 16,
-            top: $r('app.float.sheet_top_inset'), bottom: 8
-          })
+        Row().height($r('app.float.space_sm'))
       }
 
       ForEach(rows, (row: ChoiceRow) => {
@@ -3580,7 +3630,7 @@ export struct RemoteSessionPage {
   @Builder
   private buildQualitySheet() {
     Column({ space: $r('app.float.space_xs') }) {
-      this.buildChoiceSheet($r('app.string.session_quality'), [
+      this.buildChoiceSheet([
         { key: QUALITY_BEST, label: $r('app.string.quality_best'),
           chosen: this.imageQuality === QUALITY_BEST,
           action: () => { this.chooseQuality(QUALITY_BEST); } },
@@ -3695,17 +3745,6 @@ export struct RemoteSessionPage {
   @Builder
   private buildResolutionSheet() {
     List() {
-      ListItem() {
-        Text($r('app.string.session_resolution'))
-          .fontSize($r('app.float.font_title'))
-          .fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.text_title'))
-          .width('100%')
-          .padding({
-            left: 16, right: 16,
-            top: $r('app.float.sheet_top_inset'), bottom: 8
-          })
-      }
 
       ForEach(this.resolutions, (size: PeerResolution) => {
         ListItem() {
@@ -3777,7 +3816,7 @@ export struct RemoteSessionPage {
   @Builder
   private buildOpsSheet() {
     Column({ space: $r('app.float.space_xs') }) {
-      this.buildChoiceSheet($r('app.string.session_actions'), [
+      this.buildChoiceSheet([
         { key: 'ctrl-alt-del', icon: $r('sys.symbol.keyboard_badge_combination'), label: $r('app.string.session_shortcut_ctrl_alt_del'),
           chosen: false,
           action: () => {
@@ -3860,7 +3899,7 @@ export struct RemoteSessionPage {
   @Builder
   private buildInputSheet() {
     Column({ space: $r('app.float.space_xs') }) {
-      this.buildChoiceSheet($r('app.string.session_bar_input'), [
+      this.buildChoiceSheet([
         { key: 'trackpad', icon: $r('sys.symbol.mouse'), label: $r('app.string.action_trackpad'),
           chosen: this.trackpad,
           action: () => {
@@ -3889,7 +3928,7 @@ export struct RemoteSessionPage {
   @Builder
   private buildInteractSheet() {
     Column({ space: $r('app.float.space_xs') }) {
-      this.buildChoiceSheet($r('app.string.session_bar_interact'), [
+      this.buildChoiceSheet([
         { key: 'files', icon: $r('sys.symbol.folder'), label: $r('app.string.files_title'),
           chosen: false,
           action: () => {
@@ -3941,7 +3980,7 @@ export struct RemoteSessionPage {
         this.buildDisplayChooser()
       }
 
-      this.buildChoiceSheet($r('app.string.session_bar_screen'), [
+      this.buildChoiceSheet([
         { key: 'fit', icon: $r('sys.symbol.rectangle_on_rectangle'), label: $r('app.string.display_fit'),
           chosen: this.displayMode === DISPLAY_FIT,
           action: () => { this.chooseDisplayMode(DISPLAY_FIT); } },
@@ -3991,17 +4030,6 @@ export struct RemoteSessionPage {
   @Builder
   private buildOptionsSheet() {
     List() {
-      ListItem() {
-        Text($r('app.string.session_options'))
-          .fontSize($r('app.float.font_title'))
-          .fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.text_title'))
-          .width('100%')
-          .padding({
-            left: 16, right: 16,
-            top: $r('app.float.sheet_top_inset'), bottom: 8
-          })
-      }
 
       ForEach(this.options, (option: SessionOption) => {
         ListItem() {
