@@ -47,3 +47,8 @@ core/src/version.rs
 .opencode/
 .trae-cn/
 
+# Scratch directory for device verification: ui-probe dumps, screenshots and build logs.
+# Nothing here is needed to build or to reproduce a result -- the conclusions and the commands
+# that produced them are in VERIFY.md and DEVICE_TESTS.md.
+/out/
+
