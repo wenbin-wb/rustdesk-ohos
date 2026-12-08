@@ -21,7 +21,7 @@ import {
   HdsNavigationTitleBarStyle, HideMode, ScrollEffectType, SystemMaterialParams,
   TextSymbolGlyphOptions
 } from '@kit.UIDesignKit';
-import { curves, CustomContentDialog, SymbolGlyphModifier } from '@kit.ArkUI';
+import { curves, CustomContentDialog, SymbolGlyphModifier, UIUtils } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { Breakpoint, observeBreakpoint, usesSideNavigation, pagePadding, maxContentWidth } from '../common/Breakpoint';
 import { RemoteTab } from '../components/RemoteTab';
@@ -2136,7 +2136,10 @@ struct Index {
         Scroll(this.shellScroller) {
           Column() {
             SettingsTab({
-              userProfile: this.userProfile,
+              // A V1 object handed to a V2 component: the platform asks for it to be marked
+              // compatible when it crosses that boundary, or property-level changes stop
+              // propagating. It is replaced wholesale in this page, so linkage is all that is asked.
+              userProfile: UIUtils.enableV2Compatibility(this.userProfile),
               serverLabel: this.serverLabelValue(),
               serverRevision: this.serverRevision,
               onLogin: () => {

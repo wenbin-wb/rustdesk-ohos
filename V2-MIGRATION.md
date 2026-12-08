@@ -77,3 +77,25 @@ V1（旧）与 V2（新）两套状态管理**不能在同一组件内混用**�
 - V2 的 `@Param` 是只读的；任何在子组件里直接改 `@Prop` 的地方，迁移后都会变成编译错误——
   这些地方正是需要用 `@Event` 回调父组件的点，逐处确认。
 - 迁移期间父组件仍是 V1 是允许的（V1 父 + V2 子），所以可以分批上线，不必一次迁完。
+
+## 上机验证记录（2026-12-08 晚，模拟器 x86_64）
+
+| 验证项 | 结果 | 说明 |
+|---|---|---|
+| 首页三 tab 渲染（RemoteTab/AddressBookTab/SettingsTab） | ✅ | ui-probe 节点齐全，卡片（PeerCard）正常 |
+| 会话画面 + 远端光标（VideoSurface/RemoteCursor） | ✅ | 连 `251654325` 出图，无崩溃 |
+| **V1 父 → V2 子 @Monitor 链路**（`attemptRevision`） | ✅ | 连上再断开后，首页状态行从「正在打开会话…」回到「就绪」——若 @Monitor 不触发会卡在前者 |
+| `peersRevision`（地址簿刷新 → 最近列表） | ✅（启动路径） | 启动后最近列表有数据；该路径同时依赖 aboutToAppear 的初次加载，不能单独归因 |
+| `serverRevision`（保存服务器 → 设置页 API 行刷新） | ⚠️ **不可观测** | 设置页的「API 服务器」行只在 `getApiServer()` 非空时渲染；本次在对话框里填入 `http://39.108.142.143:21114` 并保存，重启后该行仍不出现 → 保存/读取 API 配置这条链路本身有问题（**迁移前就存在**，与 V1/V2 无关），需要单独查。@Monitor 机制本身已由 `attemptRevision` 那条证明可用。 |
+| RemoteTab 的重命名/备注弹窗（V2 组件 + V1 `CustomDialogController`） | ⏳ 待验 | 复核意见第 3 条要求上机点一次；若异常改用 `promptAction.openCustomDialog` |
+
+## 复杂对象跨 V1/V2 的处理
+
+官方要求 V1→V2 传**复杂对象**时用 `UIUtils.enableV2Compatibility(...)` 标记，否则属性级变更不联动。
+已处理：
+- `Index.ets` → `SettingsTab.userProfile`
+- `AddressBookTab.ets` → `PeerCard.tagColors`
+
+未包裹：`tags` / `menuItems`（每行每帧新建的数组，逐帧包代理得不偿失）。这两者的约束是
+**父组件整体替换、子组件只读**，当前代码满足；将来若改成就地改字段，需要在调用处补
+`enableV2Compatibility`。

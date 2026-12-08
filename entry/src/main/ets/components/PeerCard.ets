@@ -101,8 +101,8 @@ export struct PeerCard {
   /**
    * A tag's colour, where the account gave it one.
    *
-   * A plain member rather than a @Prop: the tags that carry colours arrive with the address book
-   * and change with it, and a reload replaces the rows anyway.
+   * `@Param`, not a plain member: V2 does not let a parent initialize a plain member, and this card
+   * only reads it -- the address book replaces the whole map when it reloads.
    */
   @Param tagColors: Record<string, string> = {};
 

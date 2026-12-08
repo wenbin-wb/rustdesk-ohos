@@ -5,6 +5,7 @@
  */
 import { AccessibilitySelectedType, Chip, ChipGroup, ChipGroupItemOptions, ChipSize,
   CustomContentDialog, SymbolGlyphModifier, promptAction } from '@kit.ArkUI';
+import { UIUtils } from '@kit.ArkUI';
 import { HdsListItem, HdsSwipeActionOptions, SwipeIconConfigurations } from '@kit.UIDesignKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
@@ -1109,7 +1110,8 @@ export struct AddressBookTab {
       online: this.online[peer.id] === true,
       hasPassword: peer.hasPassword,
       tags: peer.tags,
-      tagColors: this.tagColors,
+      // V1 object into a V2 component: marked compatible so it stays linked (see V2-MIGRATION.md).
+      tagColors: UIUtils.enableV2Compatibility(this.tagColors),
       menuItems: this.peerMenu(peer),
       // The row is one thing to tap and one thing to hear: name, id, presence. The pieces are
       // separate Texts otherwise, and a reader would stop between each of them.
