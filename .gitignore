@@ -38,9 +38,9 @@ core/src/version.rs
 *.keystore
 *.jks
 
-# Skills installed by `devecocli skills add`. They are agent tooling, not part of the app, and each
-# is tens of megabytes of reference material.
-.claude/skills/
+# The other agents' copies of the same skills. `devecocli skills add --project .` writes one set per
+# agent directory, all identical; only .claude/skills is kept, and only the two notes below explain
+# why that one is tracked at all.
 .codebuddy/
 .codex/
 .deveco/
