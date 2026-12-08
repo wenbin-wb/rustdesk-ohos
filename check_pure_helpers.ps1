@@ -89,8 +89,13 @@ Check "base and en_US have the same key set" {
 
 # The server-address rules decide whether a configuration can be saved at all. They are pure, and
 # restating them here is what lets them be checked without an ArkTS test runner.
+#
+# The rules used to live in the dialog component. They are in common/ServerConfigRules.ets now,
+# because CustomContentDialog is itself a @CustomDialog and has to be the dialog controller's
+# builder -- so the dialog belongs to the page, and only the pure half is left in a file of its own.
 Write-Host "server address rules"
-$dialog = Get-Content -Raw (Join-Path $here "entry\src\main\ets\pages\ServerSettingsDialog.ets")
+$rules = Get-Content -Raw (Join-Path $here "entry\src\main\ets\common\ServerConfigRules.ets")
+$index = Get-Content -Raw (Join-Path $here "entry\src\main\ets\pages\Index.ets")
 
 function Test-Host([string]$v) {
   if ($v -match '\s') { return $false }
@@ -115,10 +120,20 @@ Check "a path is NOT a host"                 { -not (Test-Host 'relay.example.co
 Check "whitespace is NOT a host"             { -not (Test-Host 'relay example.com') }
 Check "a non-numeric port is NOT a host"     { -not (Test-Host 'relay.example.com:abc') }
 
-Check "the dialog validates before writing" {
+Check "the rules still refuse a scheme and an empty host" {
+  # The restatement above tests the RULES; this keeps the ArkTS file from drifting away from them
+  # (or being emptied) without anyone noticing.
+  ($rules -match 'lastIndexOf\(') -and
+  ($rules -match 'isApiAddress') -and
+  ($rules -match 'dialog_server_bad_host') -and
+  ($rules -match 'dialog_server_bad_api') -and
+  ($rules -match 'dialog_server_bad_key')
+}
+
+Check "the save path validates before writing" {
   # Order matters: the write must come after the check, not before it.
-  $check = $dialog.IndexOf('invalidServerField(cfg)')
-  $write = $dialog.IndexOf('saveServerConfig(cfg)')
+  $check = $index.IndexOf('invalidServerField(cfg)')
+  $write = $index.IndexOf('saveServerConfig(cfg)')
   $check -ge 0 -and $write -gt $check
 }
 

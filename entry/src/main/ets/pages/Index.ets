@@ -21,21 +21,20 @@ import {
   HdsNavigationTitleBarStyle, HideMode, ScrollEffectType, SystemMaterialParams,
   TextSymbolGlyphOptions
 } from '@kit.UIDesignKit';
-import { curves, SymbolGlyphModifier } from '@kit.ArkUI';
+import { curves, CustomContentDialog, SymbolGlyphModifier } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { Breakpoint, observeBreakpoint, usesSideNavigation, pagePadding, maxContentWidth } from '../common/Breakpoint';
 import { RemoteTab } from '../components/RemoteTab';
 import { idKey, isConnectableId } from '../common/PeerId';
 import { AddressBookTab, ADDRESS_BOOK_SEARCH_KEY } from '../components/AddressBookTab';
 import { SettingsTab } from '../components/SettingsTab';
-import { ServerSettingsDialog } from './ServerSettingsDialog';
-import { LoginDialog } from './LoginDialog';
-import { PasswordDialog } from './PasswordDialog';
+import { invalidServerField, ServerField } from '../common/ServerConfigRules';
 import { RemoteSessionPage } from './RemoteSessionPage';
 import { FileTransferPage } from './FileTransferPage';
 import { ConfigManager, ServerConfig, StoredPeer, UserProfile, emptyProfile } from '../platform/ConfigStorage';
 import { getOption, getMyId } from '../platform/RustDeskBridge';
-import { logout as accountLogout, isSignedIn, syncAddressBook, refreshCurrentUser } from '../platform/AccountService';
+import { logout as accountLogout, isSignedIn, syncAddressBook, refreshCurrentUser,
+  login as accountLogin, LoginStep, testApiServer } from '../platform/AccountService';
 import { bookDisplayName } from '../common/BookNames';
 import { messageOf } from '../common/errors';
 
@@ -324,59 +323,151 @@ struct Index {
   @StorageProp('statusBarInsetPx') statusBarInsetPx: number = 0;
   @StorageProp('navIndicatorInsetPx') navIndicatorInsetPx: number = 0;
 
-  // customStyle: true on every dialog. Without it the framework wraps the content in its own
-  // opaque, rounded container, which shows around the edges of our narrower card -- the white
-  // rim. With it the builder's own background and radius are the only ones drawn.
+  // --- dialogs ---------------------------------------------------------------------------------
+  //
+  // All three are CustomContentDialog itself, which is how the component is documented: it is
+  // declared `@CustomDialog` in the SDK (@ohos.arkui.advanced.Dialog.d.ets), so it belongs in the
+  // controller's `builder` rather than inside another @CustomDialog struct.
+  //
+  // This batch shipped them the other way round -- one @CustomDialog struct per dialog, with
+  // CustomContentDialog nested inside its build() -- and that cannot work. The outer struct becomes
+  // the dialog's content, so the nested CustomContentDialog is only a child component and the
+  // framework never builds the dialog container around it. On the emulator the visible result was a
+  // dialog with no card: title, fields and buttons drew straight over the page, and a tap anywhere
+  // below the fields fell through to the mask and closed the dialog -- so 测试连接 / 保存 / 重置 could
+  // not be pressed at all. `customStyle: true`, which all four controllers carried, is the same
+  // mistake seen from the other side: it suppresses the framework's own container on the assumption
+  // that the builder draws one.
+  //
+  // The price of the documented shape is that the page owns the state. `buttons` is a plain array
+  // captured when the controller is built, so a label cannot follow a flag the way the old
+  // per-dialog structs let it (the old login button read "正在登录…" from its own @State). Progress
+  // is therefore reported in the content area, which is also where the user is looking.
+
   private serverSettingsDialogController: CustomDialogController = new CustomDialogController({
-    builder: ServerSettingsDialog({
-      serverCfg: $serverCfg,
-      onSaved: (cfg: ServerConfig) => {
-        // Applied from what was just saved rather than re-read: the value is right here, and a
-        // read that lands before the core has taken it is what left the title saying "official".
-        this.serverCfg = cfg;
-        this.applyServerLabel(cfg.idServer, cfg.relayServer);
-        this.loadServerConfig();
-        // The settings tab's own rows read the core once; see serverRevision.
-        this.serverRevision += 1;
-      }
+    builder: CustomContentDialog({
+      primaryTitle: $r('app.string.dialog_server_title'),
+      secondaryTitle: $r('app.string.dialog_server_hint'),
+      contentBuilder: () => {
+        this.buildServerSettingsContent();
+      },
+      buttons: [
+        {
+          value: $r('app.string.dialog_server_reset'),
+          action: () => {
+            this.resetServerFields();
+          }
+        },
+        {
+          value: $r('app.string.dialog_server_test'),
+          action: () => {
+            this.testServerConnection();
+          }
+        },
+        {
+          value: $r('app.string.dialog_server_save'),
+          buttonStyle: ButtonStyleMode.EMPHASIZED,
+          action: () => {
+            this.saveServerConfig();
+          }
+        }
+      ]
     }),
     alignment: DialogAlignment.Center,
     autoCancel: true,
-    customStyle: true,
     maskColor: $r('app.color.mask')
   });
 
+  /**
+   * Why the last save failed.
+   *
+   * Kept apart from the test result below on purpose: they answer different questions and can both
+   * be true at once.
+   */
+  @State private serverStatusMsg: ResourceStr = '';
+  /** Whether there is anything to show: a resource has no emptiness of its own. */
+  @State private serverHasStatus: boolean = false;
+  /**
+   * Whether a save is in flight.
+   *
+   * The write is a preferences flush behind an await. A second tap while it was in flight wrote the
+   * configuration twice and ran the saved-callback twice, which rebuilt the page under the dialog.
+   */
+  @State private serverSaving: boolean = false;
+  /**
+   * Whether a reachability test is in flight.
+   *
+   * Separate from `serverSaving` because the two are different actions with different outcomes: a
+   * test leaves the dialog open either way, and a save closes it on success.
+   */
+  @State private serverTesting: boolean = false;
+  /** The last test's outcome, and whether there is one -- the line is coloured by that. */
+  @State private serverTestOk: boolean = false;
+  @State private serverHasTest: boolean = false;
+  /** The test's own message, kept apart from `serverStatusMsg`; see above. */
+  @State private serverTestMsg: ResourceStr = '';
+
   private loginDialogController: CustomDialogController = new CustomDialogController({
-    builder: LoginDialog({
-      onLoginSuccess: (profile: UserProfile) => {
-        this.userProfile = profile;
-        // Fetch the book that login just earned.
-        //
-        // refreshAccount is what the launch path uses, and it returns early when not signed in --
-        // which is exactly the state the app is in until this callback runs. Signing in here only
-        // set the profile, so the stored book stayed whatever it had been, and a user who signed
-        // out and back in was shown an empty device list until the next launch fetched it.
-        this.refreshAccount();
-      }
+    builder: CustomContentDialog({
+      primaryTitle: $r('app.string.dialog_login_title'),
+      secondaryTitle: $r('app.string.dialog_login_hint'),
+      contentBuilder: () => {
+        this.buildLoginContent();
+      },
+      buttons: [
+        {
+          value: $r('app.string.common_cancel'),
+          action: () => {
+            this.loginDialogController.close();
+          }
+        },
+        {
+          value: $r('app.string.dialog_login_submit'),
+          buttonStyle: ButtonStyleMode.EMPHASIZED,
+          action: () => {
+            this.doLogin();
+          }
+        }
+      ]
     }),
     alignment: DialogAlignment.Center,
-    autoCancel: true,
-    customStyle: true,
+    autoCancel: false,
     maskColor: $r('app.color.mask')
   });
+
+  /** Cleared per open, so a previous attempt's password is not left on screen. */
+  @State private loginAccount: string = '';
+  @State private loginPassword: string = '';
+  @State private loginLoading: boolean = false;
+  /**
+   * What went wrong, and whether anything did.
+   *
+   * The message is a resource where this page wrote it and a plain string where the server did, so
+   * the two cannot share a type and emptiness cannot be read off the message. Hence the flag.
+   */
+  @State private loginErrorMsg: ResourceStr = '';
+  @State private loginHasError: boolean = false;
+  /**
+   * The second step, when the server asked for one.
+   *
+   * Empty kind means the dialog is still asking for the password. Once set, the password fields give
+   * way to a code field: repeating them would invite the user to retype a password that has already
+   * been accepted, and the server would then treat the call as a fresh first step.
+   */
+  @State private loginStepKind: string = '';
+  @State private loginStepCode: string = '';
+  /** The secret that ties the code to the half-finished login. */
+  private loginStepSecret: string = '';
 
   // Target of the password dialog. The dialog needs it at open time, so it is state on the
   // page rather than a constructor argument.
   @State private passwordTargetId: string = '';
 
-  /**
-   * Bumped on every password-dialog open so the dialog clears its fields.
-   *
-   * The dialog instance is reused across opens; a watched value the page changes explicitly
-   * clears the previously typed password even when the peer is the same, which a @Watch on the
-   * target alone cannot do.
-   */
-  @State private passwordOpenRevision: number = 0;
+  /** The field, the remember box and the error line; all reset on open. */
+  @State private passwordInputValue: string = '';
+  @State private passwordRememberValue: boolean = true;
+  @State private passwordErrorMessage: ResourceStr = '';
+  @State private passwordHasError: boolean = false;
 
   /**
    * The password to authorise the session with.
@@ -407,25 +498,36 @@ struct Index {
    * Held as a member, not as a local.
    *
    * This dialog used to be built into a local `const controller` inside the open method. The
-   * dialog opened, but its own `controller` member was never bound, so the first call to
-   * `this.controller.close()` -- on tapping connect -- threw
-   * "Cannot read property close of undefined" and took the app down. The framework binds the
-   * controller through this declaration, so the reference has to outlive the open call.
+   * dialog opened, but its close control was never bound, so the first call to close it -- on
+   * tapping connect -- threw "Cannot read property close of undefined" and took the app down. The
+   * framework binds the controller through this declaration, so the reference has to outlive the
+   * open call.
    */
   private passwordDialogController: CustomDialogController = new CustomDialogController({
-    builder: PasswordDialog({
-      targetId: $passwordTargetId,
-      openRevision: $passwordOpenRevision,
-      onVerify: (password: string, remember: boolean) => {
-        this.handlePasswordVerified(password, remember);
+    builder: CustomContentDialog({
+      primaryTitle: $r('app.string.dialog_password_title'),
+      secondaryTitle: $r('app.string.dialog_password_hint'),
+      contentBuilder: () => {
+        this.buildPasswordContent();
       },
-      onDismiss: () => {
-        this.handlePasswordDismissed();
-      }
+      buttons: [
+        {
+          value: $r('app.string.common_cancel'),
+          action: () => {
+            this.dismissPasswordDialog();
+          }
+        },
+        {
+          value: $r('app.string.devices_connect'),
+          buttonStyle: ButtonStyleMode.EMPHASIZED,
+          action: () => {
+            this.submitPassword();
+          }
+        }
+      ]
     }),
     alignment: DialogAlignment.Center,
     autoCancel: true,
-    customStyle: true,
     maskColor: $r('app.color.mask'),
     // A tap outside the dialog, or the Back button, is the third way to close it without
     // answering. autoCancel allows the tap; once this callback is registered the framework stops
@@ -633,12 +735,434 @@ struct Index {
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'could not load the server configuration: %{public}s', messageOf(e));
     }
+    // Cleared per open: the previous visit's failure line and test result are about a configuration
+    // the user may since have changed.
+    this.serverHasStatus = false;
+    this.serverHasTest = false;
     this.serverSettingsDialogController.open();
+  }
+
+  /** Clear the fields back to "built-in". Save is still what applies it. */
+  private resetServerFields(): void {
+    this.serverCfg = {
+      idServer: '',
+      relayServer: '',
+      apiServer: '',
+      key: '',
+      webClientUrl: ''
+    };
+    this.serverHasStatus = false;
+    this.serverHasTest = false;
+  }
+
+  /**
+   * Try the address in the API field, without saving it.
+   *
+   * A self-hosted server is the field most likely to be wrong and the hardest to check by reading:
+   * a typo in the host, a port that is not forwarded, an http/https mismatch. Saving first and
+   * finding out on the next connect turns a typo into "the app does not work".
+   *
+   * Does nothing without an address: an empty field means the built-in server, which the app is
+   * already using, so there is nothing to test.
+   */
+  private async testServerConnection(): Promise<void> {
+    if (this.serverTesting) {
+      return;
+    }
+    const api = this.serverCfg.apiServer.trim();
+    if (api.length === 0) {
+      return;
+    }
+    this.serverTesting = true;
+    this.serverHasTest = false;
+    try {
+      const result = await testApiServer(api);
+      this.serverTestOk = result.ok;
+      this.serverTestMsg = result.message;
+      this.serverHasTest = true;
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'server test threw: %{public}s', messageOf(e));
+      this.serverTestOk = false;
+      this.serverTestMsg = $r('app.string.dialog_server_test_failed');
+      this.serverHasTest = true;
+    } finally {
+      this.serverTesting = false;
+    }
+  }
+
+  /**
+   * Save and close.
+   *
+   * The failure path reports rather than closing silently. Closing regardless would tell the user
+   * the settings were applied when they were not; staying open with no message looks like the button
+   * did nothing at all.
+   */
+  private async saveServerConfig(): Promise<void> {
+    if (this.serverSaving) {
+      return;
+    }
+    this.serverSaving = true;
+    this.serverHasStatus = false;
+    const cfg: ServerConfig = {
+      idServer: this.serverCfg.idServer.trim(),
+      relayServer: this.serverCfg.relayServer.trim(),
+      apiServer: this.serverCfg.apiServer.trim(),
+      key: this.serverCfg.key.trim(),
+      webClientUrl: (this.serverCfg.webClientUrl || '').trim()
+    };
+    // Checked before the write, not after the first failed connection: these fields end up as
+    // hosts and URLs, and a malformed one is accepted by the store and then fails silently when the
+    // core tries to use it. An empty field means "built-in", which is why empty is allowed.
+    const problem: Resource | undefined = invalidServerField(cfg);
+    if (problem !== undefined) {
+      this.serverStatusMsg = problem;
+      this.serverHasStatus = true;
+      this.serverSaving = false;
+      return;
+    }
+    try {
+      await ConfigManager.getInstance().saveServerConfig(cfg);
+      // Applied from what was just saved rather than re-read: the value is right here, and a read
+      // that lands before the core has taken it left the title saying "official" after a save.
+      this.serverCfg = cfg;
+      this.applyServerLabel(cfg.idServer, cfg.relayServer);
+      // The settings tab's own rows read the core once; see serverRevision.
+      this.serverRevision += 1;
+      this.loadServerConfig().catch((e: Object) => {
+        hilog.warn(DOMAIN, TAG, 'could not reload the server configuration: %{public}s', messageOf(e));
+      });
+      this.serverSettingsDialogController.close();
+    } catch (e) {
+      hilog.error(DOMAIN, TAG, 'could not save the server configuration: %{public}s', messageOf(e));
+      this.serverStatusMsg = $r('app.string.settings_save_failed');
+      this.serverHasStatus = true;
+    } finally {
+      // Cleared on every path: a closed dialog keeps the page alive, and a stuck flag would make the
+      // next open unable to save.
+      this.serverSaving = false;
+    }
+  }
+
+  /**
+   * One labelled input.
+   *
+   * The field name is passed, not the value, and the value is read from `serverCfg` inside the
+   * builder. ArkUI does not refresh a @Builder whose parameters are passed by value, so a builder
+   * taking the text would keep showing whatever it was first given -- the fields would ignore both
+   * the load and Reset, leaving the dialog showing one configuration while saving another. Reading
+   * the state here keeps the two in step. The key is a literal that never changes, so passing it by
+   * value is safe.
+   */
+  @Builder
+  private serverField(field: ServerField, label: ResourceStr, placeholder: ResourceStr) {
+    Column({ space: $r('app.float.space_xs') }) {
+      Text(label)
+        .fontSize($r('app.float.font_caption'))
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.text_secondary'))
+        .width('100%')
+      TextInput({ text: this.serverFieldValue(field), placeholder: placeholder })
+        .height($r('app.float.field_height'))
+        .fontSize($r('app.float.font_body'))
+        .fontColor($r('app.color.input_text'))
+        .placeholderColor($r('app.color.input_placeholder'))
+        .backgroundColor($r('app.color.input_bg'))
+        .borderRadius($r('app.float.radius_control'))
+        .onChange((v: string) => {
+          this.setServerField(field, v);
+        })
+    }
+    .width('100%')
+  }
+
+  private serverFieldValue(field: ServerField): string {
+    switch (field) {
+      case ServerField.Id: return this.serverCfg.idServer;
+      case ServerField.Relay: return this.serverCfg.relayServer;
+      case ServerField.Api: return this.serverCfg.apiServer;
+      default: return this.serverCfg.key;
+    }
+  }
+
+  private setServerField(field: ServerField, value: string): void {
+    switch (field) {
+      case ServerField.Id: this.serverCfg.idServer = value; break;
+      case ServerField.Relay: this.serverCfg.relayServer = value; break;
+      case ServerField.Api: this.serverCfg.apiServer = value; break;
+      default: this.serverCfg.key = value; break;
+    }
+  }
+
+  /**
+   * Whether the API address as typed would travel unencrypted.
+   *
+   * A bare host gets the http scheme when it is used (see AccountService), so it counts as cleartext
+   * too. An empty field means the built-in server, which is https and does not warn.
+   */
+  private serverApiIsCleartext(): boolean {
+    const api = this.serverCfg.apiServer.trim();
+    if (api.length === 0) {
+      return false;
+    }
+    return !api.startsWith('https://');
+  }
+
+  /** The four fields, and the lines that say something about them. */
+  @Builder
+  private buildServerSettingsContent() {
+    Column({ space: $r('app.float.space_md') }) {
+      this.serverField(ServerField.Id, $r('app.string.dialog_server_id'), 'custom.rustdesk.com')
+      this.serverField(ServerField.Relay, $r('app.string.dialog_server_relay'), 'relay.example.com')
+      this.serverField(ServerField.Api, $r('app.string.dialog_server_api'),
+        'http://custom.rustdesk.com:21114')
+      this.serverField(ServerField.Key, $r('app.string.dialog_server_key'), 'Base64')
+
+      // Said only when it is true, and said rather than changed: a self-hosted server usually speaks
+      // plain HTTP, and rewriting the scheme would cut off every deployment without TLS -- but
+      // signing in over it sends the password in clear, which is worth a line where the address is
+      // entered.
+      if (this.serverApiIsCleartext()) {
+        Text($r('app.string.dialog_server_cleartext_warning'))
+          .fontSize($r('app.float.font_caption'))
+          .fontColor($r('app.color.warning'))
+          .width('100%')
+      }
+
+      if (this.serverHasStatus) {
+        Text(this.serverStatusMsg)
+          .fontSize($r('app.float.font_caption'))
+          .fontColor($r('app.color.danger'))
+          .width('100%')
+      }
+
+      // The button label cannot change while the dialog is open (see the note above the
+      // controllers), so a save in flight says so here instead.
+      if (this.serverSaving) {
+        Text($r('app.string.dialog_server_saving'))
+          .fontSize($r('app.float.font_caption'))
+          .fontColor($r('app.color.text_secondary'))
+          .width('100%')
+      }
+
+      // A test result is not a failure of saving, so it gets its own line and its own colour --
+      // green for reachable, red for not. Reusing the status line would make "reachable" look like
+      // an error.
+      if (this.serverHasTest) {
+        Row({ space: $r('app.float.space_tight') }) {
+          SymbolGlyph(this.serverTestOk
+            ? $r('sys.symbol.checkmark_circle')
+            : $r('sys.symbol.exclamationmark_circle'))
+            .fontSize($r('app.float.font_caption'))
+            .fontColor([this.serverTestOk ? $r('app.color.status_online') : $r('app.color.danger')])
+          Text(this.serverTestMsg)
+            .fontSize($r('app.float.font_caption'))
+            .fontColor(this.serverTestOk ? $r('app.color.status_online') : $r('app.color.danger'))
+            .layoutWeight(1)
+        }
+        .width('100%')
+        .accessibilityGroup(true)
+      }
+
+      if (this.serverTesting) {
+        Text($r('app.string.dialog_server_testing'))
+          .fontSize($r('app.float.font_caption'))
+          .fontColor($r('app.color.text_secondary'))
+          .width('100%')
+      }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
   }
 
   private async loadUserProfile(): Promise<void> {
     const config = ConfigManager.getInstance();
     this.userProfile = await config.getUserProfile();
+  }
+
+  /** Show the sign-in dialog, with the fields cleared. */
+  private openLoginDialog(): void {
+    this.loginAccount = '';
+    this.loginPassword = '';
+    this.loginStepCode = '';
+    this.loginStepKind = '';
+    this.loginStepSecret = '';
+    this.loginErrorMsg = '';
+    this.loginHasError = false;
+    this.loginLoading = false;
+    this.loginDialogController.open();
+  }
+
+  private loginFail(message: ResourceStr): void {
+    this.loginErrorMsg = message;
+    this.loginHasError = true;
+  }
+
+  /**
+   * Sign in.
+   *
+   * The loading flag is cleared in a finally block, so a rejection anywhere in the chain --
+   * including the profile write that follows a successful login -- cannot leave the dialog showing
+   * "正在登录…" forever with the button apparently dead. That was the previous behaviour: the flag
+   * stayed true and nothing said why.
+   */
+  private async doLogin(): Promise<void> {
+    if (this.loginStepKind.length === 0) {
+      if (!this.loginAccount.trim()) {
+        this.loginFail($r('app.string.login_need_account'));
+        return;
+      }
+      if (!this.loginPassword.trim()) {
+        this.loginFail($r('app.string.login_need_password'));
+        return;
+      }
+    } else if (!this.loginStepCode.trim()) {
+      this.loginFail($r('app.string.login_need_code'));
+      return;
+    }
+
+    this.loginLoading = true;
+    this.loginHasError = false;
+
+    try {
+      const step: LoginStep | undefined = this.loginStepKind.length > 0
+        ? {
+          kind: this.loginStepKind === 'tfa' ? 'tfa' : 'email',
+          code: this.loginStepCode,
+          secret: this.loginStepSecret
+        }
+        : undefined;
+      const res = await accountLogin(this.loginAccount, this.loginPassword, undefined, step);
+      if (res.success && res.user) {
+        this.userProfile = res.user;
+        // Fetch the book that login just earned.
+        //
+        // refreshAccount is what the launch path uses, and it returns early when not signed in --
+        // which is exactly the state the app is in until this point. Signing in only set the
+        // profile, so the stored book stayed whatever it had been, and a user who signed out and
+        // back in was shown an empty device list until the next launch fetched it.
+        this.refreshAccount().catch((e: Object) => {
+          hilog.warn(DOMAIN, TAG, 'account refresh after sign-in failed: %{public}s', messageOf(e));
+        });
+        this.loginDialogController.close();
+        return;
+      }
+      // The password was accepted and the server wants a second factor. Asking here is the whole
+      // point: the previous build reported this as a plain failure, so an account with 2FA on could
+      // not sign in at all and the message gave no way forward.
+      if (res.requires2fa === true || res.requiresVerification === true) {
+        this.loginStepKind = res.requires2fa === true ? 'tfa' : 'email';
+        this.loginStepSecret = res.secret ?? '';
+        this.loginStepCode = '';
+        this.loginHasError = false;
+        this.loginErrorMsg = res.message;
+        return;
+      }
+      this.loginFail(res.message);
+    } catch (e) {
+      hilog.error(DOMAIN, TAG, 'login failed: %{public}s', messageOf(e));
+      this.loginFail($r('app.string.account_sign_in_failed'));
+    } finally {
+      this.loginLoading = false;
+    }
+  }
+
+  /**
+   * One labelled field.
+   *
+   * The value is read from the page's state inside the builder rather than passed in: a @Builder
+   * parameter is a value, and a value captured when the dialog was built would ignore both a reset
+   * and the second-factor step's switch to a code field.
+   */
+  @Builder
+  private loginField(label: ResourceStr, placeholder: ResourceStr, isPassword: boolean,
+                     isSecondStep: boolean) {
+    Column({ space: $r('app.float.space_xs') }) {
+      Text(label)
+        .fontSize($r('app.float.font_caption'))
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.text_secondary'))
+        .width('100%')
+      TextInput({
+        text: isSecondStep ? this.loginStepCode
+          : (isPassword ? this.loginPassword : this.loginAccount),
+        placeholder: placeholder
+      })
+        .type(isPassword ? InputType.Password : InputType.Normal)
+        .height($r('app.float.field_height'))
+        .fontSize($r('app.float.font_body'))
+        .fontColor($r('app.color.input_text'))
+        .placeholderColor($r('app.color.input_placeholder'))
+        .backgroundColor($r('app.color.input_bg'))
+        .borderRadius($r('app.float.radius_control'))
+        .onChange((v: string) => {
+          if (isSecondStep) {
+            this.loginStepCode = v;
+          } else if (isPassword) {
+            this.loginPassword = v;
+          } else {
+            this.loginAccount = v;
+          }
+        })
+    }
+    .width('100%')
+  }
+
+  /**
+   * The fields, and the line under them that says what went wrong -- or what the server wants.
+   *
+   * The second step replaces the password pair with a single code field on purpose: the password has
+   * been accepted, and retyping it would make the server treat the call as a first step again.
+   */
+  @Builder
+  private buildLoginContent() {
+    Column({ space: $r('app.float.space_md') }) {
+      if (this.loginStepKind.length === 0) {
+        Column({ space: $r('app.float.space_md') }) {
+          this.loginField($r('app.string.dialog_login_account'),
+            $r('app.string.dialog_login_account_placeholder'), false, false)
+          this.loginField($r('app.string.dialog_login_password'),
+            $r('app.string.dialog_login_password_placeholder'), true, false)
+        }
+        .width('100%')
+      } else {
+        Column({ space: $r('app.float.space_md') }) {
+          Text(this.loginStepKind === 'tfa'
+            ? $r('app.string.login_tfa_title')
+            : $r('app.string.login_email_title'))
+            .fontSize($r('app.float.font_body'))
+            .fontColor($r('app.color.text_title'))
+            .width('100%')
+          this.loginField($r('app.string.login_code_label'),
+            $r('app.string.login_code_placeholder'), false, true)
+        }
+        .width('100%')
+      }
+
+      if (this.loginHasError) {
+        Text(this.loginErrorMsg)
+          .fontSize($r('app.float.font_caption'))
+          .fontColor($r('app.color.danger'))
+          .width('100%')
+      } else if (this.loginStepKind.length > 0) {
+        // The server's own words for what it wants ("enter the code from your authenticator"),
+        // shown as information rather than as an error.
+        Text(this.loginErrorMsg)
+          .fontSize($r('app.float.font_caption'))
+          .fontColor($r('app.color.text_secondary'))
+          .width('100%')
+      }
+
+      // The submit button's label is fixed (see the note above the controllers), so a request in
+      // flight is reported here -- which is where the progress the label used to carry now lives.
+      if (this.loginLoading) {
+        Text($r('app.string.dialog_login_submitting'))
+          .fontSize($r('app.float.font_caption'))
+          .fontColor($r('app.color.text_secondary'))
+          .width('100%')
+      }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
   }
 
   /**
@@ -750,13 +1274,108 @@ struct Index {
    */
   private openPasswordDialog(targetId: string): void {
     this.passwordTargetId = targetId;
-    // Bumped after the target, so the dialog sees the new peer and the clear in one update.
-    this.passwordOpenRevision++;
+    // Cleared per open. The page -- and therefore this state -- outlives the dialog, so without
+    // this a second prompt for the same peer would still be showing the first one's password, and
+    // a second tap would resubmit it unnoticed.
+    this.passwordInputValue = '';
+    this.passwordRememberValue = true;
+    this.passwordErrorMessage = '';
+    this.passwordHasError = false;
     try {
       this.passwordDialogController.open();
     } catch (e) {
       hilog.error(DOMAIN, TAG, 'could not open the password dialog: %{public}s', messageOf(e));
     }
+  }
+
+  /**
+   * Close without an answer, and say so.
+   *
+   * Every path that is not `submitPassword` goes through here, so the caller hears about a
+   * dismissal once however it happened.
+   */
+  private dismissPasswordDialog(): void {
+    this.passwordDialogController.close();
+    this.handlePasswordDismissed();
+  }
+
+  /**
+   * Submit the field, or say what is missing and keep the dialog open.
+   *
+   * Kept apart from the button's own action so the validation does not have to be written into a
+   * builder: a dialog button closes the dialog when it returns, and this has to be able to refuse.
+   */
+  private submitPassword(): void {
+    if (!this.passwordInputValue.trim()) {
+      this.passwordErrorMessage = $r('app.string.password_required');
+      this.passwordHasError = true;
+      return;
+    }
+    this.handlePasswordVerified(this.passwordInputValue.trim(), this.passwordRememberValue);
+    this.passwordDialogController.close();
+  }
+
+  /**
+   * What goes between the dialog's title and its buttons.
+   *
+   * The target id, the field, its error line and the remember box -- the parts the dialog cannot know
+   * about.
+   */
+  @Builder
+  private buildPasswordContent() {
+    Column({ space: $r('app.float.space_md') }) {
+      Text(this.passwordTargetId)
+        .fontSize($r('app.float.font_subtitle'))
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.brand_text'))
+        .width('100%')
+
+      Column({ space: $r('app.float.space_tight') }) {
+        TextInput({
+          text: this.passwordInputValue,
+          placeholder: $r('app.string.dialog_password_placeholder')
+        })
+          .type(InputType.Password)
+          .height($r('app.float.field_height'))
+          .fontSize($r('app.float.font_body'))
+          .fontColor($r('app.color.input_text'))
+          .placeholderColor($r('app.color.input_placeholder'))
+          .backgroundColor($r('app.color.input_bg'))
+          .borderRadius($r('app.float.radius_control'))
+          .onChange((val: string) => {
+            this.passwordInputValue = val;
+            this.passwordErrorMessage = '';
+            this.passwordHasError = false;
+          })
+
+        if (this.passwordHasError) {
+          Text(this.passwordErrorMessage)
+            .fontSize($r('app.float.font_caption'))
+            .fontColor($r('app.color.danger'))
+            .width('100%')
+        }
+      }
+      .width('100%')
+
+      Row() {
+        Checkbox({ name: 'remember', group: 'pwd' })
+          .select(this.passwordRememberValue)
+          .selectedColor($r('app.color.brand'))
+          .onChange((value: boolean) => {
+            this.passwordRememberValue = value;
+          })
+
+        Text($r('app.string.dialog_password_remember'))
+          .fontSize($r('app.float.font_caption'))
+          .fontColor($r('app.color.text_body'))
+          .margin({ left: 4 })
+
+        Blank()
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
   }
 
   /**
@@ -1463,7 +2082,7 @@ struct Index {
               serverLabel: this.serverLabelValue(),
               serverRevision: this.serverRevision,
               onLogin: () => {
-                this.loginDialogController.open();
+                this.openLoginDialog();
               },
               onLogout: () => {
                 this.handleLogout();

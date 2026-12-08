@@ -3,10 +3,8 @@
  * Copyright (C) 2026 wenbin
  * SPDX-License-Identifier: AGPL-3.0
  */
-import {
-  AccessibilitySelectedType, Chip, ChipGroup, ChipGroupItemOptions, ChipSize,
-  SymbolGlyphModifier, promptAction
-} from '@kit.ArkUI';
+import { AccessibilitySelectedType, Chip, ChipGroup, ChipGroupItemOptions, ChipSize,
+  CustomContentDialog, SymbolGlyphModifier, promptAction } from '@kit.ArkUI';
 import { HdsListItem, HdsSwipeActionOptions, SwipeIconConfigurations } from '@kit.UIDesignKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
@@ -17,7 +15,7 @@ import {
 import { syncAddressBook, deleteAddressBookPeers } from '../platform/AccountService';
 import { ConfigManager } from '../platform/ConfigStorage';
 import { EventBus } from '../common/event-bus';
-import { PeerTextDialog, applyAlias, readNote, writeNote } from './PeerTextDialog';
+import { applyAlias, readNote, writeNote } from '../common/PeerNotes';
 import { PeerCard, derivedTagColor } from './PeerCard';
 import { EmptyState } from './ui/EmptyState';
 import { bookDisplayName } from '../common/BookNames';
@@ -216,7 +214,14 @@ export struct AddressBookTab {
   private onlineTimerId: number = -1;
   private editDialog: CustomDialogController | null = null;
   @State private editTitle: ResourceStr = '';
-  @State private editInitial: string = '';
+  /**
+   * What the field starts with, and then what it holds.
+   *
+   * One value for both: the dialog is the page's now (CustomContentDialog is itself a @CustomDialog,
+   * so it belongs in the controller's builder -- see Index.serverSettingsDialogController), which
+   * means the text being edited lives on the page rather than inside a component of its own.
+   */
+  @State private editValue: string = '';
   @State private editHint: ResourceStr = '';
   private editTargetId: string = '';
   private editIsNote: boolean = false;
@@ -465,7 +470,7 @@ export struct AddressBookTab {
     this.editIsNote = false;
     this.editTargetId = peer.id;
     this.editTitle = $r('app.string.address_book_rename');
-    this.editInitial = peer.title;
+    this.editValue = peer.title;
     this.editHint = $r('app.string.address_book_rename_hint');
     this.showEditDialog();
   }
@@ -474,10 +479,10 @@ export struct AddressBookTab {
     this.editIsNote = true;
     this.editTargetId = peer.id;
     this.editTitle = $r('app.string.address_book_note');
-    this.editInitial = '';
+    this.editValue = '';
     this.editHint = $r('app.string.address_book_note_hint');
     try {
-      this.editInitial = readNote(peer.id);
+      this.editValue = readNote(peer.id);
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'could not read the note: %{public}s', messageOf(e));
     }
@@ -488,25 +493,64 @@ export struct AddressBookTab {
    * Open the edit dialog.
    *
    * The controller is rebuilt for each open so it captures the peer being edited; one long-lived
-   * controller would keep whichever peer it was first given.
+   * controller would keep whichever peer it was first given. CustomContentDialog is the builder
+   * itself, which is how the component is documented -- wrapping it in a @CustomDialog of our own
+   * left the dialog with no surface and made its buttons untappable.
    */
   private showEditDialog(): void {
     this.editDialog = new CustomDialogController({
-      builder: PeerTextDialog({
-        title: this.editTitle,
-        initial: this.editInitial,
-        hint: this.editHint,
-        onSubmit: (value: string) => {
-          this.saveEdit(value);
-        }
+      builder: CustomContentDialog({
+        primaryTitle: this.editTitle,
+        contentBuilder: () => {
+          this.buildEditContent();
+        },
+        buttons: [
+          {
+            value: $r('app.string.common_cancel'),
+            action: () => {
+              this.closeEditDialog();
+            }
+          },
+          {
+            value: $r('app.string.common_confirm'),
+            buttonStyle: ButtonStyleMode.EMPHASIZED,
+            action: () => {
+              this.saveEdit(this.editValue.trim());
+              this.closeEditDialog();
+            }
+          }
+        ]
       }),
-      // Without this the framework wraps the content in its own opaque container, which shows as
-      // a white rim around the dialog.
-      customStyle: true,
       autoCancel: true,
       alignment: DialogAlignment.Center
     });
     this.editDialog.open();
+  }
+
+  private closeEditDialog(): void {
+    if (this.editDialog) {
+      this.editDialog.close();
+    }
+  }
+
+  /** The single field, with the hint standing in as its placeholder. */
+  @Builder
+  private buildEditContent() {
+    Column({ space: $r('app.float.space_tight') }) {
+      TextInput({ text: this.editValue, placeholder: this.editHint })
+        .width('100%')
+        .height($r('app.float.field_height'))
+        .fontSize($r('app.float.font_body'))
+        .fontColor($r('app.color.input_text'))
+        .placeholderColor($r('app.color.input_placeholder'))
+        .backgroundColor($r('app.color.input_bg'))
+        .borderRadius($r('app.float.radius_control'))
+        .onChange((v: string) => {
+          this.editValue = v;
+        })
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
   }
 
   private saveEdit(value: string): void {
@@ -1020,7 +1064,6 @@ export struct AddressBookTab {
     return { icons: [rename, note] };
   }
 
-  @Builder
   @Builder
   private buildGroupHeader(name: string) {
     // A single-book list does not need a heading saying which book it is; the sub-tab already says

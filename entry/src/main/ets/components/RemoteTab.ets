@@ -13,7 +13,7 @@
 
 
 import { PeerCard } from './PeerCard';
-import { ChipGroup, ChipGroupItemOptions, promptAction } from '@kit.ArkUI';
+import { ChipGroup, ChipGroupItemOptions, CustomContentDialog, promptAction } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { scanBarcode, scanCore } from '@kit.ScanKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -24,7 +24,7 @@ import {
   loadStoredPeers, StoredPeerInfo, loadAddressBook, AddressBook, AbPeer,
   queryOnlines, peerHasPassword, removePeer, forgetPeerPassword
 } from '../platform/RustDeskBridge';
-import { PeerTextDialog, applyAlias, readNote, writeNote } from './PeerTextDialog';
+import { applyAlias, readNote, writeNote } from '../common/PeerNotes';
 import { EmptyState } from './ui/EmptyState';
 import { formatId, idKey, isConnectableId } from '../common/PeerId';
 import { EventBus } from '../common/event-bus';
@@ -182,6 +182,16 @@ export struct RemoteTab {
   private editDialog: CustomDialogController | null = null;
   private editTargetId: string = '';
   private editIsNote: boolean = false;
+  /**
+   * The dialog's heading, hint and text.
+   *
+   * The text is page state rather than a component's: CustomContentDialog is itself a @CustomDialog
+   * and belongs in the controller's builder (see Index.serverSettingsDialogController for what
+   * nesting it inside a struct of our own does on a device), so the page owns what the field edits.
+   */
+  @State private editTitle: ResourceStr = '';
+  @State private editHint: ResourceStr = '';
+  @State private editValue: string = '';
 
   aboutToAppear(): void {
     this.loadDeviceIdentity();
@@ -993,22 +1003,62 @@ export struct RemoteTab {
                          isNote: boolean, id: string): void {
     this.editIsNote = isNote;
     this.editTargetId = id;
+    this.editTitle = title;
+    this.editHint = hint;
+    this.editValue = initial;
     this.editDialog = new CustomDialogController({
-      builder: PeerTextDialog({
-        title: title,
-        initial: initial,
-        hint: hint,
-        onSubmit: (value: string) => {
-          this.saveEdit(value);
-        }
+      builder: CustomContentDialog({
+        primaryTitle: this.editTitle,
+        contentBuilder: () => {
+          this.buildEditContent();
+        },
+        buttons: [
+          {
+            value: $r('app.string.common_cancel'),
+            action: () => {
+              this.closeEditDialog();
+            }
+          },
+          {
+            value: $r('app.string.common_confirm'),
+            buttonStyle: ButtonStyleMode.EMPHASIZED,
+            action: () => {
+              this.saveEdit(this.editValue.trim());
+              this.closeEditDialog();
+            }
+          }
+        ]
       }),
-      // Without this the framework wraps the content in its own opaque container, which shows as
-      // a white rim around the dialog.
-      customStyle: true,
       autoCancel: true,
       alignment: DialogAlignment.Center
     });
     this.editDialog.open();
+  }
+
+  private closeEditDialog(): void {
+    if (this.editDialog) {
+      this.editDialog.close();
+    }
+  }
+
+  /** The single field, with the hint standing in as its placeholder. */
+  @Builder
+  private buildEditContent() {
+    Column({ space: $r('app.float.space_tight') }) {
+      TextInput({ text: this.editValue, placeholder: this.editHint })
+        .width('100%')
+        .height($r('app.float.field_height'))
+        .fontSize($r('app.float.font_body'))
+        .fontColor($r('app.color.input_text'))
+        .placeholderColor($r('app.color.input_placeholder'))
+        .backgroundColor($r('app.color.input_bg'))
+        .borderRadius($r('app.float.radius_control'))
+        .onChange((v: string) => {
+          this.editValue = v;
+        })
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
   }
 
   private saveEdit(value: string): void {
