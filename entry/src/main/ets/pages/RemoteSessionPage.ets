@@ -9,7 +9,7 @@ import { common } from '@kit.AbilityKit';
 import { image } from '@kit.ImageKit';
 import { VideoSurface } from '../components/VideoSurface';
 import { RemoteCursor, CursorFeed, CursorShape } from '../components/RemoteCursor';
-import { SessionToolbar } from '../components/SessionToolbar';
+import { SessionBar } from '../components/SessionBar';
 import { SessionEffects } from '../components/SessionEffects';
 import { Breakpoint, observeBreakpoint, atLeast } from '../common/Breakpoint';
 import { ClipboardSync } from '../platform/ClipboardSync';
@@ -147,10 +147,19 @@ const SESSION_OPTIONS: string[] = [
   'swap-left-right-mouse'
 ];
 
-/** The handle's own size, which is also what keeps it on screen. */
-const HANDLE_VP = 44;
-/** The handle is two buttons tall: keyboard on top, show/hide the bar below. */
-const HANDLE_H_VP = HANDLE_VP * 2;
+/** The handle's own size: a narrow tab on the right edge. */
+const HANDLE_W_VP = 28;
+const HANDLE_H_VP = 64;
+
+/** The bar's entries, in the order SessionBar builds them. */
+const BAR_OPS = 0;
+const BAR_INPUT = 1;
+const BAR_INTERACT = 2;
+const BAR_SCREEN = 3;
+const BAR_KEYBOARD = 4;
+
+/** Width of the 结束远控 control, in vp. Wide enough for four CJK characters at caption size. */
+const END_CONTROL_VP = 104;
 
 /**
  * The focus key of the keyboard panel's typing field.
@@ -688,12 +697,6 @@ export struct RemoteSessionPage {
   private lastRemoteCursorX: number = 0;
   private lastRemoteCursorY: number = 0;
   private remoteCursorKnown: boolean = false;
-  /** Where the bar's handle has been dragged to, or -1 while it is still in its own corner. */
-  @State private handlePlaceX: number = -1;
-  @State private handlePlaceY: number = -1;
-  /** Where the drag started, since a pan reports its travel rather than its position. */
-  private handleFromX: number = 0;
-  private handleFromY: number = 0;
   /** Whether the gesture that just ended was a drag, so the click is not also taken. */
 
 
@@ -2074,7 +2077,7 @@ export struct RemoteSessionPage {
   }
 
   /** Whether the bar was asked for by hand, and so must not time out. */
-  @State private chromePinned: boolean = false;
+  @State private chromePinned: boolean = true;
 
   /**
    * Bring the chrome up, or take it away.
@@ -2089,28 +2092,6 @@ export struct RemoteSessionPage {
    * bar's height they would float in the middle of nothing most of the time, and pinned to the
    * corner they would be underneath the bar the moment it appeared.
    */
-  /**
-   * Where the handle sits while it has not been dragged: the top-right corner.
-   *
-   * It used to sit above the bar and move up and down with it, which made it a moving target, and
-   * it sat in the corner a thumb reaches for while dragging the picture -- in the way of exactly the
-   * gestures the bar is meant to stay clear of. The top corner is out of the way of both, and it is
-   * cleared past the status bar when the window is drawn edge to edge.
-   */
-  private handleX(): number {
-    if (this.handlePlaceX >= 0) {
-      return this.handlePlaceX;
-    }
-    return Math.max(this.surfaceW - HANDLE_VP - 8, 0);
-  }
-
-  private handleY(): number {
-    if (this.handlePlaceY >= 0) {
-      return this.handlePlaceY;
-    }
-    return this.topInset();
-  }
-
   /**
    * How far the page's own controls start below the top edge, in vp.
    *
@@ -2136,10 +2117,6 @@ export struct RemoteSessionPage {
     return this.getUIContext().px2vp(this.navIndicatorInsetPx);
   }
 
-
-  private clampHandle(value: number, limit: number): number {
-    return Math.min(Math.max(value, 0), Math.max(limit, 0));
-  }
 
   /**
    * A pinch, already clamped by the surface that read it.
@@ -2310,91 +2287,185 @@ export struct RemoteSessionPage {
   }
 
   /**
+   * Whether the status line has something to say.
+   *
+   * The line is news, not decoration: it carries "connecting…", a failure, or the core's message
+   * while the session is being set up. Once the picture is on screen and nothing is wrong, the
+   * picture and the lit bar entry say it better, and a permanent line over the bottom of the
+   * desktop is what the user saw for a whole session ("已连接，等待画面传输…").
+   */
+  private showStatusChip(): boolean {
+    return !this.firstFrame || this.statusIsError;
+  }
+
+  /** The peer, its state and, once connected, how it is being carried. */
+  @Builder
+  private buildStatusChip() {
+    Row({ space: $r('app.float.space_tight') }) {
+      Circle()
+        .width($r('app.float.status_dot'))
+        .height($r('app.float.status_dot'))
+        .fill(this.firstFrame ? $r('app.color.status_online') : $r('app.color.status_offline'))
+        .accessibilityLevel('no')
+      Text(this.remoteId.length > 0 ? this.remoteId : this.targetId)
+        .fontSize($r('app.float.font_caption'))
+        .fontColor($r('app.color.text_title'))
+        .maxLines(1)
+      Text('·')
+        .fontSize($r('app.float.font_caption'))
+        .fontColor($r('app.color.text_hint'))
+      Text(this.status)
+        .fontSize($r('app.float.font_caption'))
+        .fontColor(this.statusIsError ? $r('app.color.danger') : $r('app.color.text_secondary'))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .flexShrink(1)
+      if (this.firstFrame && this.connectionKindIsSet()) {
+        Text(this.connectionKindLabel())
+          .fontSize($r('app.float.font_caption'))
+          .fontColor($r('app.color.text_hint'))
+          .maxLines(1)
+          .flexShrink(0)
+      }
+    }
+    .constraintSize({ maxWidth: '100%' })
+    .padding({
+      left: $r('app.float.space_md'), right: $r('app.float.space_md'),
+      top: $r('app.float.space_xs'), bottom: $r('app.float.space_xs')
+    })
+    .backgroundColor($r('app.color.bg_card'))
+    .borderRadius($r('app.float.radius_pill'))
+    .visualEffect(SessionEffects.panelEdge())
+    .accessibilityGroup(true)
+  }
+
+  private connectionKindIsSet(): boolean {
+    // `connectionKind` is the raw state; the label version is a ResourceStr and has no length.
+    return this.connectionKind.length > 0;
+  }
+
+  /** Which bar entry is lit: the open panel, or the keyboard. */
+  private barIndex(): number {
+    if (this.keyboardOpen) {
+      return BAR_KEYBOARD;
+    }
+    if (this.activeSheet === 'ops' || this.activeSheet === 'note'
+        || this.activeSheet === 'options' || this.activeSheet === 'keys') {
+      return BAR_OPS;
+    }
+    if (this.activeSheet === 'input') {
+      return BAR_INPUT;
+    }
+    if (this.activeSheet === 'interact') {
+      return BAR_INTERACT;
+    }
+    if (this.activeSheet === 'screen' || this.activeSheet === 'quality'
+        || this.activeSheet === 'resolution' || this.activeSheet === 'scale') {
+      return BAR_SCREEN;
+    }
+    return -1;
+  }
+
+  /** A bar entry was pressed. */
+  private onBarItem(key: string): void {
+    if (key === 'keyboard') {
+      this.toggleKeyboard();
+      return;
+    }
+    // Tapping the lit entry again puts its panel away, which is what a toolbar entry does
+    // everywhere else on this system.
+    if (this.activeSheet === key) {
+      this.closeSheet();
+      return;
+    }
+    this.openSheet(key);
+  }
+
+  /** Leave the session, after asking. */
+  private confirmDisconnect(): void {
+    AlertDialog.show({
+      title: $r('app.string.session_disconnect'),
+      message: $r('app.string.session_disconnect_confirm'),
+      primaryButton: {
+        value: $r('app.string.common_cancel'),
+        action: () => {}
+      },
+      secondaryButton: {
+        value: $r('app.string.common_confirm'),
+        action: () => {
+          if (this.onDisconnect) {
+            this.onDisconnect();
+          }
+        }
+      },
+      cancel: () => {}
+    });
+  }
+
+  /**
+   * 结束远控, in the corner and always there.
+   *
+   * Leaving is the one control a user must never have to hunt for. It used to be the smallest item
+   * in a bar that itself fades away, which is how a session could feel impossible to get out of;
+   * here it is a labelled danger button that neither fades nor moves.
+   */
+  @Builder
+  private buildEndControl() {
+    if (this.surfaceW > 0 && this.surfaceH > 0) {
+      Button($r('app.string.session_end_control'))
+        .width(END_CONTROL_VP)
+        .height($r('app.float.touch_target_min'))
+        .fontSize($r('app.float.font_caption'))
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.on_brand'))
+        .backgroundColor($r('app.color.danger'))
+        .borderRadius($r('app.float.radius_pill'))
+        .position({
+          x: this.surfaceW - END_CONTROL_VP - 8,
+          y: this.topInset()
+        })
+        .onClick(() => {
+          this.confirmDisconnect();
+        })
+    }
+  }
+
+  /**
    * The floating control at the edge of the screen.
    *
-   * Two buttons in one slim vertical pill: the keyboard, and the one that shows or hides the bar.
+   * A slim chevron tab on the right edge, and nothing else. The bar is pinned open by default now,
+   * so this is only the way to give the desktop the whole screen and get the bar back -- the
+   * keyboard is on the bar itself, one tap, which is where a toolbar entry belongs.
    *
-   * The keyboard used to live on the bar, which meant it vanished with the rest of the chrome and
-   * took two taps to reach (raise the bar, then press it). Typing is the most common thing a remote
-   * session does, so it lives here, permanently on screen, next to the only other thing needed while
-   * the bar is hidden. A vertical pill rather than the single round button it replaced: one round
-   * button over a black desktop read as a floating dot with an arrow in it, and the click target for
-   * "show the bar" was not obviously one.
-   *
-   * It is draggable, and clamped so it cannot be thrown off an edge and lost.
+   * It used to be a round button in the corner, then a two-button pill with the keyboard on it: the
+   * round one read as a stray dot over the desktop, and the pill collided with the 结束远控 button
+   * that now lives in that corner. A narrow tab on the middle of the edge is out of both ways.
    */
   @Builder
   private buildHandle() {
     if (this.surfaceW > 0 && this.surfaceH > 0) {
-      Column() {
-        Button({ type: ButtonType.Normal, stateEffect: true }) {
-            SymbolGlyph($r('sys.symbol.keyboard'))
-              .fontSize($r('app.float.font_body'))
-              .fontColor([this.keyboardOpen ? $r('app.color.brand') : $r('app.color.text_title')])
-          }
-          .width(HANDLE_VP)
-          .height(HANDLE_VP)
-          .borderRadius(HANDLE_VP / 2)
-          .backgroundColor(Color.Transparent)
-          .accessibilityText($r('app.string.session_keyboard_show'))
-          .onClick(() => {
-            this.toggleKeyboard();
-          })
-
-        Divider()
-          .color($r('app.color.divider'))
-          .margin({ left: 10, right: 10 })
-
-        Button({ type: ButtonType.Normal, stateEffect: true }) {
-            SymbolGlyph(this.chromeVisible
-              ? $r('sys.symbol.chevron_down')
-              : $r('sys.symbol.chevron_up'))
-              .fontSize($r('app.float.font_body'))
-              .fontColor([$r('app.color.text_title')])
-          }
-          .width(HANDLE_VP)
-          .height(HANDLE_VP)
-          .borderRadius(HANDLE_VP / 2)
-          .backgroundColor(Color.Transparent)
-          .accessibilityText($r('app.string.session_toggle_bar'))
-          .onClick(() => {
-            this.toggleChrome();
-          })
-      }
-      .width(HANDLE_VP)
-      .backgroundColor($r('app.color.bg_card'))
-      .borderRadius(HANDLE_VP / 2)
-      .opacity(0.85)
-      .visualEffect(SessionEffects.control(false, $r('app.color.brand')))
-      .position({
-        x: this.handleX(),
-        y: this.handleY()
-      })
-      // Over the bar, which is the last child of the stack and reaches this corner.
-      //
-      // Kept because being above the bar is right whether or not it is the whole story. It is
-      // not: raising it did not make the handle respond, so the bar's overlap is not what stops
-      // it. See DEVICE_TESTS.md -- the handle does not receive taps, and a plain click with no
-      // gesture attached does not either, while the buttons inside the bar do.
-      .zIndex(2)
-      // The drag lives on the pill, not on the buttons: a pan grouped with a Button's own click
-      // recogniser loses the click, and each half of this control needs its own tap. Drag anywhere
-      // on the surface of the pill to move it.
-      .gesture(
-        PanGesture({ fingers: 1, distance: 8 })
-          .onActionStart(() => {
-            this.handleFromX = this.handleX();
-            this.handleFromY = this.handleY();
-          })
-          .onActionUpdate((event: GestureEvent) => {
-            // Clamped so it cannot be pushed off an edge and lost: it is the only way back to
-            // the bar, and a control that can be thrown away is worse than one in the way.
-            this.handlePlaceX = this.clampHandle(this.handleFromX + event.offsetX,
-              this.surfaceW - HANDLE_VP);
-            this.handlePlaceY = this.clampHandle(this.handleFromY + event.offsetY,
-              this.surfaceH - HANDLE_H_VP);
-          })
-      )
+      Button({ type: ButtonType.Normal, stateEffect: true }) {
+          SymbolGlyph(this.chromeVisible
+            ? $r('sys.symbol.chevron_right')
+            : $r('sys.symbol.chevron_left'))
+            .fontSize($r('app.float.font_caption'))
+            .fontColor([$r('app.color.text_secondary')])
+        }
+        .width(HANDLE_W_VP)
+        .height(HANDLE_H_VP)
+        .borderRadius({ topLeft: HANDLE_W_VP, bottomLeft: HANDLE_W_VP })
+        .backgroundColor($r('app.color.bg_card'))
+        .opacity(0.75)
+        .position({
+          x: this.surfaceW - HANDLE_W_VP,
+          y: (this.surfaceH - HANDLE_H_VP) / 2
+        })
+        .accessibilityText($r('app.string.session_toggle_bar'))
+        // Over the bar, which is the last child of the stack and reaches this corner.
+        .zIndex(2)
+        .onClick(() => {
+          this.toggleChrome();
+        })
     }
   }
 
@@ -2625,13 +2696,9 @@ export struct RemoteSessionPage {
       // together -- but never while the keyboard is open, see tickChrome.
       //
       // Hidden rather than removed: the strip keeps its measured size and its transition, and the
-      // action bar is not rebuilt every time the chrome returns.
-      Column({ space: $r('app.float.space_md') }) {
+      // bar is not rebuilt every time the chrome returns.
+      Column({ space: $r('app.float.space_sm') }) {
         // The panel and the bar are one strip: panel above, bar below.
-        //
-        // As a separate stack child the panel and this column both aligned to the bottom, so the
-        // panel covered the bar -- the bar was still there, under the panel, and every tap meant
-        // for it landed on a key.
         //
         // Below the bar's own comments about `expandSafeArea` is the reason this can sit here at
         // all: the page's keyboard avoidance is RESIZE, so by the time this strip is laid out the
@@ -2639,51 +2706,26 @@ export struct RemoteSessionPage {
         if (this.keyboardOpen) {
           this.buildKeyboardPanel()
         }
-        SessionToolbar({
-          peerId: this.remoteId.length > 0 ? this.remoteId : this.targetId,
-          status: this.status,
-          statusIsError: this.statusIsError,
-          connectionKind: this.connectionKindLabel(),
-          // The picture being on screen is the first thing that means the peer answered. `started`
-          // is set the moment the core accepted the start call, which is before anything has been
-          // dialled -- so the dot was green over a connection that could still fail, and the
-          // carry-kind beside it ("直连" / "中继") was decided by an event that had not arrived.
-          connected: this.firstFrame,
-          trackpad: this.trackpad,
-          onPointerMode: () => {
-            this.setPointerMode(!this.trackpad);
-          },
-          onMore: () => {
-            // A sheet, not a popup Menu. The Menu lived in its own window with its own item style,
-            // so it read as a foreign popup over an otherwise system-looking page -- and every
-            // other panel in this app (quality, display, actions, options) is a system sheet. The
-            // button opens a list of those instead, and the list is a sheet like them.
-            this.openSheet('more');
-          },
-          onDisconnect: () => {
-            // Asked first. The power button is the last control in the bar, next to the quality
-            // one, and a session is not cheap to get back: a one-tap disconnect on a mis-tap throws
-            // away the connection, the framing and whatever was being done on the far end.
-            AlertDialog.show({
-              title: $r('app.string.session_disconnect'),
-              message: $r('app.string.session_disconnect_confirm'),
-              primaryButton: {
-                value: $r('app.string.common_cancel'),
-                action: () => {}
-              },
-              secondaryButton: {
-                value: $r('app.string.common_confirm'),
-                action: () => {
-                  if (this.onDisconnect) {
-                    this.onDisconnect();
-                  }
-                }
-              },
-              cancel: () => {}
-            });
-          }
-        })
-        .width('100%')      }
+        // The status is news, not decoration: shown while connecting and while it is an error.
+        // A session that is up says so with its picture and with the lit entry in the bar; the
+        // line used to stay over the bottom of the desktop for the whole session.
+        if (this.showStatusChip()) {
+          this.buildStatusChip()
+        }
+        Row() {
+          SessionBar({
+            activatedIndex: this.barIndex(),
+            onItem: (key: string) => {
+              this.onBarItem(key);
+            }
+          })
+        }
+        .width('100%')
+        .backgroundColor($r('app.color.bg_card'))
+        .borderRadius($r('app.float.radius_pill'))
+        // The system's feathered edge, so the bar reads as a surface above the picture.
+        .visualEffect(SessionEffects.panelEdge())
+      }
       .width('100%')
       .alignItems(HorizontalAlign.Center)
       .margin({ bottom: $r('app.float.space_lg') })
@@ -2707,6 +2749,9 @@ export struct RemoteSessionPage {
       // out of hit testing altogether, and an invisible strip has nothing to interact with anyway.
       .enabled(this.chromeVisible)
       .hitTestBehavior(this.chromeVisible ? HitTestMode.Default : HitTestMode.None)
+
+      // Leaving, last so that nothing covers it -- see buildEndControl.
+      this.buildEndControl()
 
       // The handle, last so that nothing is over it -- see buildHandle.
       this.buildHandle()
@@ -3058,43 +3103,6 @@ export struct RemoteSessionPage {
   }
 
   /**
-   * The list of session panels.
-   *
-   * This is what the bar's primary button opens. It replaced a popup `Menu` holding the same four
-   * entries: the menu rendered in a window of its own with the framework's menu styling, which read
-   * as a foreign popup over a page whose other panels are all system sheets. A sheet also gives the
-   * four rows room to be named and described rather than squeezed into a list of menu items.
-   *
-   * Selecting a row swaps the sheet's content for that panel (`openSheet` on the new kind), so the
-   * user goes from "which panel" to the panel in one tap and back out with the system gesture.
-   */
-  @Builder
-  private buildMoreSheet() {
-    this.buildChoiceSheet($r('app.string.common_more'), [
-      { key: 'display', label: $r('app.string.session_display'),
-        chosen: false,
-        action: () => {
-          this.openSheet('display');
-        } },
-      { key: 'quality', label: $r('app.string.session_quality'),
-        chosen: false,
-        action: () => {
-          this.openSheet('quality');
-        } },
-      { key: 'actions', label: $r('app.string.session_actions'),
-        chosen: false,
-        action: () => {
-          this.openSheet('actions');
-        } },
-      { key: 'options', label: $r('app.string.session_options'),
-        chosen: false,
-        action: () => {
-          this.openOptionsSheet();
-        } }
-    ])
-  }
-
-  /**
    * The keys a phone keyboard cannot send, and the combinations used every day.
    *
    * These were two more rows in the keyboard panel, above the system keyboard, where they cost the
@@ -3155,20 +3163,22 @@ export struct RemoteSessionPage {
   /** The contents of whichever sheet is up. */
   @Builder
   private buildActiveSheet() {
-    if (this.activeSheet === 'more') {
-      this.buildMoreSheet()
+    if (this.activeSheet === 'ops') {
+      this.buildOpsSheet()
+    } else if (this.activeSheet === 'input') {
+      this.buildInputSheet()
+    } else if (this.activeSheet === 'interact') {
+      this.buildInteractSheet()
+    } else if (this.activeSheet === 'screen') {
+      this.buildScreenSheet()
     } else if (this.activeSheet === 'keys') {
       this.buildKeysSheet()
     } else if (this.activeSheet === 'quality') {
       this.buildQualitySheet()
-    } else if (this.activeSheet === 'display') {
-      this.buildDisplaySheet()
     } else if (this.activeSheet === 'scale') {
       this.buildScaleSheet()
     } else if (this.activeSheet === 'resolution') {
       this.buildResolutionSheet()
-    } else if (this.activeSheet === 'actions') {
-      this.buildActionSheet()
     } else if (this.activeSheet === 'note') {
       this.buildNoteSheet()
     } else if (this.activeSheet === 'options') {
@@ -3637,57 +3647,6 @@ export struct RemoteSessionPage {
     .padding({ bottom: 8 })
   }
 
-  /** How the desktop is fitted, and whether the system bars are hidden. */
-  @Builder
-  private buildDisplaySheet() {
-    Column({ space: $r('app.float.space_xs') }) {
-      if (this.displays.length > 1) {
-        this.buildDisplayChooser()
-      }
-
-      // Offered only when the peer named more than one size: a peer that reports a single one has
-      // nothing to choose between, and the official client hides the entry in exactly that case.
-      if (this.resolutions.length > 1) {
-        this.buildChoiceSheet($r('app.string.session_resolution'), [
-          { key: 'resolution', label: this.resolutionLabel(),
-            chosen: false,
-            action: () => { this.openSheet('resolution'); } }
-        ])
-      }
-
-      this.buildChoiceSheet($r('app.string.session_display'), [
-        { key: 'original', label: $r('app.string.display_original'),
-          chosen: this.displayMode === DISPLAY_ORIGINAL,
-          action: () => { this.chooseDisplayMode(DISPLAY_ORIGINAL); } },
-        { key: 'fit', label: $r('app.string.display_fit'),
-          chosen: this.displayMode === DISPLAY_FIT,
-          action: () => { this.chooseDisplayMode(DISPLAY_FIT); } },
-        { key: 'custom', label: $r('app.string.display_custom'),
-          chosen: this.displayMode === DISPLAY_CUSTOM,
-          action: () => {
-            this.chooseDisplayMode(DISPLAY_CUSTOM);
-            this.openSheet('scale');
-          } },
-        { key: 'fill', label: $r('app.string.display_fill'),
-          chosen: this.displayMode === DISPLAY_FILL,
-          action: () => { this.chooseDisplayMode(DISPLAY_FILL); } },
-        { key: 'landscape', label: $r('app.string.display_landscape'),
-          chosen: this.landspace,
-          action: () => {
-            this.landspace = !this.landspace;
-            this.applyOrientation();
-          } },
-        { key: 'fullscreen', label: $r('app.string.display_fullscreen'),
-          chosen: this.fullscreen,
-          action: () => {
-            this.fullscreen = !this.fullscreen;
-            this.applyFullscreen();
-          } }
-      ])
-    }
-    .width('100%')
-  }
-
   /**
    * The sizes the peer's display can be asked for.
    *
@@ -3773,19 +3732,22 @@ export struct RemoteSessionPage {
   }
 
   /**
-   * The actions that do one thing when pressed.
+   * 操作: the commands that do one thing when pressed.
    *
-   * Refresh and restart are here rather than as options: they are not states. Restart asks first,
-   * because it takes the peer away from whoever is sitting at it.
+   * Written as the direct list the reference client shows, not as a list of panels: refresh, lock,
+   * restart, screenshot, Ctrl+Alt+Delete are things a user looks for by name, and hiding them one
+   * level deeper ("显示/画质/操作/选项") is what made the previous design feel like a pile of
+   * abstractions. Restart and direction-switch ask first, because neither can be undone from here.
    */
   @Builder
-  private buildActionSheet() {
+  private buildOpsSheet() {
     Column({ space: $r('app.float.space_xs') }) {
       this.buildChoiceSheet($r('app.string.session_actions'), [
-        { key: 'trackpad', label: $r('app.string.action_trackpad'),
-          chosen: this.trackpad,
+        { key: 'ctrl-alt-del', label: $r('app.string.session_shortcut_ctrl_alt_del'),
+          chosen: false,
           action: () => {
-            this.setPointerMode(!this.trackpad);
+            sendCtrlAltDel(this.sessionId);
+            this.closeSheet();
           } },
         { key: 'refresh', label: $r('app.string.action_refresh'),
           chosen: false,
@@ -3797,6 +3759,12 @@ export struct RemoteSessionPage {
           chosen: false,
           action: () => {
             this.chooseDisplayMode(DISPLAY_FIT);
+            this.closeSheet();
+          } },
+        { key: 'lock', label: $r('app.string.action_lock_screen'),
+          chosen: false,
+          action: () => {
+            lockRemoteScreen(this.sessionId);
             this.closeSheet();
           } },
         { key: 'restart', label: $r('app.string.action_restart_peer'),
@@ -3821,21 +3789,84 @@ export struct RemoteSessionPage {
             });
             this.closeSheet();
           } },
-        // The seven the bar's menu used to carry.
-        //
-        // They were rows in that menu until it grew too tall to draw and its last group became
-        // unreachable. When the menu was trimmed to one entry, these moved here -- and here is
-        // the only place they are, so they have to stay.
-        { key: 'lock', label: $r('app.string.action_lock_screen'),
-          chosen: false,
-          action: () => {
-            lockRemoteScreen(this.sessionId);
-            this.closeSheet();
-          } },
         { key: 'shot', label: $r('app.string.action_screenshot'),
           chosen: false,
           action: () => {
             takeScreenshot(this.sessionId, this.currentDisplay);
+            this.closeSheet();
+          } },
+        { key: 'fingerprint', label: $r('app.string.action_copy_fingerprint'),
+          chosen: false,
+          action: () => {
+            ClipboardBridge.getInstance().setText(this.fingerprint).then((ok: boolean) => {
+              if (!ok) {
+                hilog.warn(DOMAIN, TAG, 'could not copy the fingerprint');
+              }
+            });
+            this.closeSheet();
+          } },
+        { key: 'note', label: $r('app.string.action_note'),
+          chosen: false,
+          action: () => {
+            this.noteText = '';
+            this.openSheet('note');
+          } },
+        { key: 'options', label: $r('app.string.session_options'),
+          chosen: false,
+          action: () => {
+            this.openOptionsSheet();
+          } }
+      ])
+    }
+    .width('100%')
+  }
+
+  /** 键鼠: how the next touch behaves, and the two input aids. */
+  @Builder
+  private buildInputSheet() {
+    Column({ space: $r('app.float.space_xs') }) {
+      this.buildChoiceSheet($r('app.string.session_bar_input'), [
+        { key: 'trackpad', label: $r('app.string.action_trackpad'),
+          chosen: this.trackpad,
+          action: () => {
+            this.setPointerMode(!this.trackpad);
+          } },
+        { key: 'keyboard', label: $r('app.string.session_keyboard_show'),
+          chosen: this.keyboardOpen,
+          action: () => {
+            this.closeSheet();
+            this.toggleKeyboard();
+          } },
+        { key: 'gestures', label: $r('app.string.session_gesture_hint_title'),
+          chosen: false,
+          action: () => {
+            // The guide is shown on its own the first time a session gets a picture; this repeats
+            // it on demand. Dismissing it does not touch the stored flag.
+            this.closeSheet();
+            this.gestureGuide = true;
+          } }
+      ])
+    }
+    .width('100%')
+  }
+
+  /** 互动: everything that moves something between the two devices. */
+  @Builder
+  private buildInteractSheet() {
+    Column({ space: $r('app.float.space_xs') }) {
+      this.buildChoiceSheet($r('app.string.session_bar_interact'), [
+        { key: 'files', label: $r('app.string.files_title'),
+          chosen: false,
+          action: () => {
+            this.closeSheet();
+            if (this.onFileTransfer) {
+              this.onFileTransfer();
+            }
+          } },
+        { key: 'paste-keys', label: $r('app.string.action_paste_keystrokes'),
+          chosen: false,
+          action: () => {
+            this.sendClipboardAsKeystrokes();
             this.closeSheet();
           } },
         { key: 'sides', label: $r('app.string.action_switch_sides'),
@@ -3859,47 +3890,55 @@ export struct RemoteSessionPage {
               cancel: () => {}
             });
             this.closeSheet();
-          } },
-        { key: 'gestures', label: $r('app.string.session_gesture_hint_title'),
-          chosen: false,
+          } }
+      ])
+    }
+    .width('100%')
+  }
+
+  /** 屏幕: how the picture is fitted, shaped and encoded. */
+  @Builder
+  private buildScreenSheet() {
+    Column({ space: $r('app.float.space_xs') }) {
+      // A peer with more than one monitor gets the chooser first: which screen is being shown is
+      // the most fundamental choice on this panel, and it applies before any fitting does.
+      if (this.displays.length > 1) {
+        this.buildDisplayChooser()
+      }
+
+      this.buildChoiceSheet($r('app.string.session_bar_screen'), [
+        { key: 'fit', label: $r('app.string.display_fit'),
+          chosen: this.displayMode === DISPLAY_FIT,
+          action: () => { this.chooseDisplayMode(DISPLAY_FIT); } },
+        { key: 'fill', label: $r('app.string.display_fill'),
+          chosen: this.displayMode === DISPLAY_FILL,
+          action: () => { this.chooseDisplayMode(DISPLAY_FILL); } },
+        { key: 'original', label: $r('app.string.display_original'),
+          chosen: this.displayMode === DISPLAY_ORIGINAL,
+          action: () => { this.chooseDisplayMode(DISPLAY_ORIGINAL); } },
+        { key: 'custom', label: $r('app.string.display_custom'),
+          chosen: this.displayMode === DISPLAY_CUSTOM,
           action: () => {
-            // The guide is shown on its own the first time a session gets a picture, and until now
-            // that was the only time it could ever be read. Nothing on screen said which gestures
-            // existed after the note was dismissed, and the ones that matter -- single-finger
-            // scroll, long press for right click -- are not discoverable by trying. This repeats it
-            // on demand; dismissing it below does not touch the stored flag.
-            this.closeSheet();
-            this.gestureGuide = true;
+            this.chooseDisplayMode(DISPLAY_CUSTOM);
+            this.openSheet('scale');
           } },
-        { key: 'note', label: $r('app.string.action_note'),
+        { key: 'resolution', label: this.resolutionLabel(),
           chosen: false,
+          action: () => { this.openSheet('resolution'); } },
+        { key: 'quality', label: $r('app.string.session_quality'),
+          chosen: false,
+          action: () => { this.openSheet('quality'); } },
+        { key: 'landscape', label: $r('app.string.display_landscape'),
+          chosen: this.landspace,
           action: () => {
-            this.noteText = '';
-            this.openSheet('note');
+            this.landspace = !this.landspace;
+            this.applyOrientation();
           } },
-        { key: 'paste-keys', label: $r('app.string.action_paste_keystrokes'),
-          chosen: false,
+        { key: 'fullscreen', label: $r('app.string.display_fullscreen'),
+          chosen: this.fullscreen,
           action: () => {
-            this.sendClipboardAsKeystrokes();
-            this.closeSheet();
-          } },
-        { key: 'files', label: $r('app.string.files_title'),
-          chosen: false,
-          action: () => {
-            this.closeSheet();
-            if (this.onFileTransfer) {
-              this.onFileTransfer();
-            }
-          } },
-        { key: 'fingerprint', label: $r('app.string.action_copy_fingerprint'),
-          chosen: false,
-          action: () => {
-            ClipboardBridge.getInstance().setText(this.fingerprint).then((ok: boolean) => {
-              if (!ok) {
-                hilog.warn(DOMAIN, TAG, 'could not copy the fingerprint');
-              }
-            });
-            this.closeSheet();
+            this.fullscreen = !this.fullscreen;
+            this.applyFullscreen();
           } }
       ])
     }

@@ -49,7 +49,8 @@ $sizeAllowed = @(
   'AddressBookTab.ets:76',   # tag chip max width
   'PeerCard.ets:7',          # tag dot on a device card
   'RemoteSessionPage.ets:96', # modifier key height
-  'RemoteSessionPage.ets:0'  # the 0x0 field that only exists to raise the system keyboard
+  'RemoteSessionPage.ets:0',  # the 0x0 field that only exists to raise the system keyboard
+  'SessionBar.ets:0'          # the toolbar's divider height: 0 means "no divider", not a style value
 )
 $size = $files | Select-String -Pattern '\.(height|width)\(\d+\)' | Where-Object {
   $value = [int]([regex]::Match($_.Line, '\.(height|width)\((\d+)\)').Groups[2].Value)
