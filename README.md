@@ -21,6 +21,7 @@ UI 是**原生 ArkTS**（不是 Flutter），核心是 Rust 实现，经 N-API �
 | `native/` | N-API 桥接 crate（`rustdesk-ohos-bridge`），导出 `librustdesk_ohos.so` |
 | `core/` | Rust 核心（`core/src`）+ 各子 crate（`core/libs/*`） |
 | `patches/hbb_common/` | 上游 `hbb_common` 的四个鸿蒙改动，以 patch 形式留档（核心树里已应用） |
+| `tools/` | 开发辅助：系统符号名清单、UI 探针（见「调试」一节） |
 | `*.ps1` | 构建脚本，见下 |
 | `HANDOFF.md` | 交接文档：做过什么、为什么、踩过哪些坑（**第一次读这个**） |
 | `VERIFY.md` | 真机验收表（V1–V46），每条写明"不符合时说明什么" |
@@ -42,6 +43,90 @@ UI 是**原生 ArkTS**（不是 Flutter），核心是 Rust 实现，经 N-API �
 ## 验证
 
 改完代码、装到真机之后，按 [VERIFY.md](VERIFY.md) 逐条验收；清单里每条都写了"不符合说明什么"，可以直接回报成 issue。
+
+---
+
+## 调试（真机）
+
+### 先用 UI 探针，别用截图
+
+截图看**外观**（颜色、间距、有没有画出来），确认**功能状态**用布局树 —— 它给的是每个节点的
+文字和坐标，比截图快得多也准得多，还不受截图分辨率与布局坐标换算的影响。
+
+```powershell
+node tools/ui-probe.js tree                    # 当前屏幕所有可见文字的坐标
+node tools/ui-probe.js find "南京"              # 按文字筛
+node tools/ui-probe.js tap "最近"               # 按文字点（找中心点再 click）
+node tools/ui-probe.js tree --device <serial>  # 多设备时指定
+```
+
+它包装的是 `devecocli ui layout --format json`。设备序列号从 `--device` / `DEVICE_SERIAL` 走，
+不写死 —— 换机器时不用改代码。
+
+坐标即布局坐标，可以直接交给 `devecocli ui click <x> <y>`。**菜单项（Menu）不会出现在布局树里**，
+那类还得靠截图判断位置。
+
+### 常用命令
+
+```powershell
+devecocli device list                                   # 设备是否连着
+devecocli ui screenshot --device <serial> --path x.png  # 截图
+devecocli ui click <x> <y> --device <serial>            # 点击
+devecocli ui swipe <x1> <y1> <x2> <y2> --device <serial>  # 滑动（左滑看划动操作）
+devecocli ui fling <x1> <y1> <x2> <y2> --device <serial>  # 快速滑动（滚动列表）
+devecocli log --bundle-name com.wenbin.rdremote --level E --tail 50   # 应用错误日志
+devecocli log --bundle-name com.wenbin.rdremote --follow              # 实时日志
+```
+
+`hdc` 在 `%DEVECO_SDK_HOME%\openharmony\toolchains\hdc.exe`，装包与启动：
+
+```powershell
+hdc install -r entry\build\default\outputs\default\entry-default-signed.hap
+hdc shell aa start -a EntryAbility -b com.wenbin.rdremote
+```
+
+**设备锁屏时 `aa start` 会失败**，报 `developer mode 下无法自动解锁` —— 解锁后再试，不是代码问题。
+
+### 查系统符号名
+
+`$r('sys.symbol.xxx')` 的名字只在编译期校验，写错报 `Unknown resource name`。SDK 不提供可读清单，
+所以有一份从编译器自己的注册表导出的表：
+
+```powershell
+Get-Content tools\system-symbols.txt | Select-String '^(device|pc|laptop|computer)'
+```
+
+见 [tools/README.md](tools/README.md)，含重新生成的方法（SDK 升级后用）。
+
+**注意**：名字存在只说明编译器接受，**不代表字形好看或语义合适** —— 那必须上机看。
+`display` 这个名字看着像显示器，实际画出来是一支铅笔。
+
+### 官方文档与 skill
+
+```powershell
+devecocli docs search "Chip 组件"        # 本地官方文档库
+devecocli docs read "<documentId>"       # 读全文（search 输出里第一列）
+devecocli docs catalog                   # 有哪些目录
+devecocli skills list                    # 官方 skill 清单（61 个）
+devecocli skills add --skill hmos-arkui-develop-skill --project .
+devecocli check lint <path>              # 代码检查
+devecocli check compat                   # API 兼容性扫描
+```
+
+已装的三个 skill：`hmos-arkui-develop-skill`（ArkTS/ArkUI 陷阱与 API 速查）、
+`hmos-design-visual-mobile`（视觉规范）、`hmos-arkts-deprecated-interface-checker`（废弃接口）。
+装完在 `.claude/skills/` 下，已在 `.gitignore` 里。
+
+### 签名
+
+`build-profile.json5` 里的签名配置含**明文密码**，属于本机私有。本项目对它设了
+`git update-index --skip-worktree build-profile.json5`：本地生效、git 看不到改动。
+
+**换机器要重做**：`devecocli auth login` → `devecocli signature generate`（需要华为账号登录）。
+新机器上先 `git update-index --no-skip-worktree build-profile.json5` 再生成，否则生成的内容不会
+被 git 看到 —— 其实也不需要它看到，生成完直接构建即可。
+
+---
 
 ## 构建
 
