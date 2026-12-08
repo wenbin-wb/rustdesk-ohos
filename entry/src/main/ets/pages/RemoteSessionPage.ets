@@ -2404,15 +2404,21 @@ export struct RemoteSessionPage {
   }
 
   /**
-   * 结束远控, in the corner and always there.
+   * 结束远控, in the corner of the session.
    *
-   * Leaving is the one control a user must never have to hunt for. It used to be the smallest item
-   * in a bar that itself fades away, which is how a session could feel impossible to get out of;
-   * here it is a labelled danger button that neither fades nor moves.
+   * Leaving is the one control a user must never have to hunt for: it sits in the corner and does not
+   * fade with the bar.
+   *
+   * Positioned by alignment rather than by an absolute offset. The offset was computed from
+   * `surfaceW`, the size the video surface last reported; while a rotation settles that size is one
+   * frame behind the window, and the button was laid out at an x that no longer existed -- past the
+   * right edge, clipped, which is exactly the "sticking out of the frame" the user saw. A
+   * full-size, hit-transparent overlay with the button in its end slot cannot leave the window,
+   * whatever the window's size is at that moment.
    */
   @Builder
   private buildEndControl() {
-    if (this.surfaceW > 0 && this.surfaceH > 0) {
+    Row() {
       Button($r('app.string.session_end_control'))
         .width(END_CONTROL_VP)
         .height($r('app.float.touch_target_min'))
@@ -2421,14 +2427,18 @@ export struct RemoteSessionPage {
         .fontColor($r('app.color.on_brand'))
         .backgroundColor($r('app.color.danger'))
         .borderRadius($r('app.float.radius_pill'))
-        .position({
-          x: this.surfaceW - END_CONTROL_VP - 8,
-          y: this.topInset()
-        })
         .onClick(() => {
           this.confirmDisconnect();
         })
     }
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.End)
+    .alignItems(VerticalAlign.Top)
+    .padding({ right: 8, top: this.topInset() })
+    // Touches outside the button go through to the picture, as they did when only the button was
+    // in the stack. Without this the overlay would swallow every gesture in the session.
+    .hitTestBehavior(HitTestMode.Transparent)
   }
 
   /**
@@ -2444,7 +2454,7 @@ export struct RemoteSessionPage {
    */
   @Builder
   private buildHandle() {
-    if (this.surfaceW > 0 && this.surfaceH > 0) {
+    Row() {
       Button({ type: ButtonType.Normal, stateEffect: true }) {
           SymbolGlyph(this.chromeVisible
             ? $r('sys.symbol.chevron_right')
@@ -2460,17 +2470,21 @@ export struct RemoteSessionPage {
         .backgroundColor($r('app.color.surface_glass'))
         .backgroundBlurStyle(BlurStyle.COMPONENT_THIN)
         .opacity(0.85)
-        .position({
-          x: this.surfaceW - HANDLE_W_VP,
-          y: (this.surfaceH - HANDLE_H_VP) / 2
-        })
         .accessibilityText($r('app.string.session_toggle_bar'))
-        // Over the bar, which is the last child of the stack and reaches this corner.
-        .zIndex(2)
         .onClick(() => {
           this.toggleChrome();
         })
     }
+    // Alignment rather than an offset from the measured surface: see buildEndControl. A tab whose
+    // x is computed from a stale width ends up past the edge, and this one is the only way back to
+    // the bar.
+    .width('100%')
+    .height('100%')
+    .justifyContent(FlexAlign.End)
+    .alignItems(VerticalAlign.Center)
+    .hitTestBehavior(HitTestMode.Transparent)
+    // Over the bar, which is the last child of the stack and reaches this corner.
+    .zIndex(2)
   }
 
   build() {
