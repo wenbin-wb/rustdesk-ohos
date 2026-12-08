@@ -9,6 +9,7 @@ import { common } from '@kit.AbilityKit';
 import { image } from '@kit.ImageKit';
 import { VideoSurface } from '../components/VideoSurface';
 import { RemoteCursor, CursorFeed, CursorShape } from '../components/RemoteCursor';
+import { WindowInsets, windowInsets } from '../common/WindowInsets';
 import { SessionBar } from '../components/SessionBar';
 import { SessionEffects } from '../components/SessionEffects';
 import { Breakpoint, observeBreakpoint, atLeast } from '../common/Breakpoint';
@@ -506,13 +507,13 @@ interface CoreMsgbox {
  * the surface -- see components/VideoSurface.ets and flutter/ohos/native/src/surface.rs -- so
  * nothing on this page is per-frame.
  */
-@Component
+@ComponentV2
 export struct RemoteSessionPage {
-  @Prop targetId: string = '';
+  @Param targetId: string = '';
   /** The password the user entered, already checked against the peer by the core. */
-  @Prop password: string = '';
+  @Param password: string = '';
   /** True when the password is the peer's one-time password rather than its permanent one. */
-  @Prop passwordIsShared: boolean = false;
+  @Param passwordIsShared: boolean = false;
   /**
    * Whether the accepted password should be kept for the next connection.
    *
@@ -520,21 +521,21 @@ export struct RemoteSessionPage {
    * when the password has actually worked -- so the answer is carried down rather than acted on
    * when the box is ticked. A one-time password is never kept, whatever the box says.
    */
-  @Prop rememberPassword: boolean = true;
-  onDisconnect?: () => void;
+  @Param rememberPassword: boolean = true;
+  @Event onDisconnect: () => void = () => {};
   /**
    * Open a file transfer to this peer.
    *
    * A transfer is its own session rather than a mode of this one, so this page cannot start it --
    * it asks the page above, which owns the routing.
    */
-  onFileTransfer?: () => void;
+  @Event onFileTransfer: () => void = () => {};
 
   /**
    * Identifies this session to the core. Generated here and kept for the session's life, because
    * every later call -- close, video -- is keyed on it.
    */
-  @State private sessionId: string = '';
+  @Local private sessionId: string = '';
   /**
    * What the control reports: the newest thing either this page or the core has said.
    *
@@ -548,12 +549,12 @@ export struct RemoteSessionPage {
    * seconds and leaves the user looking at a frozen picture with no way to act. The peer saying
    * goodbye is the one moment the session cannot recover from on its own, so it gets an answer.
    */
-  @State private disconnectedOpen: boolean = false;
-  @State private disconnectReason: ResourceStr = $r('app.string.session_disconnected_body');
+  @Local private disconnectedOpen: boolean = false;
+  @Local private disconnectReason: ResourceStr = $r('app.string.session_disconnected_body');
   /** Whether this page is taking the session down itself, so its `close` is expected. */
   private closing: boolean = false;
   /** Whether the one-time gesture guide is up. */
-  @State private gestureGuide: boolean = false;
+  @Local private gestureGuide: boolean = false;
   /**
    * How the session was reached, from the core's `connection_ready` event.
    *
@@ -561,16 +562,16 @@ export struct RemoteSessionPage {
    * the peer or through a relay, and that is the difference between a fast session and a slow one.
    * Both are known only from that event, so they are recorded when it arrives.
    */
-  @State private isDirect: boolean = false;
-  @State private isSecure: boolean = false;
-  @State private connectionKind: string = '';
+  @Local private isDirect: boolean = false;
+  @Local private isSecure: boolean = false;
+  @Local private connectionKind: string = '';
   /** The peer's pointer is described once per install; see ConfigManager.gestureGuideShown. */
   private gestureGuideAsked: boolean = false;
   /** Whether the renderer has put a picture on screen yet. */
-  @State private firstFrame: boolean = false;
-  @State private status: ResourceStr = $r('app.string.status_ready');
+  @Local private firstFrame: boolean = false;
+  @Local private status: ResourceStr = $r('app.string.status_ready');
   /** Whether `status` is a failure, so it is shown in the warning colour. */
-  @State private statusIsError: boolean = false;
+  @Local private statusIsError: boolean = false;
   /**
    * Whether this page has said anything yet.
    *
@@ -578,11 +579,11 @@ export struct RemoteSessionPage {
    * page has something better to say, which is what stops the core's wording overwriting a
    * translated line that is already there.
    */
-  @State private statusReported: boolean = false;
+  @Local private statusReported: boolean = false;
   /** False until something has actually been reported. */
-  @State private remoteId: string = '';
+  @Local private remoteId: string = '';
   /** Whether the peer is waiting for a password. */
-  @State private passwordPromptOpen: boolean = false;
+  @Local private passwordPromptOpen: boolean = false;
   /**
    * A password sent to the core whose acceptance is not yet known.
    *
@@ -591,14 +592,14 @@ export struct RemoteSessionPage {
    */
   private submittedPassword: string = '';
   /** What the core asked, shown above the field. */
-  @State private promptQuestion: string = '';
+  @Local private promptQuestion: string = '';
   /**
    * The core's own title for the challenge, shown as the reason.
    *
    * The question alone ("Do you want to enter again?") never said why the password was wanted
    * again; this is the core's answer ("密码错误"), and it is what the prompt is really about.
    */
-  @State private promptReason: string = '';
+  @Local private promptReason: string = '';
   /**
    * What kind of challenge is being answered: a password, or a second factor.
    *
@@ -606,14 +607,14 @@ export struct RemoteSessionPage {
    * password the peer already has and fails every time, which is what a peer with two-step
    * verification did before this distinguished the two.
    */
-  @State private promptKind: string = PROMPT_PASSWORD;
+  @Local private promptKind: string = PROMPT_PASSWORD;
   /** Whether the peer offers to remember this device after a second factor; asked once per prompt. */
-  @State private promptCanTrustDevice: boolean = false;
+  @Local private promptCanTrustDevice: boolean = false;
   /** Whether the user asked to be remembered for it. */
-  @State private promptTrustDevice: boolean = false;
+  @Local private promptTrustDevice: boolean = false;
   /** How many attempts this connection has made, so the user can see it is not their imagination. */
-  @State private promptAttempts: number = 0;
-  @State private passwordInput: string = '';
+  @Local private promptAttempts: number = 0;
+  @Local private passwordInput: string = '';
   /**
    * Whether the last submit was refused for being empty.
    *
@@ -621,10 +622,10 @@ export struct RemoteSessionPage {
    * answer used to do nothing at all: the sheet stayed, the button looked pale but reacted, and
    * nothing said why. Reported from the device as "重新输入发现弹出一直没消失".
    */
-  @State private passwordNeedsAnswer: boolean = false;
+  @Local private passwordNeedsAnswer: boolean = false;
   /** Whether the alternative codecs have been asked for, so an empty answer is not re-asked. */
   private codecsAsked: boolean = false;
-  @State private started: boolean = false;
+  @Local private started: boolean = false;
   /**
    * Whether the status strip and the action bar are showing.
    *
@@ -632,27 +633,27 @@ export struct RemoteSessionPage {
    * already knows. They hide after a few idle seconds and return on a touch, which is how a remote
    * desktop is normally driven; the alternative is a strip of chrome over the picture all session.
    */
-  @State private chromeVisible: boolean = true;
+  @Local private chromeVisible: boolean = true;
   /**
    * Whether the on-screen keyboard panel is up.
    *
    * A phone has no keyboard of its own, so a remote desktop needs one to be reachable at all; the
    * panel carries a text field for typing and the keys a soft keyboard does not have.
    */
-  @State private keyboardOpen: boolean = false;
+  @Local private keyboardOpen: boolean = false;
   /** Held modifiers, applied to the next key that is sent. */
-  @State private modCtrl: boolean = false;
-  @State private modAlt: boolean = false;
-  @State private modShift: boolean = false;
+  @Local private modCtrl: boolean = false;
+  @Local private modAlt: boolean = false;
+  @Local private modShift: boolean = false;
   /**
    * The Windows/Command key.
    *
    * The core calls it "command" (VK_COMMAND); on a Windows peer it is the Windows key, on a Mac
    * the Command key. Same modifier either way, which is why one latch serves both.
    */
-  @State private modCmd: boolean = false;
+  @Local private modCmd: boolean = false;
   /** What the field currently holds, so only the difference is sent. */
-  @State private typed: string = '';
+  @Local private typed: string = '';
 
   // --- the peer's pointer -------------------------------------------------------------------
   //
@@ -677,22 +678,22 @@ export struct RemoteSessionPage {
   private cursorY: number = 0;
   private cursorKnown: boolean = false;
   /** The peer's desktop size, reported by the surface once it knows it. */
-  @State private displayWidth: number = 0;
-  @State private displayHeight: number = 0;
+  @Local private displayWidth: number = 0;
+  @Local private displayHeight: number = 0;
   /** This page's own size, which is what the desktop is fitted into. */
-  @State private surfaceW: number = 0;
-  @State private surfaceH: number = 0;
+  @Local private surfaceW: number = 0;
+  @Local private surfaceH: number = 0;
   /**
    * The system bars' heights, published by the ability.
    *
    * Only needed while the window is drawn edge to edge: the framework insets content on its own in a
    * normal window, and this page has to do it itself in a full-screen one.
    */
-  @StorageProp('statusBarInsetPx') statusBarInsetPx: number = 0;
-  @StorageProp('navIndicatorInsetPx') navIndicatorInsetPx: number = 0;
+  /** The window's avoid areas, px, from the shared V2 store EntryAbility publishes into. */
+  @Local private insets: WindowInsets = windowInsets();
   /** The system keyboard's height in px while it is up, published by the ability. */
   /** Bumped when the peer names its cursor's position, so the trace can re-seed. */
-  @State private pointerRevision: number = 0;
+  @Local private pointerRevision: number = 0;
   /** When `pointerRevision` was last bumped, so a stream of reports cannot rebuild the page. */
   private pointerSeedAtMs: number = 0;
   /** When a gesture last moved the pointer itself, so a lagging report does not fight it. */
@@ -715,7 +716,7 @@ export struct RemoteSessionPage {
   /** Whether the orientation has been asked for, so the device is not re-rotated every poll. */
   private orientationApplied: boolean = false;
   /** The window's current width band, which the bar narrows itself for. */
-  @State private breakpoint: Breakpoint = Breakpoint.Sm;
+  @Local private breakpoint: Breakpoint = Breakpoint.Sm;
   private stopObservingBreakpoint: () => void = () => {};
   /** Whether the input path's state has been written to the log yet. */
 
@@ -732,7 +733,7 @@ export struct RemoteSessionPage {
    * four of them means only the last ever opens and the rest are silently dead -- measured on
    * device, where the quality sheet was tapped, the state changed, and nothing appeared.
    */
-  @State private activeSheet: string = 'none';
+  @Local private activeSheet: string = 'none';
   /**
    * Whether the sheet is showing, kept apart from which sheet it is.
    *
@@ -746,15 +747,15 @@ export struct RemoteSessionPage {
    * Two values means the content stays mounted until the sheet has actually disappeared, and
    * `activeSheet` is cleared in onDisappear, once nothing is drawing it any more.
    */
-  @State private sheetOpen: boolean = false;
+  @Local private sheetOpen: boolean = false;
   /** The scale for the custom fit, as a percentage. */
-  @State private customScale: number = 100;
+  @Local private customScale: number = 100;
   /** The scale a pinch has reached, before it is written into `customScale` when the fingers leave. */
   private zoomLivePercent: number = 100;
   /** The pending write-down of a pinch that has stopped reporting, or -1. */
   private zoomCommitTimer: number = -1;
   /** Whether a pinch has just been told it is already at its smallest. */
-  @State private zoomHint: boolean = false;
+  @Local private zoomHint: boolean = false;
   /** The pending hide of that note, or -1. */
   private zoomHintTimer: number = -1;
   /** The display mode the renderer is known to be in, so it is only told when it changes. */
@@ -765,15 +766,15 @@ export struct RemoteSessionPage {
    * Arrives with the peer info rather than being asked for: the core is told the layout when the
    * session starts and passes it on as an event, and a peer can gain or lose a monitor mid-session.
    */
-  @State private displays: PeerDisplay[] = [];
+  @Local private displays: PeerDisplay[] = [];
   /**
    * The sizes the peer says its display can take.
    *
    * More than one is what makes the chooser worth showing: a peer that reports a single size has
    * nothing to choose between, and the official client hides it in exactly that case.
    */
-  @State private resolutions: PeerResolution[] = [];
-  @State private currentDisplay: number = 0;
+  @Local private resolutions: PeerResolution[] = [];
+  @Local private currentDisplay: number = 0;
   /**
    * Which display `displayWidth`/`displayHeight` describe.
    *
@@ -782,7 +783,7 @@ export struct RemoteSessionPage {
    */
   private displaySizeFor: number = -1;
   /** The peer's platform, which decides whether its own navigation keys are offered. */
-  @State private peerPlatform: string = '';
+  @Local private peerPlatform: string = '';
   /**
    * The codecs the peer can also be asked for, as the core names them.
    *
@@ -790,20 +791,20 @@ export struct RemoteSessionPage {
    * build of the core, and offering one it cannot decode would fail the session rather than the
    * choice.
    */
-  @State private codecs: string[] = [];
+  @Local private codecs: string[] = [];
   /** The codec preference in force. "auto" is the core's own default. */
-  @State private codec: string = 'auto';
+  @Local private codec: string = 'auto';
   /** Whether a drag moves the pointer relatively rather than pointing at a spot. */
-  @State private trackpad: boolean = false;
+  @Local private trackpad: boolean = false;
   /** What is being typed into the note sheet. */
-  @State private noteText: string = '';
+  @Local private noteText: string = '';
   /**
    * The peer's certificate fingerprint.
    *
    * Sent once when the session is established. Its only use on this side is to be copied and
    * compared out of band, which is how a user checks they are talking to the machine they think.
    */
-  @State private fingerprint: string = '';
+  @Local private fingerprint: string = '';
   /**
    * Whether the session is held in landscape.
    *
@@ -814,16 +815,16 @@ export struct RemoteSessionPage {
    * cannot. It stays switchable because a portrait desktop, or a user holding the phone flat, wants
    * the other answer.
    */
-  @State private landspace: boolean = true;
+  @Local private landspace: boolean = true;
 
   /** Which of the renderer's three fits is in use. See setDisplayMode. */
-  @State private displayMode: number = DISPLAY_FIT;
+  @Local private displayMode: number = DISPLAY_FIT;
   /** Whether the system bars are hidden. */
-  @State private fullscreen: boolean = false;
+  @Local private fullscreen: boolean = false;
   /** The quality name in force, and the custom pair when it is the one in use. */
-  @State private imageQuality: string = QUALITY_BALANCED;
-  @State private customQuality: number = QUALITY_DEFAULT;
-  @State private customFps: number = FPS_DEFAULT;
+  @Local private imageQuality: string = QUALITY_BALANCED;
+  @Local private customQuality: number = QUALITY_DEFAULT;
+  @Local private customFps: number = FPS_DEFAULT;
   /**
    * The options that change what the peer does, read from the core when the sheet opens.
    *
@@ -831,13 +832,13 @@ export struct RemoteSessionPage {
    * knows and a boolean -- and the sheet is built from the same list. The names are the original
    * client's, from otherDefaultSettings() in flutter/lib/common/widgets/setting_widgets.dart.
    */
-  @State private options: SessionOption[] = [];
-  @State private viewOnly: boolean = false;
+  @Local private options: SessionOption[] = [];
+  @Local private viewOnly: boolean = false;
   /** Whether the pointer is drawn enlarged. Read from the core alongside viewOnly. */
-  @State private zoomCursor: boolean = false;
+  @Local private zoomCursor: boolean = false;
   /** Whether the peer's own numbers are shown over the picture. */
-  @State private showQualityMonitor: boolean = false;
-  @State private stats: QualityStats = {
+  @Local private showQualityMonitor: boolean = false;
+  @Local private stats: QualityStats = {
     speed: '', fps: '', delay: '', codec: '', chroma: '', bitrate: ''
   };
 
@@ -2081,7 +2082,7 @@ export struct RemoteSessionPage {
   }
 
   /** Whether the bar was asked for by hand, and so must not time out. */
-  @State private chromePinned: boolean = true;
+  @Local private chromePinned: boolean = true;
 
   /**
    * Bring the chrome up, or take it away.
@@ -2107,18 +2108,18 @@ export struct RemoteSessionPage {
    * just the padding.
    */
   private topInset(): number {
-    if (this.statusBarInsetPx <= 0) {
+    if (this.insets.statusBarPx <= 0) {
       return 8;
     }
-    return this.getUIContext().px2vp(this.statusBarInsetPx) + 8;
+    return this.getUIContext().px2vp(this.insets.statusBarPx) + 8;
   }
 
   /** How far the page's own controls stop above the bottom edge, in vp. See topInset. */
   private bottomInset(): number {
-    if (this.navIndicatorInsetPx <= 0) {
+    if (this.insets.navIndicatorPx <= 0) {
       return 0;
     }
-    return this.getUIContext().px2vp(this.navIndicatorInsetPx);
+    return this.getUIContext().px2vp(this.insets.navIndicatorPx);
   }
 
 
@@ -2203,9 +2204,7 @@ export struct RemoteSessionPage {
    * path taken after the user has already been told the connection is gone and chosen to leave.
    */
   private requestClose(): void {
-    if (this.onDisconnect) {
-      this.onDisconnect();
-    }
+    this.onDisconnect();
   }
 
   /**
@@ -2397,9 +2396,7 @@ export struct RemoteSessionPage {
       secondaryButton: {
         value: $r('app.string.common_confirm'),
         action: () => {
-          if (this.onDisconnect) {
-            this.onDisconnect();
-          }
+          this.onDisconnect();
         }
       },
       cancel: () => {}
@@ -3933,9 +3930,7 @@ export struct RemoteSessionPage {
           chosen: false,
           action: () => {
             this.closeSheet();
-            if (this.onFileTransfer) {
-              this.onFileTransfer();
-            }
+            this.onFileTransfer();
           } },
         { key: 'paste-keys', icon: $r('sys.symbol.doc_text'), label: $r('app.string.action_paste_keystrokes'),
           chosen: false,
