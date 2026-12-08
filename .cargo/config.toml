@@ -59,8 +59,22 @@ rustflags = [
 # To build for the DevEco emulator instead of a device, add the same block for
 # x86_64-unknown-linux-ohos with --target=x86_64-linux-ohos (the emulator images are
 # x86_64; see hw.cpu.arch in
-# ~/AppData/Local/Huawei/Emulator/deployed/<device>/config.ini). It is not enabled here
-# because it is unverified: bindgen needs its own per-target clang arguments in addition
-# to this linker block, and neither is currently exercised by the build script.
+# ~/AppData/Local/Huawei/Emulator/deployed/<device>/config.ini).
+#
+# Enabled now, and exercised: build_bridge_x86_64.ps1 supplies the bindgen and C-compiler
+# variables this block cannot carry, and the resulting module was loaded on the DevEco
+# emulator. The libraries are the same three as for aarch64, cross-built for x86_64 (see
+# that script for where each comes from); libsodium keeps its own prefix so the two target
+# builds do not overwrite each other.
+[target.x86_64-unknown-linux-ohos]
+linker = "C:/ohos-ndk/llvm/bin/clang.exe"
+ar = "C:/ohos-ndk/llvm/bin/llvm-ar.exe"
+rustflags = [
+  "-C", "link-arg=--target=x86_64-linux-ohos",
+  "-C", "link-arg=--sysroot=C:/ohos-ndk/sysroot",
+  "-C", "link-arg=-D__MUSL__",
+  "-C", "rpath=no",
+  "-C", "link-arg=C:/ohos-libs/prefix-sodium-x86_64/lib/libsodium.a",
+]
 
 

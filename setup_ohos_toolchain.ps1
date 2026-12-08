@@ -98,12 +98,34 @@ if (Test-Path "$mingwBin\gcc.exe") {
     Select-Object -ExpandProperty href | Where-Object { $_ -notmatch '\.sig$' }
 
   # Exact names differ per build, so match by pattern and take the newest.
+  #
+  # The list is longer than "gcc plus binutils" because MSYS2 splits the compiler's runtime and
+  # private dependencies into separate packages, and a missing one does not fail here -- it fails
+  # later as a silent, message-less exit code when rustc first links a host build script:
+  #
+  #   * libwinpthread-1.dll, libgcc_s_seh-1.dll and libstdc++-6.dll used to be in gcc-libs. They
+  #     moved to their own packages (libwinpthread-git, libgcc, libstdc++), and today's gcc-libs is
+  #     a 2 KB metadata package -- installing it alone leaves gcc.exe failing with STATUS_DLL_NOT_FOUND
+  #     (0xC0000135) and no output at all.
+  #   * gcc builds cc1 against gmp/isl/mpc/mpfr, also separate packages.
+  #   * default-manifest.o comes from windows-default-manifest; without it every link ends with
+  #     "cannot find default-manifest.o".
+  #
+  # Checked on a clean Windows machine: with the old list, `gcc --version` already failed.
   $want = @(
     '^mingw-w64-x86_64-binutils-\d',
     '^mingw-w64-x86_64-gcc-\d',
     '^mingw-w64-x86_64-crt-\d',
     '^mingw-w64-x86_64-headers-\d',
     '^mingw-w64-x86_64-winpthreads-git-',
+    '^mingw-w64-x86_64-libwinpthread-git-',
+    '^mingw-w64-x86_64-libgcc-\d',
+    '^mingw-w64-x86_64-libstdc%2B%2B-\d',
+    '^mingw-w64-x86_64-gmp-\d',
+    '^mingw-w64-x86_64-isl-\d',
+    '^mingw-w64-x86_64-mpc-\d',
+    '^mingw-w64-x86_64-mpfr-\d',
+    '^mingw-w64-x86_64-windows-default-manifest-\d',
     '^mingw-w64-x86_64-gcc-libs-\d',
     '^mingw-w64-x86_64-libiconv-\d',
     '^mingw-w64-x86_64-gettext-runtime-\d',
@@ -136,6 +158,16 @@ fs.writeFileSync(process.argv[3], out);
     tar -xf $tar -C $mingwRoot
   }
   if (-not (Test-Path "$mingwBin\gcc.exe")) { throw "mingw install incomplete: no gcc.exe" }
+  # The driver is not the test: gcc.exe is shipped by the gcc package and runs only if the runtime
+  # packages above are present too. Check the DLLs the driver and cc1 load, so a partial install
+  # fails here with a name instead of later as a silent 0xC0000135 from a build-script link.
+  foreach ($dll in @('libwinpthread-1.dll', 'libgcc_s_seh-1.dll', 'libstdc++-6.dll',
+                     'libgmp-10.dll', 'libisl-23.dll', 'libmpc-3.dll', 'libmpfr-6.dll')) {
+    if (-not (Test-Path "$mingwBin\$dll")) { throw "mingw install incomplete: $dll missing" }
+  }
+  if (-not (Test-Path "$mingwRoot\mingw64\lib\default-manifest.o")) {
+    throw "mingw install incomplete: default-manifest.o missing"
+  }
   Ok "mingw installed"
 }
 

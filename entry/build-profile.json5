@@ -5,8 +5,13 @@
       "integratedHsp": true
     },
     "externalNativeOptions": {
+      // Both targets the project supports: a phone is arm64-v8a, the DevEco emulator is x86_64.
+      // hvigor packages whatever is actually present under entry/libs/<abi>/, so listing both does
+      // not make a device build carry an emulator library -- but leaving x86_64 out does silently
+      // strip an emulator build's core from the package.
       "abiFilters": [
-        "arm64-v8a"
+        "arm64-v8a",
+        "x86_64"
       ]
     }
   },
