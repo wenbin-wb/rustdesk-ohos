@@ -38,9 +38,9 @@ V1（旧）与 V2（新）两套状态管理**不能在同一组件内混用**�
 | `components/PeerCard.ets` | 8 | @Prop → @Param，`onConnect` → @Event | ✅ 已迁移 |
 | `components/RemoteCursor.ets` | 16 | 8 个 `@Prop @Watch('repaint')` 合并成一个 `@Monitor`；`feed` 普通成员改 `@Param`（V2 禁止父组件初始化普通成员） | ✅ 已迁移 |
 | `components/VideoSurface.ets` | 16 | 11 个父传回调 → @Event（`SurfaceLifecycle` 是普通类，其回调不加 @Event） | ✅ 已迁移 |
-| `components/RemoteTab.ets` | 19 | @State 12 / @Prop 6 / @Watch 2 | 待做 |
+| `components/RemoteTab.ets` | 19 | @State 12 / @Prop 4 / @Watch 2；`scroller` 普通成员→@Param | ✅ 已迁移 |
 | `components/AddressBookTab.ets` | 21 | 含 **4 个 @Link**（面板草稿值），要改成 @Param + @Event | 待做 |
-| `components/SettingsTab.ets` | 13 | @State 9 / @Prop 3 / @Watch 1 | 待做 |
+| `components/SettingsTab.ets` | 13 | @State 9 / @Prop 3 / @Watch 1；两个 @Prop 无初值 → `@Require @Param` | ✅ 已迁移 |
 | `pages/FileTransferPage.ets` | 20 | 含 **2 个 @StorageProp**（键盘/安全区高度） | 待做 |
 | `pages/RemoteSessionPage.ets` | 66 | 最大，61 个 @State；含 2 个 @StorageProp | 待做 |
 | `pages/Index.ets` | 42 | `@Entry`，41 个 @State，三个弹窗状态都在这里 | 待做 |
@@ -63,6 +63,10 @@ V1（旧）与 V2（新）两套状态管理**不能在同一组件内混用**�
 2. **V2 里普通成员（无装饰器）不能由父组件初始化**，会报 10905324；父传的非回调对象要写成
    `@Param`（例如 RemoteCursor 的 `feed`）。回调成员一律 `@Event`。
 3. `@Local private` 可用（保留 private 与默认值）；`@Param` 允许本地默认值且只读。
+4. **V2 父组件同样不能初始化 V2 子组件的普通成员**（V1 父可以，是兼容路径）：PeerCard 的
+   `tagColors` / `menuItems` 在 RemoteTab 迁到 V2 后立刻报 10905324，已改 `@Param`。
+5. `@Monitor` 是异步合批触发，`@Watch` 是同步；回调里不要写依赖"同帧内已更新完成"的逻辑
+   （本仓两个用法都是"重新读一遍状态"，无差异）。
 
 ## 已知风险
 

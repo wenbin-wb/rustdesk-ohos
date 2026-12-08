@@ -104,13 +104,13 @@ export struct PeerCard {
    * A plain member rather than a @Prop: the tags that carry colours arrive with the address book
    * and change with it, and a reload replaces the rows anyway.
    */
-  tagColors: Record<string, string> = {};
+  @Param tagColors: Record<string, string> = {};
 
   /**
    * The trailing menu. The control is drawn only when there is something to put in it, so the home
    * page's rows, which have no per-device actions, do not carry a menu that opens onto nothing.
    */
-  menuItems: MenuElement[] = [];
+  @Param menuItems: MenuElement[] = [];
 
   /**
    * The row as one sentence, for a screen reader.

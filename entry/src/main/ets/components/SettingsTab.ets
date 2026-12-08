@@ -73,32 +73,32 @@ function isOptionOn(stored: string): boolean {
   return stored === 'Y' || stored === 'true';
 }
 
-@Component
+@ComponentV2
 export struct SettingsTab {
-  @Prop userProfile: UserProfile;
+  @Require @Param userProfile: UserProfile;
   /** Shown for the current rendezvous/relay server. */
-  @Prop serverLabel: ResourceStr;
+  @Require @Param serverLabel: ResourceStr;
 
-  onLogin: () => void = () => {};
-  onLogout: () => void = () => {};
-  onOpenServerSettings: () => void = () => {};
+  @Event onLogin: () => void = () => {};
+  @Event onLogout: () => void = () => {};
+  @Event onOpenServerSettings: () => void = () => {};
 
   /**
    * Bumped by the page when the server configuration changes.
    *
    * This tab's rows read the core in aboutToAppear, and a TabContent never runs that again -- so
-   * saving a new server left the API server row showing the one the app launched with. Watched
+   * saving a new server left the API server row showing the one the app launched with. Monitored
    * rather than re-read on every frame: the read is a synchronous native call.
    */
-  @Prop @Watch('onServerChanged') serverRevision: number = 0;
+  @Param serverRevision: number = 0;
 
-  @State private coreVersion: string = '';
-  @State private bridgeVersion: string = '';
-  @State private buildDate: string = '';
-  @State private apiServer: string = '';
+  @Local private coreVersion: string = '';
+  @Local private bridgeVersion: string = '';
+  @Local private buildDate: string = '';
+  @Local private apiServer: string = '';
 
   /** The theme in force, as a {@link ThemeChoice}. */
-  @State private themeChoice: number = ThemeChoice.System;
+  @Local private themeChoice: number = ThemeChoice.System;
   /**
    * Which sheet this page has open, or empty for none.
    *
@@ -107,9 +107,9 @@ export struct SettingsTab {
    * Measured in this app once already, on the shell's overflow menu, which is why that one keeps
    * a single boolean plus a kind.
    */
-  @State private openSheet: string = '';
+  @Local private openSheet: string = '';
   /** The quality a new session starts at, as the core stores it. */
-  @State private imageQuality: string = QUALITY_BALANCED;
+  @Local private imageQuality: string = QUALITY_BALANCED;
 
   /**
    * The two session preferences that outlive a session.
@@ -118,8 +118,8 @@ export struct SettingsTab {
    * this one read and write the same keys, so the two screens cannot disagree, and a choice made
    * here is in force for the next connection without being re-applied.
    */
-  @State private clipboardOff: boolean = false;
-  @State private lockAfterEnd: boolean = false;
+  @Local private clipboardOff: boolean = false;
+  @Local private lockAfterEnd: boolean = false;
 
   /** The scroller this page's Scroll uses; the shell binds it to the title bar's scroll effect. */
   scroller: Scroller = new Scroller();
@@ -129,8 +129,14 @@ export struct SettingsTab {
     this.loadPreferences();
   }
 
-  /** The server configuration changed; re-read what came from the core. */
-  onServerChanged(): void {
+  /**
+   * The server configuration changed; re-read what came from the core.
+   *
+   * `monitor` is unused on purpose: the re-read takes the current values, it does not need the
+   * before/after pair.
+   */
+  @Monitor('serverRevision')
+  onServerChanged(monitor: IMonitor): void {
     if (this.serverRevision > 0) {
       this.loadCoreFacts();
     }

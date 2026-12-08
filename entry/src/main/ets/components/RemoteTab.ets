@@ -82,22 +82,22 @@ function splitIds(csv: string | undefined): string[] {
   return out;
 }
 
-@Component
+@ComponentV2
 export struct RemoteTab {
   /** Called when the user asks to connect to `targetId`. */
-  onConnect: (targetId: string) => void = () => {};
+  @Event onConnect: (targetId: string) => void = () => {};
   /** Called to open the server settings dialog. */
-  onOpenServerSettings: () => void = () => {};
+  @Event onOpenServerSettings: () => void = () => {};
 
-  @State private remoteIdInput: string = '';
+  @Local private remoteIdInput: string = '';
   /** Whether the ID scanner is up. */
-  @State private scanning: boolean = false;
-  @State private myId: string = '';
-  @State private connectionStatus: ResourceStr = $r('app.string.status_ready');
+  @Local private scanning: boolean = false;
+  @Local private myId: string = '';
+  @Local private connectionStatus: ResourceStr = $r('app.string.status_ready');
   /** Whether the line above is the "opening the session" message, so it can be taken back. */
   private connecting: boolean = false;
-  @State private subTab: number = 0;
-  @State private recentDevices: StoredPeer[] = [];
+  @Local private subTab: number = 0;
+  @Local private recentDevices: StoredPeer[] = [];
 
   /**
    * The account's address book, read alongside the recent list.
@@ -106,7 +106,7 @@ export struct RemoteTab {
    * so the same machine read as a number here and as its own name in the devices tab. Read once
    * with the list rather than per row: a row builder runs on every frame of a scroll.
    */
-  @State private addressBook: AddressBook = {};
+  @Local private addressBook: AddressBook = {};
 
   /** Whether the device-ID code is on screen. */
 
@@ -117,7 +117,7 @@ export struct RemoteTab {
    * core: a peer that announces itself a second after the tab opens should appear without the
    * user having to leave and come back.
    */
-  @State private lanPeers: LanPeer[] = [];
+  @Local private lanPeers: LanPeer[] = [];
   private lanTimerId: number = -1;
 
   /**
@@ -126,10 +126,10 @@ export struct RemoteTab {
    * This tab loads once, in aboutToAppear, and a TabContent stays alive after it has been
    * shown, so without this the recent list would keep showing its first-build contents.
    */
-  @Prop @Watch('onPeersChanged') peersRevision: number = 0;
+  @Param peersRevision: number = 0;
 
   /** Called after a device is removed, so the page can tell the address book to reload. */
-  onPeerRemoved: () => void = () => {};
+  @Event onPeerRemoved: () => void = () => {};
 
   /**
    * Room at the top of the list for the large title, and at the bottom for the floating bar.
@@ -139,15 +139,16 @@ export struct RemoteTab {
    * its cards scroll under the title bar and past the floating bar, which is what their
    * transparency and blur are for.
    */
-  @Prop contentTopInset: number = 0;
-  @Prop contentBottomInset: number = 0;
+  @Param contentTopInset: number = 0;
+  @Param contentBottomInset: number = 0;
   /**
    * The list's scroller, so the shell's title bar can follow it.
    *
-   * A plain member, not a @Prop: it is a handle the page creates once and this component only hands
-   * to the List. A @Prop would copy it, and the copy would scroll a list the title bar never sees.
+   * A @Param, not a plain member: V2 does not let the page initialize a plain member. Not a @Prop
+   * either -- a @Prop would copy the handle, and the copy would scroll a list the title bar never
+   * sees, whereas a @Param hands over the page's own object.
    */
-  scroller: Scroller = new Scroller();
+  @Param scroller: Scroller = new Scroller();
 
   /**
    * Incremented by the page once a connection attempt is over.
@@ -161,7 +162,7 @@ export struct RemoteTab {
    * the right place to restate a diagnosis it did not make. What it needs to know is only that the
    * attempt has ended, so the line can stop claiming it is still going.
    */
-  @Prop @Watch('onAttemptFinished') attemptRevision: number = 0;
+  @Param attemptRevision: number = 0;
 
   /**
    * Which listed devices the server says are reachable.
@@ -174,7 +175,7 @@ export struct RemoteTab {
    * rendezvous server about any id, and the address book has used it all along. Two lists of the
    * same devices, one with dots and one without, read as two different kinds of list.
    */
-  @State private online: Record<string, boolean> = {};
+  @Local private online: Record<string, boolean> = {};
   private onlineTimerId: number = -1;
   /** Re-reads the device ID until the core answers; see loadDeviceIdentity. */
   private idRetryTimer: number = -1;
@@ -189,9 +190,9 @@ export struct RemoteTab {
    * and belongs in the controller's builder (see Index.serverSettingsDialogController for what
    * nesting it inside a struct of our own does on a device), so the page owns what the field edits.
    */
-  @State private editTitle: ResourceStr = '';
-  @State private editHint: ResourceStr = '';
-  @State private editValue: string = '';
+  @Local private editTitle: ResourceStr = '';
+  @Local private editHint: ResourceStr = '';
+  @Local private editValue: string = '';
 
   aboutToAppear(): void {
     this.loadDeviceIdentity();
@@ -303,7 +304,8 @@ export struct RemoteTab {
     }
   }
 
-  onPeersChanged(): void {
+  @Monitor('peersRevision')
+  onPeersChanged(monitor: IMonitor): void {
     this.loadPeers();
   }
 
@@ -313,7 +315,8 @@ export struct RemoteTab {
    * Only the in-progress line is cleared. If the card is showing an error of its own -- an invalid
    * id, the user's own id -- that is still true and stays.
    */
-  onAttemptFinished(): void {
+  @Monitor('attemptRevision')
+  onAttemptFinished(monitor: IMonitor): void {
     // A flag rather than comparing the text: `$r(...)` builds a fresh object on every call, so an
     // identity test against the resource would always answer "no". What is being tracked is not
     // which message is showing but whether one is still claiming the attempt is under way.
