@@ -261,6 +261,10 @@
 
 
 > **说明**：`RemoteSessionPage.ets` / `ServerSettingsDialog.ets` / `ConfigStorage.ets` 携带**本次会话之前就存在的未提交改动**（上个 agent 遗留）。因 P3 构建依赖它们，随本次提交一并入库。
+>
+> 历史注记（2026-12-08）：`ServerSettingsDialog.ets` 已在「官方组件替换」收尾时删除 ——
+> `CustomContentDialog` 本身是 `@CustomDialog`，必须直接做弹窗控制器的 builder；该文件的
+> 校验规则移到 `common/ServerConfigRules.ets`，界面并入 `pages/Index.ets`。
 
 ### P4 · 控制端核心链路
 

@@ -16,11 +16,16 @@
 # Prerequisites, all one-time and none of them shipped in the repository:
 #   * rustup target add x86_64-unknown-linux-ohos
 #   * C:\ohos-ndk                      junction to <DevEco>\sdk\default\openharmony\native
-#   * omitting opus   -> C:\ohos-libs\prefix\lib\libopus.a          (cmake, OHOS_ARCH=x86_64)
+#   * omitting opus   -> C:\ohos-libs\prefix-opus-x86_64\lib\libopus.a   (cmake, OHOS_ARCH=x86_64)
 #   * omitting sodium -> C:\ohos-libs\prefix-sodium-x86_64\lib\libsodium.a
 #   * omitting openssl -> a prebuilt x86_64 prelude from ohos-rs/ohos-openssl
-#   * C:\ohos-vcpkg-root\installed\x86_64-linux -> the opus prefix, for magnum-opus
+#   * C:\ohos-vcpkg-root\installed\x64-linux -> the x86_64 opus prefix (see below; the name is
+#     x64-linux, not x86_64-linux -- magnum-opus renames the arch)
 #
+# The opus prefix is deliberately separate from the aarch64 one (`ohos-libs\prefix`): the two
+# archives are different formats, and a shared directory means whichever target was built last wins
+# -- an arm64 build then links x86_64 opus and fails at link time, which is exactly what happened
+# on this machine before the split.
 # Usage (from the repository root):
 #   pwsh -File build_bridge_x86_64.ps1 [-DeployOnly] [-OpenSslDir <dir>]
 #
@@ -46,6 +51,14 @@ $llvm    = "$NdkLink\llvm\bin"
 $sysroot = "$NdkLink\sysroot"
 $mingw   = "$env:USERPROFILE\mingw-tools\mingw64\bin"
 $ohosLibs = "C:\ohos-libs"
+# The x86_64 opus prefix, kept apart from aarch64's `prefix`; see the note at the top.
+$opusPrefix = "$ohosLibs\prefix-opus-x86_64"
+# magnum-opus spells x86_64 as "x64" when it builds $VCPKG_ROOT/installed/<arch>-<os>, so the
+# junction it actually looks for is x64-linux. Created here rather than assumed: a missing one
+# fails inside that build script with an opus header not found, which reads like a missing package
+# rather than a missing junction.
+$vcpkgRoot = "C:\ohos-vcpkg-root"
+$vcpkgLink = "$vcpkgRoot\installed\x64-linux"
 
 if (-not (Test-Path "$llvm\clang.exe")) {
   Write-Host "Missing $NdkLink (junction to the DevEco OHOS NDK)." -ForegroundColor Red
@@ -78,11 +91,20 @@ if (-not $DeployOnly) {
   $env:BINDGEN_EXTRA_CLANG_ARGS_x86_64_unknown_linux_ohos = $bindgenArgs
   $env:BINDGEN_EXTRA_CLANG_ARGS = $bindgenArgs
 
-  # magnum-opus resolves libopus through $VCPKG_ROOT/installed/<arch>-<os>; on this target that
-  # is x86_64-linux, which setup points at the cross-built opus prefix.
-  $env:VCPKG_ROOT = "C:\ohos-vcpkg-root"
+  # magnum-opus resolves libopus through $VCPKG_ROOT/installed/<arch>-<os>; for this target the
+  # arch is written x64, so the junction it needs is installed\x64-linux (created above the build).
+  if (-not (Test-Path "$opusPrefix\lib\libopus.a")) {
+    Write-Host "Missing the x86_64 libopus archive at $opusPrefix\lib\libopus.a" -ForegroundColor Red
+    Write-Host "Build it with cmake -DOHOS_ARCH=x86_64 and install to that prefix." -ForegroundColor Red
+    exit 1
+  }
+  New-Item -ItemType Directory -Force -Path "$vcpkgRoot\installed" | Out-Null
+  if (-not (Test-Path $vcpkgLink)) {
+    New-Item -ItemType Junction -Path $vcpkgLink -Target $opusPrefix | Out-Null
+  }
+  $env:VCPKG_ROOT = $vcpkgRoot
   if (Test-Path "$mingw\pkgconf.exe") { $env:PKG_CONFIG = "$mingw\pkgconf.exe" }
-  if (Test-Path "$ohosLibs\prefix\lib\pkgconfig") { $env:PKG_CONFIG_PATH = "$ohosLibs\prefix\lib\pkgconfig" }
+  if (Test-Path "$opusPrefix\lib\pkgconfig") { $env:PKG_CONFIG_PATH = "$opusPrefix\lib\pkgconfig" }
   $env:PKG_CONFIG_ALLOW_CROSS = "1"
 
   # C/C++ cross compiler and archiver for the target (build scripts pick these up through cc-rs).

@@ -157,18 +157,32 @@ fs.writeFileSync(process.argv[3], out);
     }
     tar -xf $tar -C $mingwRoot
   }
-  if (-not (Test-Path "$mingwBin\gcc.exe")) { throw "mingw install incomplete: no gcc.exe" }
-  # The driver is not the test: gcc.exe is shipped by the gcc package and runs only if the runtime
-  # packages above are present too. Check the DLLs the driver and cc1 load, so a partial install
-  # fails here with a name instead of later as a silent 0xC0000135 from a build-script link.
-  foreach ($dll in @('libwinpthread-1.dll', 'libgcc_s_seh-1.dll', 'libstdc++-6.dll',
-                     'libgmp-10.dll', 'libisl-23.dll', 'libmpc-3.dll', 'libmpfr-6.dll')) {
-    if (-not (Test-Path "$mingwBin\$dll")) { throw "mingw install incomplete: $dll missing" }
+  Ok "mingw installed"
+}
+
+# Checked on every run, not only when installing.
+#
+# The failure this catches is "gcc.exe is there but its runtime is not" -- exactly what the stale
+# package list above produced -- and that state skipped the old in-place check entirely, then went
+# on to fail as a silent 0xC0000135 from a host link. Asking gcc itself is the real assertion; the
+# DLL names are there to say which package is missing when it fails. The compiler's private
+# dependencies are versioned (libisl-23.dll today), so they are matched by pattern.
+if (Test-Path "$mingwBin\gcc.exe") {
+  $dllPatterns = @(
+    'libwinpthread-1.dll', 'libgcc_s_seh-1.dll', 'libstdc++-6.dll',
+    'libgmp-*.dll', 'libisl-*.dll', 'libmpc-*.dll', 'libmpfr-*.dll'
+  )
+  foreach ($pattern in $dllPatterns) {
+    if (-not (Get-ChildItem "$mingwBin\$pattern" -ErrorAction SilentlyContinue)) {
+      throw "mingw install incomplete: no $pattern in $mingwBin"
+    }
   }
   if (-not (Test-Path "$mingwRoot\mingw64\lib\default-manifest.o")) {
-    throw "mingw install incomplete: default-manifest.o missing"
+    throw "mingw install incomplete: default-manifest.o missing (windows-default-manifest)"
   }
-  Ok "mingw installed"
+  & "$mingwBin\gcc.exe" --version > $null 2>&1
+  if ($LASTEXITCODE -ne 0) { throw "mingw gcc does not run (exit $LASTEXITCODE); the runtime packages are missing" }
+  Ok "mingw usable ($((& "$mingwBin\gcc.exe" -dumpversion)))"
 }
 
 # ---------------------------------------------------------------------------

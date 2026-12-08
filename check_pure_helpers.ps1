@@ -32,8 +32,8 @@ function Check([string]$name, [scriptblock]$test) {
 # The helpers are ArkTS, which is TypeScript: the bodies are plain enough to run here, so the checks
 # read the source and assert on it directly. That keeps this file from owning a second copy of the
 # logic, which is the one thing that would make it useless.
-$peerId = Get-Content -Raw (Join-Path $common "PeerId.ets")
-$errors = Get-Content -Raw (Join-Path $common "errors.ets")
+$peerId = Get-Content -Raw -Encoding UTF8 (Join-Path $common "PeerId.ets")
+$errors = Get-Content -Raw -Encoding UTF8 (Join-Path $common "errors.ets")
 
 Write-Host "PeerId.ets"
 Check "idKey strips grouping whitespace" { $peerId.Contains('return id.replace(/\s+/g, '''');') }
@@ -57,7 +57,7 @@ Check "messageOf stringifies only non-Error values" {
   # out: there, a plain object's enumerable fields are the whole description, while an Error's are
   # not enumerable at all. The call must come after both the `instanceof Error` test and the
   # `[object Object]` test that decides it is worth trying.
-  $text = Get-Content -Raw (Join-Path $common "errors.ets")
+  $text = Get-Content -Raw -Encoding UTF8 (Join-Path $common "errors.ets")
   $call = $text.IndexOf('JSON.stringify(e)')
   $guard = $text.IndexOf('instanceof Error')
   $guardForObject = $text.IndexOf('[object Object]')
@@ -79,8 +79,8 @@ if ($bad) {
 
 # Resources: no key may exist on one side of a locale and not the other.
 Write-Host "locale parity"
-$base = (Get-Content -Raw (Join-Path $here "entry\src\main\resources\base\element\string.json") | ConvertFrom-Json).string
-$en = (Get-Content -Raw (Join-Path $here "entry\src\main\resources\en_US\element\string.json") | ConvertFrom-Json).string
+$base = (Get-Content -Raw -Encoding UTF8 (Join-Path $here "entry\src\main\resources\base\element\string.json") | ConvertFrom-Json).string
+$en = (Get-Content -Raw -Encoding UTF8 (Join-Path $here "entry\src\main\resources\en_US\element\string.json") | ConvertFrom-Json).string
 Check "base and en_US have the same key set" {
   $a = ($base | ForEach-Object { $_.name } | Sort-Object) -join ','
   $b = ($en | ForEach-Object { $_.name } | Sort-Object) -join ','
@@ -94,8 +94,8 @@ Check "base and en_US have the same key set" {
 # because CustomContentDialog is itself a @CustomDialog and has to be the dialog controller's
 # builder -- so the dialog belongs to the page, and only the pure half is left in a file of its own.
 Write-Host "server address rules"
-$rules = Get-Content -Raw (Join-Path $here "entry\src\main\ets\common\ServerConfigRules.ets")
-$index = Get-Content -Raw (Join-Path $here "entry\src\main\ets\pages\Index.ets")
+$rules = Get-Content -Raw -Encoding UTF8 (Join-Path $here "entry\src\main\ets\common\ServerConfigRules.ets")
+$index = Get-Content -Raw -Encoding UTF8 (Join-Path $here "entry\src\main\ets\pages\Index.ets")
 
 function Test-Host([string]$v) {
   if ($v -match '\s') { return $false }
