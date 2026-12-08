@@ -5,6 +5,7 @@
  */
 import { login as accountLogin, LoginStep } from '../platform/AccountService';
 import { UserProfile } from '../platform/ConfigStorage';
+import { CustomContentDialog } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { messageOf } from '../common/errors';
 
@@ -126,28 +127,63 @@ export struct LoginDialog {
   }
 
   build() {
-    Column({ space: $r('app.float.space_lg') }) {
-      Row() {
-        Text($r('app.string.dialog_login_title'))
-          .fontSize($r('app.float.font_subtitle'))
-          .fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.text_title'))
-        Blank()
-        Button($r('app.string.common_close'))
-          .fontSize($r('app.float.font_caption'))
-          .fontColor($r('app.color.text_secondary'))
-          .backgroundColor(Color.Transparent)
-          .onClick(() => {
+    // The platform's content dialog: title, content area, button row. The hand-built column had
+    // its own title row, close button, surface and corner; all four come with the component.
+    //
+    // The submit button's label follows the state -- "signing in", "submit code", "sign in" --
+    // which a static button list cannot express on its own. It can here because the value is read
+    // when this component is built, and `isLoading` / `stepKind` are @State on it: a change to
+    // either rebuilds it.
+    CustomContentDialog({
+      controller: this.controller,
+      primaryTitle: $r('app.string.dialog_login_title'),
+      secondaryTitle: $r('app.string.dialog_login_hint'),
+      contentBuilder: () => {
+        this.buildContent()
+      },
+      buttons: [
+        {
+          value: $r('app.string.common_cancel'),
+          action: () => {
             this.controller.close();
-          })
-      }
-      .width('100%')
+          }
+        },
+        {
+          value: this.submitLabel(),
+          buttonStyle: ButtonStyleMode.EMPHASIZED,
+          action: () => {
+            this.doLogin();
+          }
+        }
+      ]
+    })
+  }
 
-      Text($r('app.string.dialog_login_hint'))
-        .fontSize($r('app.float.font_caption'))
-        .fontColor($r('app.color.text_hint'))
-        .width('100%')
+  /**
+   * What the submit button says, which depends on where the dialog is.
+   *
+   * `isLoading` is checked first: while a request is in flight the label is what tells the user
+   * the tap was heard. There is no way to disable this button -- ButtonOptions carries no
+   * `enabled` -- so `doLogin` refuses a second call itself.
+   */
+  private submitLabel(): ResourceStr {
+    if (this.isLoading) {
+      return $r('app.string.dialog_login_submitting');
+    }
+    return this.stepKind.length > 0
+      ? $r('app.string.login_code_submit')
+      : $r('app.string.dialog_login_submit');
+  }
 
+  /**
+   * The fields, and the line under them that says what went wrong -- or what the server wants.
+   *
+   * The second step replaces the password pair with a single code field on purpose: the password
+   * has been accepted, and retyping it would make the server treat the call as a first step again.
+   */
+  @Builder
+  private buildContent() {
+    Column({ space: $r('app.float.space_md') }) {
       if (this.stepKind.length === 0) {
         Column({ space: $r('app.float.space_md') }) {
           this.field($r('app.string.dialog_login_account'),
@@ -159,8 +195,6 @@ export struct LoginDialog {
         }
         .width('100%')
       } else {
-        // The second step: only the code. The password fields are gone on purpose -- it has been
-        // accepted, and retyping it would make the server treat the call as a first step again.
         Column({ space: $r('app.float.space_md') }) {
           Text(this.stepKind === 'tfa'
             ? $r('app.string.login_tfa_title')
@@ -188,26 +222,8 @@ export struct LoginDialog {
           .fontColor($r('app.color.text_secondary'))
           .width('100%')
       }
-
-      Button(this.isLoading
-        ? $r('app.string.dialog_login_submitting')
-        : (this.stepKind.length > 0 ? $r('app.string.login_code_submit')
-          : $r('app.string.dialog_login_submit')))
-        .width('100%')
-        .height($r('app.float.control_height'))
-        .fontSize($r('app.float.font_body'))
-        .fontWeight(FontWeight.Medium)
-        .backgroundColor($r('app.color.brand'))
-        .fontColor($r('app.color.on_brand'))
-        .borderRadius($r('app.float.radius_control'))
-        .enabled(!this.isLoading)
-        .onClick(() => {
-          this.doLogin();
-        })
     }
-    .width('92%')
-    .padding($r('app.float.space_lg'))
-    .backgroundColor($r('app.color.dialog_bg'))
-    .borderRadius($r('app.float.radius_card'))
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
   }
 }
