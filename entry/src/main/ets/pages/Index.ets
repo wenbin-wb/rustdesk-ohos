@@ -359,12 +359,6 @@ struct Index {
           }
         },
         {
-          value: $r('app.string.dialog_server_test'),
-          action: () => {
-            this.testServerConnection();
-          }
-        },
-        {
           value: $r('app.string.dialog_server_save'),
           buttonStyle: ButtonStyleMode.EMPHASIZED,
           action: () => {
@@ -818,6 +812,9 @@ struct Index {
       this.serverStatusMsg = problem;
       this.serverHasStatus = true;
       this.serverSaving = false;
+      // Said out loud too: the dialog closes on any button press, so a line drawn inside it is gone
+      // before it can be read. The toast is the only part of this that survives the close.
+      this.getUIContext().getPromptAction().showToast({ message: problem });
       return;
     }
     try {
@@ -836,6 +833,10 @@ struct Index {
       hilog.error(DOMAIN, TAG, 'could not save the server configuration: %{public}s', messageOf(e));
       this.serverStatusMsg = $r('app.string.settings_save_failed');
       this.serverHasStatus = true;
+      // As above: the dialog is already closing, so the toast is what the user can still see.
+      this.getUIContext().getPromptAction().showToast({
+        message: $r('app.string.settings_save_failed')
+      });
     } finally {
       // Cleared on every path: a closed dialog keeps the page alive, and a stuck flag would make the
       // next open unable to save.
@@ -963,12 +964,23 @@ struct Index {
         .accessibilityGroup(true)
       }
 
-      if (this.serverTesting) {
-        Text($r('app.string.dialog_server_testing'))
-          .fontSize($r('app.float.font_caption'))
-          .fontColor($r('app.color.text_secondary'))
-          .width('100%')
-      }
+      // The reachability test is a Button in the content, not one of the dialog's buttons.
+      //
+      // A CustomContentDialog button dismisses the dialog as soon as its action returns, so the
+      // result line had nowhere to live: tapping 测试连接 closed the dialog with the answer never
+      // drawn. A Button in the content dismisses nothing, which is what a test with a result needs.
+      Button(this.serverTesting
+        ? $r('app.string.dialog_server_testing')
+        : $r('app.string.dialog_server_test'))
+        .width('100%')
+        .height($r('app.float.field_height'))
+        .fontSize($r('app.float.font_body'))
+        .fontColor($r('app.color.brand_text'))
+        .backgroundColor($r('app.color.bg_subtle'))
+        .borderRadius($r('app.float.radius_control'))
+        .onClick(() => {
+          this.testServerConnection();
+        })
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
@@ -995,6 +1007,12 @@ struct Index {
   private loginFail(message: ResourceStr): void {
     this.loginErrorMsg = message;
     this.loginHasError = true;
+    // Said out loud as well, because the dialog closes on any button press.
+    //
+    // CustomContentDialog's buttons always dismiss the dialog once the action returns, so a line
+    // drawn inside it is gone before it can be read: "请输入账号或邮箱" was never seen by anyone.
+    // A toast outlives the dialog, which is the only place a rejection can be shown from here.
+    this.getUIContext().getPromptAction().showToast({ message: message });
   }
 
   /**
