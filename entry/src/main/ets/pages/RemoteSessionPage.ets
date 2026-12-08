@@ -2454,8 +2454,11 @@ export struct RemoteSessionPage {
         .width(HANDLE_W_VP)
         .height(HANDLE_H_VP)
         .borderRadius({ topLeft: HANDLE_W_VP, bottomLeft: HANDLE_W_VP })
-        .backgroundColor($r('app.color.bg_card'))
-        .opacity(0.75)
+        // Same glass as the bar it belongs to: a translucent surface with the system blur behind
+        // it, so the desktop shows through instead of a solid tab sitting on the picture.
+        .backgroundColor($r('app.color.surface_glass'))
+        .backgroundBlurStyle(BlurStyle.COMPONENT_THIN)
+        .opacity(0.85)
         .position({
           x: this.surfaceW - HANDLE_W_VP,
           y: (this.surfaceH - HANDLE_H_VP) / 2
@@ -2721,9 +2724,18 @@ export struct RemoteSessionPage {
           })
         }
         .width('100%')
-        .backgroundColor($r('app.color.bg_card'))
+        // Frosted, not painted: a translucent surface with the system's own blur behind it, so the
+        // desktop under the bar shows through and the bar reads as glass laid over the picture
+        // rather than a white slab on it. The point-light feathering on top is the same material
+        // the floating controls already use.
+        //
+        // (The full immersive system material — `.systemMaterial` with `uiMaterial` — is the
+        // platform's newer effect, but the SDK restricts it to dialogs, sliders/toggles/selects and
+        // the Navigation/Tabs chrome; an arbitrary row on a page is explicitly out of scope. For a
+        // surface like this the official effect is backgroundBlurStyle, which is what this is.)
+        .backgroundColor($r('app.color.surface_glass'))
+        .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
         .borderRadius($r('app.float.radius_pill'))
-        // The system's feathered edge, so the bar reads as a surface above the picture.
         .visualEffect(SessionEffects.panelEdge())
       }
       .width('100%')
@@ -2750,8 +2762,13 @@ export struct RemoteSessionPage {
       .enabled(this.chromeVisible)
       .hitTestBehavior(this.chromeVisible ? HitTestMode.Default : HitTestMode.None)
 
-      // Leaving, last so that nothing covers it -- see buildEndControl.
-      this.buildEndControl()
+      // Leaving: shown and hidden with the bar, not pinned to the screen.
+      //
+      // A permanent red button in the corner is a permanent "you could leave" banner over the
+      // desktop the user is working on. It belongs to the chrome it came with.
+      if (this.chromeVisible) {
+        this.buildEndControl()
+      }
 
       // The handle, last so that nothing is over it -- see buildHandle.
       this.buildHandle()
@@ -3529,8 +3546,14 @@ export struct RemoteSessionPage {
             }
           }
           .width('100%')
-          .height($r('app.float.field_height'))
+          .height($r('app.float.row_height'))
           .padding({ left: 16, right: 16 })
+          // Each row is its own card on the page-coloured sheet, which is how the platform's own
+          // settings lists read. Flat text rows on a white sheet looked like a dense paragraph:
+          // nothing told the eye where one command ended and the next began.
+          .backgroundColor($r('app.color.bg_card'))
+          .borderRadius($r('app.float.radius_control'))
+          .margin({ left: 16, right: 16, bottom: $r('app.float.space_sm') })
           .onClick(() => {
             row.action();
           })
@@ -3538,6 +3561,9 @@ export struct RemoteSessionPage {
       }, (row: ChoiceRow) => row.key)
     }
     .width('100%')
+    // The sheet's own background: a grouped-list page colour, so the white rows above have an
+    // edge to sit against.
+    .backgroundColor($r('app.color.bg_page'))
     .scrollBar(BarState.Auto)
   }
 

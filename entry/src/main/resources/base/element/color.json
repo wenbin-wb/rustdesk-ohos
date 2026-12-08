@@ -10,6 +10,7 @@
     { "name": "bg_card", "value": "#FFFFFF" },
     { "name": "bg_subtle", "value": "#F1F3F5" },
     { "name": "bg_video", "value": "#000000" },
+    { "name": "surface_glass", "value": "#CCFFFFFF" },
 
     { "name": "text_title", "value": "#182431" },
     { "name": "text_body", "value": "#182431" },

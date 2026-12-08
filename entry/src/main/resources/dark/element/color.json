@@ -6,6 +6,7 @@
     { "name": "on_brand", "value": "#FFFFFF" },
     { "name": "bg_page", "value": "#000000" },
     { "name": "bg_card", "value": "#1A1A1A" },
+    { "name": "surface_glass", "value": "#CC1A1A1A" },
     { "name": "bg_subtle", "value": "#141414" },
     { "name": "bg_video", "value": "#000000" },
     { "name": "text_title", "value": "#E5E5E5" },
