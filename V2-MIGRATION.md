@@ -1,0 +1,75 @@
+# V1 → V2 状态管理迁移
+
+用户要求：项目里还在用 V1 状态管理的地方**全部升级到 V2**，新项目不考虑旧版本兼容。
+本文件记录规则、清单、顺序与进度，迁移按"一次一页、每页上机验证后再提交"推进。
+
+## 为什么要整
+
+V1（旧）与 V2（新）两套状态管理**不能在同一组件内混用**。当前项目除了新写的
+`SessionBar`（`ToolBarV2` 封装，V2）之外，其余 10 个组件/页面全是 V1；混用的直接后果是
+同一屏里两套状态机制并存，行为边界难判断（例如工具栏 `activatedIndex` 高亮不亮，
+一开始怀疑是 V1→V2 传值不同步）。
+
+**更正**：查过官方文档（V1/V2 混用指导、@Param 迁移说明），**原始类型跨 V1 父 → V2 子
+是正常同步的**（只有复杂对象才需要 `UIUtils.enableV2Compatibility`）。所以"高亮不亮"
+**不是**混用导致的，需要另查（候选：ToolBarV2 的 `activatedIndex` 取值/时序，或 items 的
+观察范围）。迁移本身的目标仍是：统一到一套状态机制，新代码只写 V2。
+
+## 装饰器映射
+
+| V1 | V2 | 备注 |
+|---|---|---|
+| `@Component` | `@ComponentV2` | `@Entry` 可与 `@ComponentV2` 组合 |
+| `@State` | `@Local` | 只能组件内部初始化 |
+| `@Prop` | `@Param` | 允许本地默认值；父组件仍可为 V1 |
+| `@Link` | `@Param` + `@Event` | V2 没有双向绑定，子改父要回调；这是**语义改动**，必须逐处看调用方 |
+| `@Provide`/`@Consume` | `@Provider`/`@Consumer` | 本仓未用 |
+| `@Watch('x')` | `@Monitor('x')` + `IMonitor` | 多个字段可合并进一个 `@Monitor` |
+| `@Observed` + `@ObjectLink` | `@ObservedV2` + `@Trace` | 本仓未用 |
+| `@StorageProp`/`@StorageLink` | `AppStorageV2.connect()` / `PersistenceV2` | 语义改动，需按存取方式重写 |
+| `@BuilderParam` | `@BuilderParam` | 不变 |
+| 普通函数成员（父传回调） | `@Event` | V2 里普通成员不允许由调用方初始化 |
+
+## 清单（`entry/src/main/ets`，共 10 个文件 / 226 处 V1 装饰器）
+
+| 文件 | V1 用量 | 要点 | 状态 |
+|---|---|---|---|
+| `components/ui/EmptyState.ets` | 5 | 纯 @Prop + @BuilderParam | ✅ 已迁移 |
+| `components/PeerCard.ets` | 8 | @Prop → @Param，`onConnect` → @Event | ✅ 已迁移 |
+| `components/RemoteCursor.ets` | 16 | 8 个 `@Prop @Watch('repaint')` 合并成一个 `@Monitor`；`feed` 普通成员改 `@Param`（V2 禁止父组件初始化普通成员） | ✅ 已迁移 |
+| `components/VideoSurface.ets` | 16 | 11 个父传回调 → @Event（`SurfaceLifecycle` 是普通类，其回调不加 @Event） | ✅ 已迁移 |
+| `components/RemoteTab.ets` | 19 | @State 12 / @Prop 6 / @Watch 2 | 待做 |
+| `components/AddressBookTab.ets` | 21 | 含 **4 个 @Link**（面板草稿值），要改成 @Param + @Event | 待做 |
+| `components/SettingsTab.ets` | 13 | @State 9 / @Prop 3 / @Watch 1 | 待做 |
+| `pages/FileTransferPage.ets` | 20 | 含 **2 个 @StorageProp**（键盘/安全区高度） | 待做 |
+| `pages/RemoteSessionPage.ets` | 66 | 最大，61 个 @State；含 2 个 @StorageProp | 待做 |
+| `pages/Index.ets` | 42 | `@Entry`，41 个 @State，三个弹窗状态都在这里 | 待做 |
+
+## 推进顺序
+
+1. 叶子组件（EmptyState、PeerCard、RemoteCursor、VideoSurface）—— 改动局部，风险最低。
+2. `RemoteTab` → `AddressBookTab`（后者有 4 个 @Link，是唯一需要重新设计数据流的地方）。
+3. `SettingsTab` → `FileTransferPage`（@StorageProp）。
+4. `RemoteSessionPage`（61 个 @State，先迁状态，再回归会话链路：操作栏/面板/键盘/密码）。
+5. `Index`（@Entry + 三个弹窗 + 账户/服务器状态）。
+
+每步：`hvigorw assembleHap` 通过 → 装机 → 对应页面/功能走一遍（ui-probe + 截图）→ 提交。
+
+## 迁移中确认的两条语法事实
+
+1. **`IMonitor` 是全局声明**（`ets/component/common.d.ts` 的 `declare interface IMonitor`），
+   **不要**从 `@kit.ArkUI` 导入 —— Kit 没有导出它，导入会直接编译报
+   `'X' is not exported from Kit 'ArkUI'`。
+2. **V2 里普通成员（无装饰器）不能由父组件初始化**，会报 10905324；父传的非回调对象要写成
+   `@Param`（例如 RemoteCursor 的 `feed`）。回调成员一律 `@Event`。
+3. `@Local private` 可用（保留 private 与默认值）；`@Param` 允许本地默认值且只读。
+
+## 已知风险
+
+- **@Link 改 @Param + @Event** 不是改名：AddressBookTab 的面板草稿（`draftBook`/`draftTags`）
+  是子改父的典型，迁移时要保证父组件的状态写回路径与原来一致，否则"取消/确定"语义会变。
+- **@StorageProp → AppStorageV2** 要确认写入方（EntryAbility 里写 `statusBarInsetPx` 等）也一并
+  改成 V2 的存储或保留 AppStorage 单向读取的兼容写法。
+- V2 的 `@Param` 是只读的；任何在子组件里直接改 `@Prop` 的地方，迁移后都会变成编译错误——
+  这些地方正是需要用 `@Event` 回调父组件的点，逐处确认。
+- 迁移期间父组件仍是 V1 是允许的（V1 父 + V2 子），所以可以分批上线，不必一次迁完。

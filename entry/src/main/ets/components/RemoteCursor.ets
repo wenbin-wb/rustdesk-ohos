@@ -137,16 +137,22 @@ export class CursorFeed {
  * bitmap is used when it has arrived; until it does, an arrow of the same shape is drawn so that
  * the pointer is never missing.
  */
-@Component
+@ComponentV2
 export struct RemoteCursor {
-  /** Where the pointer is, pushed by the page; see CursorFeed. */
-  feed: CursorFeed = new CursorFeed();
+  /**
+   * Where the pointer is, pushed by the page; see CursorFeed.
+   *
+   * `@Param` rather than a plain member: V2 does not let a parent initialize a plain member, and
+   * this one is owned by the page. It is only read here -- the overlay calls methods on it -- which
+   * is exactly what @Param allows.
+   */
+  @Param feed: CursorFeed = new CursorFeed();
   /** The peer's desktop size, in its own coordinates. */
-  @Prop @Watch('repaint') displayWidth: number = 0;
-  @Prop @Watch('repaint') displayHeight: number = 0;
+  @Param displayWidth: number = 0;
+  @Param displayHeight: number = 0;
   /** The rect this overlay covers, in the units the layout uses. */
-  @Prop @Watch('repaint') areaWidth: number = 0;
-  @Prop @Watch('repaint') areaHeight: number = 0;
+  @Param areaWidth: number = 0;
+  @Param areaHeight: number = 0;
   /**
    * How the renderer is fitting the desktop into that rect, and the scale it uses when the mode is
    * the custom one.
@@ -155,8 +161,8 @@ export struct RemoteCursor {
    * rather than an assumption: with the fit assumed, a pinch or another display mode moved the
    * picture without moving the pointer.
    */
-  @Prop @Watch('repaint') displayMode: number = 0;
-  @Prop @Watch('repaint') displayScale: number = 100;
+  @Param displayMode: number = 0;
+  @Param displayScale: number = 100;
   /**
    * Whether the pointer is drawn enlarged.
    *
@@ -164,7 +170,7 @@ export struct RemoteCursor {
    * the ones it is being shown on: a pointer that is the right size for the peer's screen is a
    * speck on a phone.
    */
-  @Prop @Watch('repaint') zoom: boolean = false;
+  @Param zoom: boolean = false;
   /**
    * Whether the pointer is drawn at all.
    *
@@ -172,7 +178,23 @@ export struct RemoteCursor {
    * second pointer drawn underneath says nothing and covers what the user is aiming at -- the
    * official client draws its overlay in the one mode for the same reason.
    */
-  @Prop @Watch('repaint') visible: boolean = false;
+  @Param visible: boolean = false;
+
+  /**
+   * One full repaint for every change the canvas cannot see for itself.
+   *
+   * All eight @Param members above decide where the pointer is drawn, how large it is and whether
+   * it is drawn at all; a change to any of them leaves whatever the canvas already holds out of
+   * date. In V1 that was one watch callback per member; V2 monitors them together, so an update
+   * that changes several of them clears and repaints once instead of once per member.
+   *
+   * `monitor` is unused on purpose: the repaint reads the current values, it does not need the
+   * before/after pair.
+   */
+  @Monitor('displayMode', 'displayWidth', 'displayHeight', 'areaWidth', 'areaHeight', 'displayScale', 'visible', 'zoom')
+  onGeometryChanged(monitor: IMonitor): void {
+    this.repaint();
+  }
 
   private settings: RenderingContextSettings = new RenderingContextSettings(true);
   private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(this.settings);

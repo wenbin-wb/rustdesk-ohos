@@ -105,11 +105,11 @@ class SurfaceLifecycle extends XComponentController {
   }
 }
 
-@Component
+@ComponentV2
 export struct VideoSurface {
   /** The session to draw. Empty means "show nothing yet". */
-  @Prop sessionId: string = '';
-  @Prop display: number = 0;
+  @Param sessionId: string = '';
+  @Param display: number = 0;
   /**
    * How the renderer is fitting the desktop into the surface, and the scale it uses when the mode
    * is the custom one.
@@ -118,29 +118,29 @@ export struct VideoSurface {
    * assume the fit mode, so after a pinch or with another mode chosen the picture and the mapping
    * disagreed and taps landed somewhere else.
    */
-  @Prop displayMode: number = 0;
+  @Param displayMode: number = 0;
   /**
    * The committed scale, as a percentage.
    *
    * Watched because a change means the renderer has been asked to draw at a new size: the stretched
    * preview has to come off in the same update, or the fresh render would be stretched as well.
    */
-  @Prop displayScale: number = 100;
+  @Param displayScale: number = 100;
   /** The surface's own size in vp, reported so the page can place something over it. */
-  onAreaSize: (width: number, height: number) => void = () => {};
+  @Event onAreaSize: (width: number, height: number) => void = () => {};
   /** A pinch started; the page records the scale it started from. */
-  onZoomStart: () => void = () => {};
+  @Event onZoomStart: () => void = () => {};
   /** The scale the pinch has reached, in percent of one to one. */
-  onZoom: (percent: number) => void = () => {};
-  onZoomEnd: () => void = () => {};
+  @Event onZoom: (percent: number) => void = () => {};
+  @Event onZoomEnd: () => void = () => {};
   /** Called once per gesture when the pinch is already at its smallest. */
-  onZoomLimit: () => void = () => {};
+  @Event onZoomLimit: () => void = () => {};
   /** Three fingers tapped without travelling. */
-  onThreeFingerTap: () => void = () => {};
+  @Event onThreeFingerTap: () => void = () => {};
   /** Reported back so the page can show why there is no picture. */
-  onError: (message: string) => void = () => {};
+  @Event onError: (message: string) => void = () => {};
   /** The peer's desktop size, once known, so the page can show it. */
-  onDisplaySize: (width: number, height: number) => void = () => {};
+  @Event onDisplaySize: (width: number, height: number) => void = () => {};
   /**
    * Whether input may be sent to the peer.
    *
@@ -149,14 +149,14 @@ export struct VideoSurface {
    * they have crossed the network, and a client that keeps sending them is a client whose user
    * cannot tell whether they are in control.
    */
-  @Prop inputAllowed: boolean = true;
+  @Param inputAllowed: boolean = true;
   /**
    * Where the pointer now is, after this component moved it.
    *
    * Absolute coordinates for a direct touch, and a running position for the trackpad, which is why
    * it is one callback rather than one per mode.
    */
-  onPointerMoved: (x: number, y: number) => void = () => {};
+  @Event onPointerMoved: (x: number, y: number) => void = () => {};
   /**
    * Bumped by the page whenever the peer has named the pointer's position.
    *
@@ -164,7 +164,7 @@ export struct VideoSurface {
    * itself; each of those is an oracle for the trace, and the trace should take it rather than
    * carry on from a guess.
    */
-  @Prop pointerRevision: number = 0;
+  @Param pointerRevision: number = 0;
   /**
    * Whether the position above is the peer's own or a guess.
    *
@@ -173,12 +173,12 @@ export struct VideoSurface {
    * origin: everything after it is that far out, for the rest of the session, because both sides
    * only ever exchange deltas.
    */
-  @Prop pointerKnown: boolean = false;
+  @Param pointerKnown: boolean = false;
   /** The revision the trace was last seeded from. */
   private seededRevision: number = -1;
   /** Where the pointer is known to be, so the trackpad can accumulate from somewhere real. */
-  @Prop pointerX: number = 0;
-  @Prop pointerY: number = 0;
+  @Param pointerX: number = 0;
+  @Param pointerY: number = 0;
   /** Whether the button was pressed by holding, rather than by a tap. */
   private heldDown: boolean = false;
   /** A pinch is in progress, so the raw touch stream is not a single-finger gesture. */
@@ -244,7 +244,7 @@ export struct VideoSurface {
    * hand: nothing can be aimed at. Relative movement makes the finger's travel the pointer's
    * travel, which is coarser but aimable, and it does not move when the picture is rescaled.
    */
-  @Prop trackpad: boolean = false;
+  @Param trackpad: boolean = false;
   private controller: SurfaceLifecycle = new SurfaceLifecycle();
   /**
    * The surface's own size in vp, which is the unit touch coordinates arrive in.
@@ -253,8 +253,8 @@ export struct VideoSurface {
    * surface is made and whenever it changes, so it follows a rotation, which the component's own
    * reports did not.
    */
-  @State private surfacePxWidth: number = 0;
-  @State private surfacePxHeight: number = 0;
+  @Local private surfacePxWidth: number = 0;
+  @Local private surfacePxHeight: number = 0;
   /** What the surface id was last bound for, so a rebind is not attempted needlessly. */
   private boundFor: string = '';
   /** Input for the current session; replaced when the session changes. */
@@ -267,7 +267,7 @@ export struct VideoSurface {
    */
   private cachedDisplay: DisplaySize | undefined = undefined;
 
-  // Gesture state. Held as plain fields rather than @State: they change on every touch move, and
+  // Gesture state. Held as plain fields rather than @Local: they change on every touch move, and
   // making them reactive would rebuild the surface on each frame of a drag.
   private downX: number = 0;
   private downY: number = 0;
@@ -288,8 +288,8 @@ export struct VideoSurface {
    * only changes on layout, not per frame. There is no getter on the controller for this -- only
    * setters -- so the layout callback is the way to learn it.
    */
-  @State private surfaceW: number = 0;
-  @State private surfaceH: number = 0;
+  @Local private surfaceW: number = 0;
+  @Local private surfaceH: number = 0;
   /**
    * The page's own size, which is this component's size.
    *
@@ -299,8 +299,8 @@ export struct VideoSurface {
    * Measured -- every tap clamped to the far edge, because the width it was dividing by was less
    * than half the real one.
    */
-  @Prop areaWidth: number = 0;
-  @Prop areaHeight: number = 0;
+  @Param areaWidth: number = 0;
+  @Param areaHeight: number = 0;
 
   aboutToAppear(): void {
     // The surface's lifecycle, wired to this component's methods. Set here rather than as field

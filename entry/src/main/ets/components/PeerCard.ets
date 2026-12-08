@@ -75,14 +75,14 @@ export function derivedTagColor(tag: string): Resource {
   return TAG_PALETTE[index];
 }
 
-@Component
+@ComponentV2
 export struct PeerCard {
   /** What the device is called: the user's own alias when there is one. */
-  @Prop title: string = '';
+  @Param title: string = '';
   /** The hostname and id line. */
-  @Prop subtitle: string = '';
-  @Prop platform: string = '';
-  @Prop online: boolean = false;
+  @Param subtitle: string = '';
+  @Param platform: string = '';
+  @Param online: boolean = false;
   /**
    * Whether presence is known for this row.
    *
@@ -90,13 +90,13 @@ export struct PeerCard {
    * either "online" or "offline", and a grey dot on a device that is simply unknown claims the
    * second. Where the answer is not known, the row says nothing.
    */
-  @Prop showPresence: boolean = true;
+  @Param showPresence: boolean = true;
   /** Whether this device holds a password, which is shown as a key beside its name. */
-  @Prop hasPassword: boolean = false;
-  @Prop tags: string[] = [];
+  @Param hasPassword: boolean = false;
+  @Param tags: string[] = [];
 
   /** Called when the row itself is tapped. */
-  onConnect: () => void = () => {};
+  @Event onConnect: () => void = () => {};
 
   /**
    * A tag's colour, where the account gave it one.
@@ -118,7 +118,7 @@ export struct PeerCard {
    * Without it a row is read as four unrelated pieces -- name, id, and two glyphs that are
    * deliberately hidden from the reader -- so the row's own tap target has nothing to announce.
    */
-  @Prop a11yText: string = '';
+  @Param a11yText: string = '';
 
   build() {
     // The platform's list card, with this row's own content in its slots.

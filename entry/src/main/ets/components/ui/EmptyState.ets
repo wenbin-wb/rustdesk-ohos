@@ -19,7 +19,7 @@
  * list section, on a card that already has its own surface, a second card inset in it is a card in a
  * card. Compact keeps the same content, drops the surface and halves the padding.
  */
-@Component
+@ComponentV2
 export struct EmptyState {
   /**
    * The symbol above the heading.
@@ -28,18 +28,18 @@ export struct EmptyState {
    * hint. A state with no natural symbol still passes one, because the gap it leaves is the same gap
    * on every other empty state and rows that start at different heights read as broken layout.
    */
-  @Prop icon: Resource = $r('sys.symbol.doc');
+  @Param icon: Resource = $r('sys.symbol.doc');
   /** What is true: "no devices", "not signed in", "nothing matches". */
-  @Prop title: ResourceStr = '';
+  @Param title: ResourceStr = '';
   /** What to do about it. Omitted when there is nothing to say beyond the heading. */
-  @Prop hint: ResourceStr = '';
+  @Param hint: ResourceStr = '';
   /**
    * Whether this sits inside a surface that is already a card.
    *
    * Used for empty states nested in a section, where the outer card supplies the background; the
    * loose page-level state draws its own.
    */
-  @Prop compact: boolean = false;
+  @Param compact: boolean = false;
 
   /**
    * The one control that leaves this state, if there is one.
