@@ -6,6 +6,7 @@
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { CapsuleSegmentButtonV2, SegmentButtonV2Items } from '@kit.ArkUI';
 import { ColorMetrics, LengthMetrics } from '@kit.ArkUI';
+import { ActionBarButton, ActionBarStyle, HdsActionBar } from '@kit.UIDesignKit';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Breakpoint, observeBreakpoint, maxContentWidth } from '../common/Breakpoint';
 import {
@@ -1203,11 +1204,14 @@ export struct FileTransferPage {
 
   @Builder
   private buildActionBar() {
+    // The platform's action bar for the two commands, with the counters and the status line above
+    // it. The bar holds icon buttons only, so the words live on the line above -- which is also
+    // where the numbers go, and that line was there already.
+    //
+    // The old version was a Row of two word-buttons beside the counters, all on one line: three
+    // different weights of text competing for the same strip, and on a narrow phone the counters
+    // were the first thing to be clipped.
     Column({ space: $r('app.float.space_tight') }) {
-      // No progress bar. The core reports which file of the set is being transferred and how many
-      // bytes of it have gone, and not what the whole set weighs -- so a bar would have to invent a
-      // denominator, and one drawn from the file number is full from the first byte. The numbers
-      // themselves are shown instead: they are the truth, and a bar that lies is worse than none.
       Row({ space: $r('app.float.space_sm') }) {
         // A bare number here read as "3" with nothing to say what it counted. While a job is
         // reporting it shows the core's own per-file figures, which are the only numbers it sends;
@@ -1223,59 +1227,44 @@ export struct FileTransferPage {
             .fontColor($r('app.color.text_secondary'))
             .layoutWeight(1)
         } else {
-          // Nothing selected: hold the row's height so the buttons beside it do not move when a
+          // Nothing selected: hold the row's height so the bar beside it does not move when a
           // selection starts.
           Blank().layoutWeight(1)
         }
 
-        // Choose from the system picker rather than only from this app's own sandbox.
-        //
-        // The browser above can only walk directories this app can read, which for a file manager
-        // is nearly nothing: downloads, photos and documents all live in other apps' areas. The
-        // picker hands back a URI this app may read, and the transfer path takes a full path, so
-        // what the picker returns is exactly what is needed.
-        Button({ type: ButtonType.Normal, stateEffect: true }) {
-          Row({ space: $r('app.float.space_tight') }) {
-            SymbolGlyph($r('sys.symbol.folder'))
-              .fontSize($r('app.float.font_title'))
-              .fontColor([$r('app.color.brand_text')])
-            Text($r('app.string.files_pick_from_device'))
-              .fontSize($r('app.float.font_caption'))
-              .fontColor($r('app.color.brand_text'))
-          }
-        }
-        .height($r('app.float.control_height'))
-        .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
-        .backgroundColor($r('app.color.bg_subtle'))
-        .borderRadius($r('app.float.radius_control'))
-        // Nothing can be sent once the connection is gone; a button that still looks live would
-        // just fail again on tap.
-        .enabled(!this.busy && !this.sessionEnded)
-        .onClick(() => {
-          this.pickAndSend();
-        })
-
-        // A symbol and a word: the arrow says which way the files go at a glance, and the word
-        // says it in the user's language.
-        Button({ type: ButtonType.Normal, stateEffect: true }) {
-          Row({ space: $r('app.float.space_tight') }) {
-            SymbolGlyph(this.side === SIDE_REMOTE
-              ? $r('sys.symbol.arrow_down') : $r('sys.symbol.arrow_up'))
-              .fontSize($r('app.float.font_title'))
-              .fontColor([$r('app.color.on_brand')])
-            Text(this.side === SIDE_REMOTE
-              ? $r('app.string.files_download') : $r('app.string.files_upload'))
-              .fontSize($r('app.float.font_caption'))
-              .fontColor($r('app.color.on_brand'))
-          }
-        }
-        .height($r('app.float.control_height'))
-        .padding({ left: $r('app.float.space_lg'), right: $r('app.float.space_lg') })
-        .backgroundColor($r('app.color.brand'))
-        .borderRadius($r('app.float.radius_control'))
-        .enabled(this.selected.length > 0 && !this.busy && !this.sessionEnded)
-        .onClick(() => {
-          this.transfer();
+        HdsActionBar({
+          startButtons: [
+            // The system picker. An icon, not the "从本机选择" label it carried: the bar is the
+            // place for the command, and the folder mark on it is what the same control carries
+            // in the file browser above.
+            new ActionBarButton({
+              baseIcon: $r('sys.symbol.folder_badge_plus'),
+              iconFillColor: ColorMetrics.resourceColor($r('app.color.brand_text')),
+              accessibilityText: $r('app.string.files_pick_from_device'),
+              // Nothing can be sent once the connection is gone; a control that looks live would
+              // just fail again on tap.
+              enabled: !this.busy && !this.sessionEnded,
+              onClick: () => {
+                this.pickAndSend();
+              }
+            })
+          ],
+          primaryButton: new ActionBarButton({
+            // The arrow says which way the files go, and it flips with the pane -- the words that
+            // used to qualify it are gone with the button, so the arrow has to carry the meaning.
+            baseIcon: this.side === SIDE_REMOTE
+              ? $r('sys.symbol.arrow_down') : $r('sys.symbol.arrow_up'),
+            iconFillColor: ColorMetrics.resourceColor($r('app.color.on_brand')),
+            accessibilityText: this.side === SIDE_REMOTE
+              ? $r('app.string.files_download') : $r('app.string.files_upload'),
+            enabled: this.selected.length > 0 && !this.busy && !this.sessionEnded,
+            onClick: () => {
+              this.transfer();
+            }
+          }),
+          actionBarStyle: new ActionBarStyle({
+            backgroundColor: ColorMetrics.resourceColor(Color.Transparent)
+          })
         })
       }
       .width('100%')

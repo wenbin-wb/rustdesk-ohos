@@ -129,6 +129,18 @@ export struct SessionToolbar {
             onClick: () => {
               this.onKeyboard();
             }
+          }),
+          // Leaving is the one destructive control on this bar, and it belongs here rather than
+          // inside the menu. It was moved into the menu when this bar was rebuilt and that was
+          // wrong: a destructive action that a user goes looking for is worse hidden than one tap
+          // away, and it already asks for confirmation before doing anything.
+          new ActionBarButton({
+            baseIcon: $r('sys.symbol.power'),
+            iconFillColor: ColorMetrics.resourceColor($r('app.color.danger')),
+            accessibilityText: $r('app.string.session_disconnect'),
+            onClick: () => {
+              this.onDisconnect();
+            }
           })
         ],
         // The menu is the primary button: it is the one that opens something rather than doing
