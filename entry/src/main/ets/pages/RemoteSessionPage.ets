@@ -436,6 +436,10 @@ interface ChoiceRow {
   key: string;
   label: ResourceStr;
   chosen: boolean;
+  /** Optional leading glyph. The reference client puts one on every command row, and a row with a
+   *  glyph is scanned faster than a row of text alone. Panels that list modes rather than commands
+   *  (quality, keys) leave it out, so the difference means something. */
+  icon?: Resource;
   action: () => void;
 }
 
@@ -3533,7 +3537,12 @@ export struct RemoteSessionPage {
 
       ForEach(rows, (row: ChoiceRow) => {
         ListItem() {
-          Row() {
+          Row({ space: $r('app.float.space_md') }) {
+            if (row.icon !== undefined) {
+              SymbolGlyph(row.icon)
+                .fontSize($r('app.float.font_subtitle'))
+                .fontColor([$r('app.color.text_body')])
+            }
             Text(row.label)
               .fontSize($r('app.float.font_body'))
               .fontColor($r('app.color.text_body'))
@@ -3769,31 +3778,31 @@ export struct RemoteSessionPage {
   private buildOpsSheet() {
     Column({ space: $r('app.float.space_xs') }) {
       this.buildChoiceSheet($r('app.string.session_actions'), [
-        { key: 'ctrl-alt-del', label: $r('app.string.session_shortcut_ctrl_alt_del'),
+        { key: 'ctrl-alt-del', icon: $r('sys.symbol.keyboard_badge_combination'), label: $r('app.string.session_shortcut_ctrl_alt_del'),
           chosen: false,
           action: () => {
             sendCtrlAltDel(this.sessionId);
             this.closeSheet();
           } },
-        { key: 'refresh', label: $r('app.string.action_refresh'),
+        { key: 'refresh', icon: $r('sys.symbol.arrow_clockwise'), label: $r('app.string.action_refresh'),
           chosen: false,
           action: () => {
             refreshVideo(this.sessionId, this.currentDisplay);
             this.closeSheet();
           } },
-        { key: 'fit-again', label: $r('app.string.action_reset_view'),
+        { key: 'fit-again', icon: $r('sys.symbol.arrow_up_left_and_arrow_down_right'), label: $r('app.string.action_reset_view'),
           chosen: false,
           action: () => {
             this.chooseDisplayMode(DISPLAY_FIT);
             this.closeSheet();
           } },
-        { key: 'lock', label: $r('app.string.action_lock_screen'),
+        { key: 'lock', icon: $r('sys.symbol.lock'), label: $r('app.string.action_lock_screen'),
           chosen: false,
           action: () => {
             lockRemoteScreen(this.sessionId);
             this.closeSheet();
           } },
-        { key: 'restart', label: $r('app.string.action_restart_peer'),
+        { key: 'restart', icon: $r('sys.symbol.arrow_counterclockwise'), label: $r('app.string.action_restart_peer'),
           chosen: false,
           action: () => {
             // The native confirmation, because restarting a peer takes it away from whoever is
@@ -3815,13 +3824,13 @@ export struct RemoteSessionPage {
             });
             this.closeSheet();
           } },
-        { key: 'shot', label: $r('app.string.action_screenshot'),
+        { key: 'shot', icon: $r('sys.symbol.camera'), label: $r('app.string.action_screenshot'),
           chosen: false,
           action: () => {
             takeScreenshot(this.sessionId, this.currentDisplay);
             this.closeSheet();
           } },
-        { key: 'fingerprint', label: $r('app.string.action_copy_fingerprint'),
+        { key: 'fingerprint', icon: $r('sys.symbol.doc_plaintext'), label: $r('app.string.action_copy_fingerprint'),
           chosen: false,
           action: () => {
             ClipboardBridge.getInstance().setText(this.fingerprint).then((ok: boolean) => {
@@ -3831,13 +3840,13 @@ export struct RemoteSessionPage {
             });
             this.closeSheet();
           } },
-        { key: 'note', label: $r('app.string.action_note'),
+        { key: 'note', icon: $r('sys.symbol.square_and_pencil'), label: $r('app.string.action_note'),
           chosen: false,
           action: () => {
             this.noteText = '';
             this.openSheet('note');
           } },
-        { key: 'options', label: $r('app.string.session_options'),
+        { key: 'options', icon: $r('sys.symbol.gearshape'), label: $r('app.string.session_options'),
           chosen: false,
           action: () => {
             this.openOptionsSheet();
@@ -3852,18 +3861,18 @@ export struct RemoteSessionPage {
   private buildInputSheet() {
     Column({ space: $r('app.float.space_xs') }) {
       this.buildChoiceSheet($r('app.string.session_bar_input'), [
-        { key: 'trackpad', label: $r('app.string.action_trackpad'),
+        { key: 'trackpad', icon: $r('sys.symbol.mouse'), label: $r('app.string.action_trackpad'),
           chosen: this.trackpad,
           action: () => {
             this.setPointerMode(!this.trackpad);
           } },
-        { key: 'keyboard', label: $r('app.string.session_keyboard_show'),
+        { key: 'keyboard', icon: $r('sys.symbol.keyboard'), label: $r('app.string.session_keyboard_show'),
           chosen: this.keyboardOpen,
           action: () => {
             this.closeSheet();
             this.toggleKeyboard();
           } },
-        { key: 'gestures', label: $r('app.string.session_gesture_hint_title'),
+        { key: 'gestures', icon: $r('sys.symbol.hand_tap'), label: $r('app.string.session_gesture_hint_title'),
           chosen: false,
           action: () => {
             // The guide is shown on its own the first time a session gets a picture; this repeats
@@ -3881,7 +3890,7 @@ export struct RemoteSessionPage {
   private buildInteractSheet() {
     Column({ space: $r('app.float.space_xs') }) {
       this.buildChoiceSheet($r('app.string.session_bar_interact'), [
-        { key: 'files', label: $r('app.string.files_title'),
+        { key: 'files', icon: $r('sys.symbol.folder'), label: $r('app.string.files_title'),
           chosen: false,
           action: () => {
             this.closeSheet();
@@ -3889,13 +3898,13 @@ export struct RemoteSessionPage {
               this.onFileTransfer();
             }
           } },
-        { key: 'paste-keys', label: $r('app.string.action_paste_keystrokes'),
+        { key: 'paste-keys', icon: $r('sys.symbol.doc_text'), label: $r('app.string.action_paste_keystrokes'),
           chosen: false,
           action: () => {
             this.sendClipboardAsKeystrokes();
             this.closeSheet();
           } },
-        { key: 'sides', label: $r('app.string.action_switch_sides'),
+        { key: 'sides', icon: $r('sys.symbol.repeat'), label: $r('app.string.action_switch_sides'),
           chosen: false,
           action: () => {
             // Confirmed first: it hands control of this device to the peer, which is not
@@ -3933,34 +3942,34 @@ export struct RemoteSessionPage {
       }
 
       this.buildChoiceSheet($r('app.string.session_bar_screen'), [
-        { key: 'fit', label: $r('app.string.display_fit'),
+        { key: 'fit', icon: $r('sys.symbol.rectangle_on_rectangle'), label: $r('app.string.display_fit'),
           chosen: this.displayMode === DISPLAY_FIT,
           action: () => { this.chooseDisplayMode(DISPLAY_FIT); } },
-        { key: 'fill', label: $r('app.string.display_fill'),
+        { key: 'fill', icon: $r('sys.symbol.rectangle_split_2x1'), label: $r('app.string.display_fill'),
           chosen: this.displayMode === DISPLAY_FILL,
           action: () => { this.chooseDisplayMode(DISPLAY_FILL); } },
-        { key: 'original', label: $r('app.string.display_original'),
+        { key: 'original', icon: $r('sys.symbol.square_grid_2x2'), label: $r('app.string.display_original'),
           chosen: this.displayMode === DISPLAY_ORIGINAL,
           action: () => { this.chooseDisplayMode(DISPLAY_ORIGINAL); } },
-        { key: 'custom', label: $r('app.string.display_custom'),
+        { key: 'custom', icon: $r('sys.symbol.arrow_up_left_and_arrow_down_right'), label: $r('app.string.display_custom'),
           chosen: this.displayMode === DISPLAY_CUSTOM,
           action: () => {
             this.chooseDisplayMode(DISPLAY_CUSTOM);
             this.openSheet('scale');
           } },
-        { key: 'resolution', label: this.resolutionLabel(),
+        { key: 'resolution', icon: $r('sys.symbol.display'), label: this.resolutionLabel(),
           chosen: false,
           action: () => { this.openSheet('resolution'); } },
-        { key: 'quality', label: $r('app.string.session_quality'),
+        { key: 'quality', icon: $r('sys.symbol.camera'), label: $r('app.string.session_quality'),
           chosen: false,
           action: () => { this.openSheet('quality'); } },
-        { key: 'landscape', label: $r('app.string.display_landscape'),
+        { key: 'landscape', icon: $r('sys.symbol.repeat'), label: $r('app.string.display_landscape'),
           chosen: this.landspace,
           action: () => {
             this.landspace = !this.landspace;
             this.applyOrientation();
           } },
-        { key: 'fullscreen', label: $r('app.string.display_fullscreen'),
+        { key: 'fullscreen', icon: $r('sys.symbol.arrow_clockwise'), label: $r('app.string.display_fullscreen'),
           chosen: this.fullscreen,
           action: () => {
             this.fullscreen = !this.fullscreen;
