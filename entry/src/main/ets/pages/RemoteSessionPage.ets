@@ -2582,7 +2582,6 @@ export struct RemoteSessionPage {
           this.buildKeyboardPanel()
         }
         SessionToolbar({
-          compact: !atLeast(this.breakpoint, Breakpoint.Md),
           peerId: this.remoteId.length > 0 ? this.remoteId : this.targetId,
           status: this.status,
           statusIsError: this.statusIsError,

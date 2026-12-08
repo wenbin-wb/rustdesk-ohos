@@ -3,7 +3,8 @@
  * Copyright (C) 2026 wenbin
  * SPDX-License-Identifier: AGPL-3.0
  */
-import { SymbolGlyphModifier } from '@kit.ArkUI';
+import { ColorMetrics } from '@kit.ArkUI';
+import { ActionBarButton, ActionBarStyle, HdsActionBar } from '@kit.UIDesignKit';
 import { SessionEffects } from './SessionEffects';
 import {
   QUALITY_BEST, QUALITY_BALANCED, QUALITY_LOW, QUALITY_CUSTOM,
@@ -66,70 +67,96 @@ export struct SessionToolbar {
   /**
    * Whether the bar's menu is showing.
    *
-   * The menu is opened by the same tap that lights the button -- see moreButton -- so it has to be
-   * a value the button owns rather than something the framework tracks on its own.
+   * The menu is opened by the primary button's own tap, so it has to be a value this component
+   * owns rather than something the framework tracks on its own.
    */
   @State private menuOpen: boolean = false;
-  /** Which control has a finger on it, so its light can come up. */
-  @State private pressed: string = '';
-  /**
-   * Whether the bar has to fit in a narrow window.
-   *
-   * Seven controls and a name do not fit across a phone held upright: the fixed part measures about
-   * 350 vp and a portrait phone is 360, which leaves the name nothing and pushes the last control
-   * off the edge. Below the md breakpoint the mode switch loses its word and the name keeps its
-   * room. The word is worth having when there is space for it, and the mode is still legible from
-   * the button's lit state.
-   */
-  @Prop compact: boolean = false;
 
   build() {
-    Row({ space: $r('app.float.space_tight') }) {
+    // The platform's action bar, with the session's identity above it.
+    //
+    // The bar was a hand-built Row of six controls on a card. What it brings instead: the round
+    // button shape and its shadow, the press and focus states, the blur strategy, and the
+    // expand/collapse behaviour -- none of which this file had to draw.
+    //
+    // The arrangement is deliberately not the old one. An action bar holds icon buttons only, so
+    // the identity line (which peer, how it is connected, what state) cannot live inside it. It
+    // sits beside the bar instead, taking the room the bar does not need: the bar is a fixed width
+    // and the panel is not, so the space is there for the taking.
+    Row({ space: $r('app.float.space_sm') }) {
       this.buildIdentity()
 
-      // What the picture looks like, on the bar rather than in the menu.
-      //
-      // These two are the ones a session is adjusted with -- a slow connection wants a lower
-      // quality, a differently shaped screen wants another fit -- and they were two taps deep in a
-      // menu that is two taps deep. The original's mobile bar carries a display button for the same
-      // reason.
-      this.iconButton('display', $r('sys.symbol.display'), $r('app.string.session_display'),
-        this.displayMode !== DISPLAY_FIT || this.fullscreen, () => {
-          this.onDisplaySheet();
-        })
-
-      this.iconButton('quality', $r('sys.symbol.performance'), $r('app.string.session_quality'),
-        false, () => {
-          this.onQualitySheet();
-        })
-
-      this.iconButton('keyboard', $r('sys.symbol.keyboard'), $r('app.string.session_keyboard_show'),
-        this.keyboardOpen, () => {
-          this.onKeyboard();
-        })
-
-      // Touch or mouse, named and one press away.
-      //
-      // The one setting that changes what every gesture means, and it has been in three places: a
-      // menu three levels down, an icon on this bar that looked like the others, and finally a chip
-      // floating over the picture. It says which mode is in force in words, here, where the rest of
-      // the session's controls live.
-      this.modeButton()
-
-      // The Menu hangs off this button, and holds everything the original client's popup holds.
-      // Its own builder rather than the shared one: an attribute cannot be attached to a @Builder
-      // call, so the binding has to be inside.
-      this.moreButton()
-
-      // A system symbol, not the SVG that was here. That one is filled hard white, and SymbolGlyph
-      // takes a symbol rather than an image resource -- so the button was there, was tappable, and
-      // drew nothing at all.
-      this.iconButton('disconnect', $r('sys.symbol.power'),
-        $r('app.string.session_disconnect'), false, () => {
-          this.onDisconnect();
+      HdsActionBar({
+        // Quality and display first: the two a session is adjusted with, and the reason the
+        // original client keeps them on the bar rather than two menus deep.
+        startButtons: [
+          new ActionBarButton({
+            baseIcon: $r('sys.symbol.display'),
+            iconFillColor: ColorMetrics.resourceColor(
+              this.displayMode !== DISPLAY_FIT || this.fullscreen
+                ? $r('app.color.brand')
+                : $r('app.color.text_title')),
+            accessibilityText: $r('app.string.session_display'),
+            onClick: () => {
+              this.onDisplaySheet();
+            }
+          }),
+          new ActionBarButton({
+            baseIcon: $r('sys.symbol.performance'),
+            iconFillColor: ColorMetrics.resourceColor($r('app.color.text_title')),
+            accessibilityText: $r('app.string.session_quality'),
+            onClick: () => {
+              this.onQualitySheet();
+            }
+          }),
+          new ActionBarButton({
+            baseIcon: this.trackpad ? $r('sys.symbol.mouse') : $r('sys.symbol.hand_tap'),
+            iconFillColor: ColorMetrics.resourceColor(
+              this.trackpad ? $r('app.color.brand') : $r('app.color.text_title')),
+            accessibilityText: $r('app.string.session_pointer_mode'),
+            enabled: true,
+            onClick: () => {
+              this.onPointerMode();
+            }
+          })
+        ],
+        endButtons: [
+          new ActionBarButton({
+            baseIcon: $r('sys.symbol.keyboard'),
+            iconFillColor: ColorMetrics.resourceColor(
+              this.keyboardOpen ? $r('app.color.brand') : $r('app.color.text_title')),
+            accessibilityText: $r('app.string.session_keyboard_show'),
+            onClick: () => {
+              this.onKeyboard();
+            }
+          })
+        ],
+        // The menu is the primary button: it is the one that opens something rather than doing
+        // something, and the bar gives it the emphasis a primary control gets.
+        primaryButton: new ActionBarButton({
+          baseIcon: $r('sys.symbol.dot_grid_2x2'),
+          altIcon: $r('sys.symbol.xmark'),
+          iconFillColor: ColorMetrics.resourceColor($r('app.color.text_title')),
+          accessibilityText: $r('app.string.session_more'),
+          onClick: () => {
+            this.menuOpen = !this.menuOpen;
+          }
+        }),
+        actionBarStyle: new ActionBarStyle({
+          // The bar's own surface is transparent so the panel below paints it: two surfaces
+          // stacked is the double-shadow look the system's own bar avoids.
+          backgroundColor: ColorMetrics.resourceColor(Color.Transparent)
+        }),
+        isExpand: this.menuOpen
+      })
+        .bindMenu(this.menuOpen, this.buildMenu(), {
+          onDisappear: () => {
+            this.menuOpen = false;
+          }
         })
     }
     .width('100%')
+    .alignItems(VerticalAlign.Center)
     .padding({
       left: 10, right: 10, top: $r('app.float.space_sm'), bottom: $r('app.float.space_sm')
     })
@@ -195,124 +222,8 @@ export struct SessionToolbar {
   }
 
   /**
-   * One control.
-   *
-   * A round icon button at the platform's minimum touch target, filled when its state is on so the
-   * keyboard reads as toggled rather than merely present.
+   * The commands, grouped the way the original client groups them.
    */
-  @Builder
-  private iconButton(key: string, icon: Resource, label: Resource, active: boolean,
-                    action: () => void) {
-    // Normal rather than Circle: a Circle button takes a label rather than a child, so an icon
-    // inside one does not compile. The round shape is the corner radius.
-    Button({ type: ButtonType.Normal, stateEffect: true }) {
-      SymbolGlyph(icon)
-        .fontSize($r('app.float.font_title'))
-        .fontColor([active ? $r('app.color.on_brand') : $r('app.color.text_title')])
-    }
-    .width($r('app.float.control_height'))
-    .height($r('app.float.control_height'))
-    // Half the side, so the control is a circle: DESIGN.md §4 treats that as geometry, not a style
-    // choice, and radius_pill (16) would leave it a rounded square.
-    .borderRadius($r('app.float.radius_round'))
-    .backgroundColor(active ? $r('app.color.brand') : Color.Transparent)
-    // The system's point light, brought up under the finger and left lit for a control that is on,
-    // so a toggle and a press are told apart by the same effect.
-    .visualEffect(SessionEffects.control(active || this.pressed === key,
-      $r('app.color.brand')))
-    .onTouch((event: TouchEvent) => {
-      if (event.type === TouchType.Down) {
-        this.pressed = key;
-      } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-        this.pressed = '';
-      }
-    })
-    .accessibilityText(label)
-    .onClick(action)
-  }
-
-  /**
-   * The pointer mode, as a word rather than a silhouette.
-   *
-   * A hand and a mouse are told apart at a glance only by someone who already knows which is which,
-   * and the difference between the two modes is not visible at all until it is written down: a tap
-   * lands where the finger is in one and where the pointer is in the other.
-   */
-  @Builder
-  private modeButton() {
-    Button({ type: ButtonType.Normal, stateEffect: true }) {
-      Row({ space: 5 }) {
-        SymbolGlyph(this.trackpad ? $r('sys.symbol.mouse') : $r('sys.symbol.hand_tap'))
-          .fontSize($r('app.float.font_body'))
-          .fontColor([this.trackpad ? $r('app.color.on_brand') : $r('app.color.text_title')])
-        if (!this.compact) {
-          Text(this.trackpad ? $r('app.string.mode_mouse') : $r('app.string.mode_touch'))
-            .fontSize($r('app.float.font_caption'))
-            .fontColor(this.trackpad ? $r('app.color.on_brand') : $r('app.color.text_title'))
-        }
-      }
-    }
-    .height($r('app.float.control_height'))
-    .width(this.compact ? $r('app.float.control_height') : undefined)
-    .padding({
-      left: this.compact ? 0 : $r('app.float.space_md'),
-      right: this.compact ? 0 : $r('app.float.space_md')
-    })
-    .borderRadius($r('app.float.radius_round'))
-    .backgroundColor(this.trackpad ? $r('app.color.brand') : Color.Transparent)
-    .visualEffect(SessionEffects.control(this.trackpad || this.pressed === 'pointer',
-      $r('app.color.brand')))
-    .onTouch((event: TouchEvent) => {
-      if (event.type === TouchType.Down) {
-        this.pressed = 'pointer';
-      } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-        this.pressed = '';
-      }
-    })
-    .accessibilityText($r('app.string.session_pointer_mode'))
-    .onClick(() => {
-      this.onPointerMode();
-    })
-  }
-
-  /** The same shape as the others, carrying the menu. */
-  @Builder
-  private moreButton() {
-    Button({ type: ButtonType.Normal, stateEffect: true }) {
-      SymbolGlyph($r('sys.symbol.dot_grid_2x2'))
-        .fontSize($r('app.float.font_title'))
-        .fontColor([$r('app.color.text_title')])
-    }
-    .width($r('app.float.control_height'))
-    .height($r('app.float.control_height'))
-    .borderRadius($r('app.float.radius_round'))
-    .backgroundColor(Color.Transparent)
-    .visualEffect(SessionEffects.control(this.pressed === 'more', $r('app.color.brand')))
-    .onTouch((event: TouchEvent) => {
-      if (event.type === TouchType.Down) {
-        this.pressed = 'more';
-      } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-        this.pressed = '';
-      }
-    })
-    .accessibilityText($r('app.string.session_more'))
-    // The controlled form of bindMenu, driven by this button's own click.
-    //
-    // The uncontrolled `bindMenu(this.buildMenu())` never opened. Every other control in this bar
-    // calls `onClick` and works, and this was the only one that did not -- so the menu was waiting
-    // for a click recogniser the Button never got. Having the click set the flag, and the flag open
-    // the menu, removes the guesswork: the same tap that lights the button opens the menu.
-    .onClick(() => {
-      this.menuOpen = !this.menuOpen;
-    })
-    .bindMenu(this.menuOpen, this.buildMenu(), {
-      onDisappear: () => {
-        this.menuOpen = false;
-      }
-    })
-  }
-
-  /** The commands, grouped the way the original client groups them. */
   @Builder
   private buildMenu() {
     Menu() {
