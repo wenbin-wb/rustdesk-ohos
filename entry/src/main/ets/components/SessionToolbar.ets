@@ -7,8 +7,8 @@ import { ColorMetrics } from '@kit.ArkUI';
 import { ActionBarButton, ActionBarStyle, HdsActionBar } from '@kit.UIDesignKit';
 import { SessionEffects } from './SessionEffects';
 import {
-  QUALITY_BEST, QUALITY_BALANCED, QUALITY_LOW, QUALITY_CUSTOM,
-  DISPLAY_FIT, DISPLAY_FILL, DISPLAY_ORIGINAL, DISPLAY_CUSTOM
+  QUALITY_BALANCED,
+  DISPLAY_FIT
 } from '../platform/RustDeskBridge';
 
 /**
@@ -79,36 +79,22 @@ export struct SessionToolbar {
     // button shape and its shadow, the press and focus states, the blur strategy, and the
     // expand/collapse behaviour -- none of which this file had to draw.
     //
-    // The arrangement is deliberately not the old one. An action bar holds icon buttons only, so
-    // the identity line (which peer, how it is connected, what state) cannot live inside it. It
-    // sits beside the bar instead, taking the room the bar does not need: the bar is a fixed width
-    // and the panel is not, so the space is there for the taking.
-    Row({ space: $r('app.float.space_sm') }) {
+    // The identity gets its own line rather than sitting beside the bar. Beside it, the bar's own
+    // width (six buttons at 168vp plus the gaps, about 1317vp) left the identity nothing: on the
+    // emulator's 1256px-wide screen the text column measured 0 wide and only its status dot was
+    // visible, and the bar itself overflowed the right edge -- the power button was clipped to a
+    // 24px sliver that could not be tapped, so the session could not be left from the bar at all.
+    //
+    // Two buttons were moved into the menu for the same reason: quality and display have their own
+    // sheets, which the menu now opens, and the bar keeps the four controls that are used while
+    // looking at the picture -- pointer mode, keyboard, more, and leaving.
+    Column({ space: $r('app.float.space_sm') }) {
       this.buildIdentity()
 
       HdsActionBar({
-        // Quality and display first: the two a session is adjusted with, and the reason the
-        // original client keeps them on the bar rather than two menus deep.
+        // The pointer-mode toggle is the one control that changes how the next touch behaves, so it
+        // stays on the bar rather than one level down.
         startButtons: [
-          new ActionBarButton({
-            baseIcon: $r('sys.symbol.display'),
-            iconFillColor: ColorMetrics.resourceColor(
-              this.displayMode !== DISPLAY_FIT || this.fullscreen
-                ? $r('app.color.brand')
-                : $r('app.color.text_title')),
-            accessibilityText: $r('app.string.session_display'),
-            onClick: () => {
-              this.onDisplaySheet();
-            }
-          }),
-          new ActionBarButton({
-            baseIcon: $r('sys.symbol.performance'),
-            iconFillColor: ColorMetrics.resourceColor($r('app.color.text_title')),
-            accessibilityText: $r('app.string.session_quality'),
-            onClick: () => {
-              this.onQualitySheet();
-            }
-          }),
           new ActionBarButton({
             baseIcon: this.trackpad ? $r('sys.symbol.mouse') : $r('sys.symbol.hand_tap'),
             iconFillColor: ColorMetrics.resourceColor(
@@ -159,7 +145,11 @@ export struct SessionToolbar {
           // stacked is the double-shadow look the system's own bar avoids.
           backgroundColor: ColorMetrics.resourceColor(Color.Transparent)
         }),
-        isExpand: this.menuOpen
+        // Permanently expanded. The bar's collapse state was tied to the menu being open, which
+        // meant the session opened with a single button on it: keyboard, pointer mode and --
+        // worst -- leaving were all one tap away behind a control that does not say it hides them.
+        // With four buttons on the bar there is room for all of them at once.
+        isExpand: true
       })
         .bindMenu(this.menuOpen, this.buildMenu(), {
           onDisappear: () => {
@@ -168,17 +158,17 @@ export struct SessionToolbar {
         })
     }
     .width('100%')
-    .alignItems(VerticalAlign.Center)
-    .padding({
-      left: 10, right: 10, top: $r('app.float.space_sm'), bottom: $r('app.float.space_sm')
-    })
-    // One surface for the whole control rather than a background per button: separate cards in a
-    // row is what made the previous version read as disconnected pieces.
-    .backgroundColor($r('app.color.bg_card'))
-    .borderRadius($r('app.float.radius_pill'))
-    // The system's feathered edge, so the panel reads as a surface above the picture rather than a
-    // rectangle painted on it.
-    .visualEffect(SessionEffects.panelEdge())
+    .alignItems(HorizontalAlign.Center)
+    // No surface of our own.
+    //
+    // HdsActionBar draws its own backing plate: its height, background colour, blur material and the
+    // spaces around the buttons are all ActionBarStyle, and its default material is the one the
+    // system uses for a floating bar over content. Wrapping it in a card of ours painted a second
+    // surface behind it -- and, as a full-width child of a bottom-aligned column, that card also
+    // stretched: measured on the emulator in landscape, the white panel was 683px of the 1256px
+    // screen (54%) while its contents came to about 300px. What the bar needs from this file is a
+    // column to sit in, nothing more.
+    .padding({ left: 10, right: 10 })
   }
 
   @Builder
@@ -217,10 +207,21 @@ export struct SessionToolbar {
             .flexShrink(0)
         }
       }
-      .width('100%')
     }
     .alignItems(HorizontalAlign.Start)
-    .layoutWeight(1)
+    // The whole width of the panel, on its own line: sharing the row with the action bar left this
+    // column 0 wide (see build()).
+    .constraintSize({ maxWidth: '100%' })
+    // Its own small surface, because it sits over the picture: the bar below has a backing plate,
+    // and dark text on a bright desktop is otherwise unreadable. A chip rather than a full-width
+    // card so it hugs the two lines instead of covering the picture.
+    .padding({
+      left: $r('app.float.space_sm'), right: $r('app.float.space_sm'),
+      top: $r('app.float.space_xs'), bottom: $r('app.float.space_xs')
+    })
+    .backgroundColor($r('app.color.bg_card'))
+    .borderRadius($r('app.float.radius_pill'))
+    .visualEffect(SessionEffects.panelEdge())
     // One statement to a screen reader: the dot is decoration, and the peer together with its
     // state belongs together.
     .accessibilityGroup(true)
@@ -239,17 +240,27 @@ export struct SessionToolbar {
   @Builder
   private buildMenu() {
     Menu() {
-      // Two entries, and the codec list is not one of them.
+      // Two rows that open the two sheets which used to have buttons on the bar, then the two
+      // command groups.
       //
-      // The codec group is a session setting like the ones in the options sheet, and it has been
-      // the largest thing in this menu: five rows above two commands, which together ran past the
-      // top edge of the screen. The commands below it were in the tree and could not be pressed.
-      // Capping the menu's height only clipped them instead of making it scroll.
+      // Display and quality left the bar because the bar could not hold them and the other four
+      // controls at once on a phone-width screen (see build()). They are still one tap from the
+      // picture, and the menu is where the original client keeps the less frequent commands.
       //
-      // The codec choice lives in the options sheet now, where the other session settings are and
-      // where the sheet has room to scroll. What is left here is what has nowhere else to be.
-      //
-      // Quality and display are not here either: they have their own buttons on the bar.
+      // The codec group is not here: it is a session setting like the ones in the options sheet,
+      // and it has been the largest thing in this menu -- five rows above two commands, which
+      // together ran past the top edge of the screen. It lives in the options sheet now, where
+      // the other session settings are and where the sheet has room to scroll.
+      MenuItem({ content: $r('app.string.session_display') })
+        .onClick(() => {
+          this.onDisplaySheet();
+        })
+
+      MenuItem({ content: $r('app.string.session_quality') })
+        .onClick(() => {
+          this.onQualitySheet();
+        })
+
       MenuItem({ content: $r('app.string.session_actions') })
         .onClick(() => {
           this.onActions();
