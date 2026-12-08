@@ -140,3 +140,19 @@ PersistenceStorage → PersistenceV2）。
 | 文件传输页：路径栏、远程/本地切换、目录列表、底部栏 | ✅ |
 | 窗口安全区（共享 insets）：文件页顶栏、首页 tab 栏不入状态栏/手势条 | ✅ |
 | ToolBarV2 当前项高亮（键盘打开时「键盘」变蓝） | ✅ |
+## 复核意见的处理（2026-12-08 20:20，提交 9293611）
+
+独立复核（reviewer）对收尾三个提交的结论是「有问题」，其中唯一的功能回归与若干清理项已处理：
+
+| 编号 | 内容 | 处理 |
+|---|---|---|
+| F1 | `Index.serverCfg` 就地赋值在 V2 `@Local` 下不再触发刷新 → 服务器弹窗的「明文 HTTP」警告不实时 | `setServerField` 改为逐字段复制后整体替换；实测把 API 清空后警告**立即消失**（修复前会停住） |
+| N1 | WindowInsets 注释写了"任意线程"，与 AppStorageV2 的 UI 线程限制冲突 | 改成官方口径 + `writeInset` 同步约束 |
+| N2 | EntryAbility 用裸字符串给 `writeInset` 选字段，改一处就会静默失效 | 调用点改传导出常量 |
+| N3 | 两端都已是 V2 后仍留着 `UIUtils.enableV2Compatibility`（对 V2 对象是恒等返回） | 删掉两处包装、import 与过时注释 |
+| N4 | `onSubTabChange` 是死 API（subTab 只读） | 删除声明与 Index 接线 |
+| N5 | FileTransferPage 的 `if (this.onExit)` 恒真 | 去掉 |
+| N7 | `as WindowInsets` 断言在注释里说明清楚 | 改 `!` 并写清为什么安全 |
+| R3 | applyActivation 会覆盖 DISABLE | 跳过 DISABLE 项 |
+| R1 | 地址簿搜索框（子报父再回灌）在中文 IME 下可能抖动 | **未验证**：模拟器无法模拟中文 IME 组合输入，需真机上中文连打确认；若抖动，把编辑值改放子组件 `@Local`、`@Event` 只上报 |
+| R5 | 会话内按返回键 | **已验证**：会话中点返回键回到首页，状态行回到「就绪」 |
