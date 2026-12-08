@@ -895,16 +895,18 @@ export struct RemoteTab {
         this.onNote(id);
       }
     });
-    // Only when one is held: the entry exists to forget it, and offering it on a device with no
-    // saved password would be a menu item that does nothing.
-    if (this.hasPassword(id)) {
-      items.push({
-        value: $r('app.string.peer_forget_password'),
-        action: () => {
-          this.forgetPassword(id);
-        }
-      });
-    }
+    // Always offered, rather than only when the core reports a stored password.
+    //
+    // The core's answer is not the whole picture: this app keeps its own copy under a preferences
+    // key and that is the one a session sends, so a device could hold a password while the core's
+    // record said otherwise -- and then the only way to forget it was to remove the device. The
+    // action clears both copies and says what it did, so the entry is honest either way.
+    items.push({
+      value: $r('app.string.peer_forget_password'),
+      action: () => {
+        this.forgetPassword(id);
+      }
+    });
     items.push({
       value: $r('app.string.peer_remove'),
       action: () => {
@@ -960,6 +962,9 @@ export struct RemoteTab {
     }
     ConfigManager.getInstance().removePeerPassword(id).then(() => {
       this.recentDevices = this.withCoreDetails(this.recentDevices);
+      // Said out loud: the only visible trace was the key glyph disappearing, which is easy to
+      // miss on a list, and a "nothing happened" reading invites a second tap.
+      promptAction.showToast({ message: $r('app.string.peer_password_forgotten') });
     }).catch((e: Object) => {
       hilog.warn(DOMAIN, TAG, 'could not forget the password: %{public}s', messageOf(e));
     });

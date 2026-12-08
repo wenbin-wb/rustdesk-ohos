@@ -27,6 +27,7 @@ import {
   QUALITY_BEST, QUALITY_BALANCED, QUALITY_LOW, QUALITY_CUSTOM
 } from '../platform/RustDeskBridge';
 import { common } from '@kit.AbilityKit';
+import { deviceInfo } from '@kit.BasicServicesKit';
 import { promptAction } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { applyTheme } from '../platform/ThemeService';
@@ -311,7 +312,10 @@ export struct SettingsTab {
             this.bridgeVersion.length > 0 ? this.bridgeVersion : '—')
         }
         ListItem() {
-          this.infoRow($r('app.string.settings_arch'), $r('app.string.settings_arch_value'))
+          // From the device, not from a string: the app now runs on both an arm64 phone and an
+          // x86_64 emulator, and a fixed "HarmonyOS (AArch64)" line was reporting the wrong
+          // architecture on half of them.
+          this.infoRow($r('app.string.settings_arch'), $r('app.string.settings_arch_format', this.archName()))
         }
         if (this.buildDate.length > 0) {
           ListItem() {
@@ -884,6 +888,30 @@ export struct SettingsTab {
   }
 
   /** Ask before signing out; the card itself is the target. */
+  /**
+   * The CPU architecture this build is running on, in the name people expect.
+   *
+   * `deviceInfo.abiList` is the system's own answer and covers the arm64 phone and the x86_64
+   * emulator alike; the short names are just what fits on a settings row.
+   */
+  private archName(): string {
+    try {
+      const abi = deviceInfo.abiList;
+      if (abi.indexOf('arm64') >= 0) {
+        return 'AArch64';
+      }
+      if (abi.indexOf('x86_64') >= 0) {
+        return 'x86_64';
+      }
+      if (abi.indexOf('arm') >= 0) {
+        return 'ARM';
+      }
+      return abi.length > 0 ? abi : '—';
+    } catch (e) {
+      return '—';
+    }
+  }
+
   private confirmLogout(): void {
     AlertDialog.show({
       title: $r('app.string.settings_logout'),

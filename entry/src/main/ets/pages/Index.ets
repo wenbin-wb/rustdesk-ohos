@@ -414,18 +414,17 @@ struct Index {
           action: () => {
             this.loginDialogController.close();
           }
-        },
-        {
-          value: $r('app.string.dialog_login_submit'),
-          buttonStyle: ButtonStyleMode.EMPHASIZED,
-          action: () => {
-            this.doLogin();
-          }
         }
+        // Submitting is a Button in the content, not one of these.
+        //
+        // A CustomContentDialog button closes the dialog as its action returns, and signing in has
+        // two states that only exist after that point: the second factor the server asks for, and
+        // the rejection it sends back. With the action here, the code field never appeared and the
+        // failure closed the dialog -- an account with 2FA could not sign in at all.
       ]
     }),
     alignment: DialogAlignment.Center,
-    autoCancel: false,
+    autoCancel: true,
     maskColor: $r('app.color.mask')
   });
 
@@ -829,6 +828,11 @@ struct Index {
         hilog.warn(DOMAIN, TAG, 'could not reload the server configuration: %{public}s', messageOf(e));
       });
       this.serverSettingsDialogController.close();
+      // Said out loud: the dialog closes on the save, and the only other trace is the subtitle under
+      // the page title -- easy to miss, and easy to read as "the save did nothing".
+      this.getUIContext().getPromptAction().showToast({
+        message: $r('app.string.settings_saved')
+      });
     } catch (e) {
       hilog.error(DOMAIN, TAG, 'could not save the server configuration: %{public}s', messageOf(e));
       this.serverStatusMsg = $r('app.string.settings_save_failed');
@@ -1062,6 +1066,9 @@ struct Index {
           hilog.warn(DOMAIN, TAG, 'account refresh after sign-in failed: %{public}s', messageOf(e));
         });
         this.loginDialogController.close();
+        this.getUIContext().getPromptAction().showToast({
+          message: $r('app.string.account_signed_in')
+        });
         return;
       }
       // The password was accepted and the server wants a second factor. Asking here is the whole
@@ -1178,6 +1185,31 @@ struct Index {
           .fontColor($r('app.color.text_secondary'))
           .width('100%')
       }
+
+      // The submit control, in the content rather than on the dialog's button row.
+      //
+      // Two states exist only after the action returns -- the server's second factor and its
+      // rejection -- and a dialog button closes on return, so both were unreachable: a 2FA account
+      // could not sign in, and a wrong password closed the dialog silently.
+      //
+      // The label can be dynamic here: the content is rebuilt as the page's state changes, which is
+      // exactly why it moved out of the button array (those are captured once, at construction).
+      Button(this.loginLoading
+        ? $r('app.string.dialog_login_submitting')
+        : (this.loginStepKind.length > 0
+          ? $r('app.string.login_code_submit')
+          : $r('app.string.dialog_login_submit')))
+        .width('100%')
+        .height($r('app.float.touch_target_min'))
+        .fontSize($r('app.float.font_body'))
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.on_brand'))
+        .backgroundColor($r('app.color.brand'))
+        .borderRadius($r('app.float.radius_control'))
+        .enabled(!this.loginLoading)
+        .onClick(() => {
+          this.doLogin();
+        })
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
@@ -1327,6 +1359,14 @@ struct Index {
     if (!this.passwordInputValue.trim()) {
       this.passwordErrorMessage = $r('app.string.password_required');
       this.passwordHasError = true;
+      // Said out loud as well: the dialog's button closes it as the action returns, so the line
+      // above is never read. And the home card has to be told nothing is being opened -- without
+      // this signal it kept saying "正在打开会话…" for the rest of the app's life, which is the
+      // bug the cancel path already fixed for its own way out.
+      this.getUIContext().getPromptAction().showToast({
+        message: $r('app.string.password_required')
+      });
+      this.handlePasswordDismissed();
       return;
     }
     this.handlePasswordVerified(this.passwordInputValue.trim(), this.passwordRememberValue);

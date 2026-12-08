@@ -9,7 +9,7 @@ import { HdsListItem, HdsSwipeActionOptions, SwipeIconConfigurations } from '@ki
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
   loadAddressBook, loadFavouritePeerIds, loadStoredPeers, queryOnlines,
-  removePeer, getFavouritePeerIds, storeFavouritePeerIds,
+  removePeer, getFavouritePeerIds, storeFavouritePeerIds, forgetPeerPassword,
   peerHasPassword, AddressBook, AbEntry, AbPeer, StoredPeerInfo
 } from '../platform/RustDeskBridge';
 import { syncAddressBook, deleteAddressBookPeers } from '../platform/AccountService';
@@ -623,10 +623,11 @@ export struct AddressBookTab {
         // list, so with every device inside a group it had no effect at all and the cards rendered
         // flush against each other as one continuous white block.
         ForEach(this.visibleGroups(), (group: PeerGroup) => {
-          ListItemGroup({ header: this.buildGroupHeader(group.name), space: ROW_GAP })
-            .backgroundColor(Color.Transparent)
-            .borderRadius($r('app.float.radius_control'))
-            .clip(false) {
+          // Attributes AFTER the child block, which is the canonical ArkUI shape. They used to sit
+          // between the constructor and the `{`, and DevEco's inline ArkTS checker reads that as
+          // "Only UI component syntax can be written here" -- red under every brace of the group,
+          // while hvigor compiled it. One order is accepted by both tools; this is it.
+          ListItemGroup({ header: this.buildGroupHeader(group.name), space: ROW_GAP }) {
             ForEach(group.peers, (peer: PeerRow) => {
               // The platform's list item, with the row's own content handed to it.
               //
@@ -643,6 +644,9 @@ export struct AddressBookTab {
               })
             }, (peer: PeerRow) => peer.id)
           }
+          .backgroundColor(Color.Transparent)
+          .borderRadius($r('app.float.radius_control'))
+          .clip(false)
         }, (group: PeerGroup) => group.name + ':' + group.peers.length)
       }
     }
@@ -1168,6 +1172,14 @@ export struct AddressBookTab {
         }
       },
       {
+        // Missing until now: the recent list offered it, this one did not, so a device that was
+        // only in the account's book could not have its saved password cleared from either place.
+        value: $r('app.string.peer_forget_password'),
+        action: () => {
+          this.forgetPassword(peer);
+        }
+      },
+      {
         value: $r('app.string.peer_remove'),
         action: () => {
           this.confirmRemove(peer);
@@ -1264,6 +1276,28 @@ export struct AddressBookTab {
     promptAction.showToast({ message: $r('app.string.ab_remove_done') });
     this.reload();
     this.onPeerRemoved();
+  }
+
+  /**
+   * Forget the password saved for a device.
+   *
+   * Two copies, exactly like the recent list: the core keeps one, and this app keeps its own under
+   * a preferences key -- the second is the one a session actually sends. Clearing only one leaves a
+   * reconnect that skips the prompt for a device whose password was just cleared.
+   */
+  private forgetPassword(peer: PeerRow): void {
+    const id = idKey(peer.id);
+    try {
+      forgetPeerPassword(id);
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'could not clear the core password: %{public}s', messageOf(e));
+    }
+    ConfigManager.getInstance().removePeerPassword(id).then(() => {
+      promptAction.showToast({ message: $r('app.string.peer_password_forgotten') });
+      this.reload();
+    }).catch((e: Object) => {
+      hilog.warn(DOMAIN, TAG, 'could not clear the saved password: %{public}s', messageOf(e));
+    });
   }
 
   /** The book entry an id lives in, so the delete can name the book the server expects. */

@@ -92,7 +92,7 @@
     { "name": "settings_core_version", "value": "核心版本" },
     { "name": "settings_bridge_version", "value": "桥接版本" },
     { "name": "settings_arch", "value": "系统架构" },
-    { "name": "settings_arch_value", "value": "HarmonyOS (AArch64)" },
+    { "name": "settings_arch_format", "value": "HarmonyOS (%s)" },
     { "name": "settings_build", "value": "构建日期" },
 
     { "name": "dialog_login_title", "value": "登录账号" },
@@ -158,6 +158,7 @@
     { "name": "peer_note", "value": "备注" },
     { "name": "peer_note_hint", "value": "为这台设备写点备注" },
     { "name": "peer_forget_password", "value": "忘记密码" },
+    { "name": "peer_password_forgotten", "value": "已忘记该设备的密码" },
     { "name": "peer_remove_recent_hint", "value": "只会从本机的最近记录中移除，不影响账号地址簿。" },
     { "name": "peer_online", "value": "在线" },
     { "name": "a11y_selected", "value": "已选中" },

@@ -93,7 +93,7 @@
     { "name": "settings_core_version", "value": "Core version" },
     { "name": "settings_bridge_version", "value": "Bridge version" },
     { "name": "settings_arch", "value": "Architecture" },
-    { "name": "settings_arch_value", "value": "HarmonyOS (AArch64)" },
+    { "name": "settings_arch_format", "value": "HarmonyOS (%s)" },
     { "name": "settings_build", "value": "Build date" },
 
     { "name": "dialog_login_title", "value": "Sign in" },
@@ -159,6 +159,7 @@
     { "name": "peer_note", "value": "Note" },
     { "name": "peer_note_hint", "value": "Write a note about this device" },
     { "name": "peer_forget_password", "value": "Forget password" },
+    { "name": "peer_password_forgotten", "value": "Device password forgotten" },
     { "name": "peer_remove_recent_hint", "value": "Removes it from this device's recent list only; your account book is untouched." },
     { "name": "peer_online", "value": "Online" },
     { "name": "a11y_selected", "value": "selected" },
