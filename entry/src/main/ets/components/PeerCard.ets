@@ -170,18 +170,15 @@ export struct PeerCard {
   }
 
   /**
-   * The card's trailing slot: the presence dot, and the menu where there is one.
+   * The card's trailing slot: the menu, where there is one.
    *
-   * One builder for both because the card's C area takes a single item. The row's own tap
-   * connects, so the menu sits at the very end where it cannot be hit while reaching for the row;
-   * it keeps a full touch target for that reason, though the glyph alone is about 28.
+   * Presence used to share this slot. It is on the platform mark's corner now (see
+   * buildPlatformIcon), which left this one control alone at the end of the row -- the same place
+   * the platform's own list cards put theirs.
    */
   @Builder
   private buildTrailing() {
     Row({ space: $r('app.float.space_xs') }) {
-      if (this.showPresence) {
-        this.buildPresenceDot()
-      }
       if (this.menuItems.length > 0) {
         // The system's own vertical dots, not a character that looks like them.
         SymbolGlyph($r('sys.symbol.dot_grid_1x2'))
@@ -196,16 +193,37 @@ export struct PeerCard {
     }
   }
 
-  /** The platform mark the card draws in its leading slot. */
+  /** The platform mark the card draws in its leading slot, with presence on its corner. */
   @Builder
   private buildPlatformIcon() {
-    Image(platformIcon(this.platform))
-      .width($r('app.float.avatar'))
-      .height($r('app.float.avatar'))
-      .objectFit(ImageFit.Contain)
-      .fillColor($r('app.color.text_secondary'))
-      // The platform is also part of the text, so the icon adds nothing to read out.
-      .accessibilityLevel('no')
+    Stack({ alignContent: Alignment.BottomEnd }) {
+      Image(platformIcon(this.platform))
+        .width($r('app.float.avatar'))
+        .height($r('app.float.avatar'))
+        .objectFit(ImageFit.Contain)
+        .fillColor($r('app.color.text_secondary'))
+        // The platform is also part of the text, so the icon adds nothing to read out.
+        .accessibilityLevel('no')
+
+      // Presence, as a corner badge on the platform mark rather than a dot in the trailing slot.
+      //
+      // Two kinds of coloured dot lived in the same row -- the tag colours beside the name and the
+      // green/grey presence dot at the end -- and both are just dots, so neither could be told from
+      // the other at a glance. On the icon's corner the badge reads as "this device", which is what
+      // it is, and the only dots left beside the text are the tag colours they stand for.
+      if (this.showPresence) {
+        Circle()
+          .width($r('app.float.status_dot'))
+          .height($r('app.float.status_dot'))
+          .fill(this.online ? $r('app.color.status_online') : $r('app.color.text_hint'))
+          // A ring in the card's own colour, so the badge reads on top of the glyph instead of
+          // merging with it.
+          .border({ width: 2, color: $r('app.color.bg_card') })
+          .accessibilityText(this.online
+            ? $r('app.string.peer_online')
+            : $r('app.string.peer_offline'))
+      }
+    }
   }
 
   /**
@@ -289,16 +307,5 @@ export struct PeerCard {
     .alignItems(HorizontalAlign.Start)
   }
 
-  /** The presence dot, in the card's trailing slot. */
-  @Builder
-  private buildPresenceDot() {
-    Circle()
-      .width($r('app.float.status_dot'))
-      .height($r('app.float.status_dot'))
-      .fill(this.online ? $r('app.color.status_online') : $r('app.color.text_hint'))
-      // Presence is shown here and nowhere else on the row, and the colour cannot be read out.
-      .accessibilityText(this.online
-        ? $r('app.string.peer_online')
-        : $r('app.string.peer_offline'))
-  }
+
 }
