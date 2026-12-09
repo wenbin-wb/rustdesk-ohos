@@ -22,7 +22,7 @@
 
 import { ConfigManager, UserProfile, ThemeChoice } from '../platform/ConfigStorage';
 import {
-  getCoreVersion, getBridgeVersion, getCoreBuildDate, getApiServer,
+  getCoreVersion, getBridgeVersion, getCoreBuildDate, getApiServer, getMyId,
   getUserDefaultOption, setUserDefaultOption,
   QUALITY_BEST, QUALITY_BALANCED, QUALITY_LOW, QUALITY_CUSTOM
 } from '../platform/RustDeskBridge';
@@ -32,6 +32,8 @@ import { promptAction } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { applyTheme } from '../platform/ThemeService';
 import { messageOf } from '../common/errors';
+import { formatId } from '../common/PeerId';
+import { ClipboardBridge } from '../platform/ClipboardBridge';
 
 const DOMAIN = 0x0000;
 const TAG = 'RustDeskSettings';
@@ -96,6 +98,8 @@ export struct SettingsTab {
   @Local private bridgeVersion: string = '';
   @Local private buildDate: string = '';
   @Local private apiServer: string = '';
+  /** This device's own id, shown here now that the remote tab no longer carries a card for it. */
+  @Local private myId: string = '';
 
   /** The theme in force, as a {@link ThemeChoice}. */
   @Local private themeChoice: number = ThemeChoice.System;
@@ -158,6 +162,7 @@ export struct SettingsTab {
       this.bridgeVersion = getBridgeVersion();
       this.buildDate = getCoreBuildDate();
       this.apiServer = getApiServer();
+      this.myId = getMyId();
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'core versions unavailable: %{public}s', messageOf(e));
     }
@@ -310,6 +315,16 @@ export struct SettingsTab {
       }
       ListItemGroup({ style: ListItemGroupStyle.CARD }) {
         ListItem() {
+          // This device's own id, moved here from the remote tab: that page is about the devices it
+          // connects to, and a card headed "本机" above them was the one row on it that did not act
+          // on anything. It is still the id another client needs on the other side, so a tap copies
+          // it -- but the row says how to read it rather than advertising a service this build does
+          // not run.
+          this.infoRow($r('app.string.home_this_device_id_label'),
+            this.myId.length > 0 ? formatId(this.myId) : '—',
+            () => { this.copyLocalId(); })
+        }
+        ListItem() {
           this.infoRow($r('app.string.settings_core_version'),
             this.coreVersion.length > 0 ? this.coreVersion : '—')
         }
@@ -333,8 +348,9 @@ export struct SettingsTab {
             this.infoRow($r('app.string.dialog_server_api'), this.apiServer)
           }
         }
-        // This device's own id is deliberately not shown: the app is a client only, so the id
-        // would advertise a host that cannot be reached. See FEATURE_PARITY.md.
+        // This device's own id is shown above, as a copyable row rather than a service: the app is
+        // a client only, so the id identifies this device on the other side and nothing can reach
+        // it here. See FEATURE_PARITY.md.
       }
       .margin({ left: 0, right: 0 })
       .divider(this.rowDivider())
@@ -650,6 +666,21 @@ export struct SettingsTab {
    * a character. A row with no action has none, so a value that cannot be changed does not invite a
    * tap that does nothing.
    */
+  /** Put this device's id on the clipboard, and say so. */
+  private copyLocalId(): void {
+    if (this.myId.length === 0) {
+      return;
+    }
+    ClipboardBridge.getInstance().setText(this.myId).then((ok: boolean) => {
+      promptAction.showToast({
+        message: ok ? $r('app.string.home_copy_id_done') : $r('app.string.home_copy_id_failed')
+      });
+    }).catch((e: Object) => {
+      hilog.warn(DOMAIN, TAG, 'could not copy the device id: %{public}s', messageOf(e));
+      promptAction.showToast({ message: $r('app.string.home_copy_id_failed') });
+    });
+  }
+
   @Builder
   private infoRow(label: ResourceStr, value: ResourceStr, action?: () => void) {
     Row({ space: $r('app.float.space_md') }) {

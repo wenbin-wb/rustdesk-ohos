@@ -18,7 +18,6 @@ import { common } from '@kit.AbilityKit';
 import { scanBarcode, scanCore } from '@kit.ScanKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { getMyId, LanPeer, getLanPeerList } from '../platform/RustDeskBridge';
-import { ClipboardBridge } from '../platform/ClipboardBridge';
 import { ConfigManager, StoredPeer } from '../platform/ConfigStorage';
 import {
   loadStoredPeers, StoredPeerInfo, loadAddressBook, AddressBook, AbPeer,
@@ -28,6 +27,7 @@ import { applyAlias, readNote, writeNote } from '../common/PeerNotes';
 import { EmptyState } from './ui/EmptyState';
 import { formatId, idKey, isConnectableId } from '../common/PeerId';
 import { EventBus } from '../common/event-bus';
+import { presence } from '../common/Presence';
 import { messageOf } from '../common/errors';
 
 const DOMAIN = 0x0000;
@@ -175,7 +175,7 @@ export struct RemoteTab {
    * rendezvous server about any id, and the address book has used it all along. Two lists of the
    * same devices, one with dots and one without, read as two different kinds of list.
    */
-  @Local private online: Record<string, boolean> = {};
+
   private onlineTimerId: number = -1;
   /** Re-reads the device ID until the core answers; see loadDeviceIdentity. */
   private idRetryTimer: number = -1;
@@ -268,28 +268,10 @@ export struct RemoteTab {
     }
     try {
       const parsed = JSON.parse(event) as PresenceEvent;
-      // Merged, not rebuilt: an answer about the address book's devices must not clear this list's
-      // state, and one device going offline must not clear the others.
-      const next: Record<string, boolean> = {};
-      for (const id of Object.keys(this.online)) {
-        next[id] = this.online[id];
-      }
-      let changed = false;
-      for (const id of splitIds(parsed.onlines)) {
-        if (next[id] !== true) {
-          next[id] = true;
-          changed = true;
-        }
-      }
-      for (const id of splitIds(parsed.offlines)) {
-        if (next[id] !== false) {
-          next[id] = false;
-          changed = true;
-        }
-      }
-      if (changed) {
-        this.online = next;
-      }
+      // Into the shared store, not into this instance's state: the page that receives the answer is
+      // not necessarily the page on screen, and the one on screen kept its grey dots because its own
+      // state was never written. See common/Presence.ets.
+      presence().apply(splitIds(parsed.onlines), splitIds(parsed.offlines));
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'could not read presence: %{public}s', messageOf(e));
     }
@@ -437,6 +419,10 @@ export struct RemoteTab {
     ConfigManager.getInstance().getRecentPeers().then((peers: StoredPeer[]) => {
       this.addressBook = this.loadBook();
       this.recentDevices = this.withCoreDetails(peers);
+      // Ask about these devices as soon as there are any. The poll alone left the list showing
+      // every row offline for the first 15 seconds of the page's life -- which is what the user sees
+      // on entering the tab, and is exactly the wrong thing to show first.
+      this.askWhoIsOnline();
     }).catch((e: Object) => {
       hilog.warn(DOMAIN, TAG, 'could not load recent peers: %{public}s', messageOf(e));
     });
@@ -582,15 +568,6 @@ export struct RemoteTab {
     // consistent by hand.
 
     List({ space: LIST_GAP, scroller: this.scroller }) {
-      ListItem() {
-        this.sectionHeader($r('app.string.home_this_device_title'))
-      }
-      ListItemGroup({ style: ListItemGroupStyle.CARD }) {
-        ListItem() {
-          this.buildThisDeviceCard()
-        }
-      }
-      .margin({ left: 0, right: 0 })
 
       ListItem() {
         this.sectionHeader($r('app.string.home_connect_title'))
@@ -623,84 +600,6 @@ export struct RemoteTab {
       .padding({ left: $r('app.float.space_xs'), bottom: $r('app.float.space_xs') })
   }
 
-  /**
-   * This device, and its ID.
-   *
-   * Only the ID. There used to be a card headed "本机共享与受控" with a green "服务运行中" dot, a
-   * one-time password and a QR code -- for a peer to connect here. None of it can happen: the
-   * core's screen capture and input injection are both absent on HarmonyOS (every implementation
-   * in display_service.rs and input_service.rs is behind `not(target_env = "ohos")`), so this
-   * device cannot be controlled. Showing a password for a door that does not exist invites the
-   * user to hand it to someone and then wonder why nothing appears.
-   *
-   * What is left is the one thing that is true and useful: the ID is what the other side needs to
-   * reach this client, and a user reading it aloud or retyping it on another machine wants it
-   * copied, so a tap does that.
-   */
-  @Builder
-  private buildThisDeviceCard() {
-    Column({ space: $r('app.float.space_xs') }) {
-      Text($r('app.string.home_this_device_id_label'))
-        .fontSize($r('app.float.font_caption'))
-        .fontColor($r('app.color.text_secondary'))
-        .width('100%')
-
-      Row({ space: $r('app.float.space_sm') }) {
-        Text(this.myId.length > 0 ? formatId(this.myId) : this.loadingIdLabel())
-          .fontSize($r('app.float.font_title'))
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.myId.length > 0 ? $r('app.color.text_title') : $r('app.color.text_hint'))
-          .layoutWeight(1)
-          .copyOption(CopyOptions.LocalDevice)
-
-        if (this.myId.length > 0) {
-          Button({ type: ButtonType.Normal, stateEffect: true }) {
-            SymbolGlyph($r('sys.symbol.doc'))
-              .fontSize($r('app.float.font_body'))
-              .fontColor([$r('app.color.brand_text')])
-          }
-          .width($r('app.float.touch_target_min'))
-          .height($r('app.float.touch_target_min'))
-          .backgroundColor(Color.Transparent)
-          .accessibilityText($r('app.string.home_copy_id'))
-          .onClick(() => {
-            this.copyMyId();
-          })
-        }
-      }
-      .width('100%')
-
-      // Said plainly rather than implied by the absence of controls: a user who expects to be
-      // controlled will look for the settings, and this is the answer.
-      Text($r('app.string.home_this_device_note'))
-        .fontSize($r('app.float.font_caption'))
-        .fontColor($r('app.color.text_hint'))
-        .width('100%')
-    }
-    .width('100%')
-    .alignItems(HorizontalAlign.Start)
-    .padding($r('app.float.space_lg'))
-  }
-
-  /** The placeholder while the core has not answered yet; see loadDeviceIdentity. */
-  private loadingIdLabel(): ResourceStr {
-    return $r('app.string.home_id_loading');
-  }
-
-  /** Put this device's ID on the clipboard, and say so. */
-  private copyMyId(): void {
-    if (this.myId.length === 0) {
-      return;
-    }
-    ClipboardBridge.getInstance().setText(this.myId).then((ok: boolean) => {
-      promptAction.showToast({
-        message: ok ? $r('app.string.home_copy_id_done') : $r('app.string.home_copy_id_failed')
-      });
-    }).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not copy the device id: %{public}s', messageOf(e));
-      promptAction.showToast({ message: $r('app.string.home_copy_id_failed') });
-    });
-  }
 
   @Builder
   private buildConnectCard() {
@@ -809,9 +708,15 @@ export struct RemoteTab {
           this.buildEmptyState($r('sys.symbol.clock'), $r('app.string.peers_recent_empty'),
             $r('app.string.peers_recent_empty_hint'))
         } else {
+          // The key carries the presence.
+          //
+          // ForEach reuses an item whose key it has seen before, without re-running the item
+          // builder -- so a row built while the device was offline kept its grey dot forever, even
+          // after the presence answer (measured: the answer does arrive; the row just is not rebuilt).
+          // Folding the online flag into the key is what makes the row rebuild when it flips.
           ForEach(this.recentDevices, (device: StoredPeer) => {
             this.buildPeerRow(device)
-          }, (device: StoredPeer) => device.id)
+          }, (device: StoredPeer) => device.id + (presence().isOnline(idKey(device.id)) ? ':on' : ':off') + ':' + presence().revision.toString())
         }
       } else {
         // The LAN list belongs to the core, which discovers peers continuously; this only
@@ -853,7 +758,7 @@ export struct RemoteTab {
       platform: this.platformOf(device),
       // Presence, as the address book shows it. This list knows the same devices and can ask the
       // same server; leaving the dot off made it look like a different kind of list.
-      online: this.online[idKey(device.id)] === true,
+      online: presence().isOnline(idKey(device.id)),
       hasPassword: this.hasPassword(idKey(device.id)),
       menuItems: this.peerMenu(idKey(device.id)),
       onConnect: () => {
