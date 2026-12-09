@@ -1385,6 +1385,14 @@ export struct RemoteSessionPage {
     this.closeSheet();
     this.passwordInput = '';
     this.submittedPassword = '';
+    // Nothing was ever established: this session exists only as a half-open connection that the
+    // core will not complete without a password. Leaving the page up looked like a session that is
+    // running -- the old frame still on screen, the bar still live -- and the way out was a second
+    // dialog. Leave directly instead.
+    if (!this.firstFrame) {
+      this.requestClose();
+      return;
+    }
     // The dialog that asks "reconnect or leave" already exists for a dropped peer; a session
     // stopped at a prompt is the same situation with a different cause, so it gets the same one.
     this.disconnectReason = $r('app.string.session_password_cancelled');
@@ -2587,7 +2595,10 @@ export struct RemoteSessionPage {
         .accessibilityGroup(true)
 
       // Until a picture reaches the surface it is a black rectangle, which says nothing about
-      // whether the connection is still coming or has already failed. This says which.
+      // whether the connection is still coming or has already failed. This says which — and it is
+      // opaque, which is the other half of the job: the surface still holds the last frame of the
+      // session before it, so a transparent "connecting" view showed the previous desktop behind the
+      // spinner, and a retry after a wrong password looked like a connection that was already up.
       if (!this.firstFrame) {
         Column({ space: $r('app.float.space_lg') }) {
           LoadingProgress()
@@ -2596,7 +2607,7 @@ export struct RemoteSessionPage {
             .color($r('app.color.on_brand'))
           Text(this.status)
             .fontSize($r('app.float.font_body'))
-            .fontColor($r('app.color.on_brand'))
+            .fontColor(this.statusIsError ? $r('app.color.danger') : $r('app.color.on_brand'))
             .textAlign(TextAlign.Center)
             .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -2605,9 +2616,12 @@ export struct RemoteSessionPage {
         .justifyContent(FlexAlign.Center)
         .width('100%')
         .height('100%')
-        // A hint, not a target: touches belong to the surface underneath, which is how a session is
-        // driven from the first frame.
-        .hitTestBehavior(HitTestMode.None)
+        // The page's own picture colour, not transparent: this view is the picture until the first
+        // frame arrives, and nothing from the surface before it may show through.
+        .backgroundColor($r('app.color.bg_video'))
+        // Nothing below is live while there is no picture, so taps are stopped here rather than
+        // handed to a surface that has no session on it.
+        .hitTestBehavior(HitTestMode.Block)
         .accessibilityGroup(true)
       }
 
