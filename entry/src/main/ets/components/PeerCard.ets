@@ -79,8 +79,15 @@ export function derivedTagColor(tag: string): Resource {
 export struct PeerCard {
   /** What the device is called: the user's own alias when there is one. */
   @Param title: string = '';
-  /** The hostname and id line. */
+  /**
+   * The hostname, which gives way when the line is too long.
+   *
+   * Split from the id rather than passed as "hostname · id": the id is what a user reads out and
+   * types into another client, so it must survive a long hostname. See buildTextBlock.
+   */
   @Param subtitle: string = '';
+  /** The device id, grouped as the rest of the app groups it. Never truncated. */
+  @Param idText: string = '';
   @Param platform: string = '';
   @Param online: boolean = false;
   /**
@@ -202,52 +209,33 @@ export struct PeerCard {
   }
 
   /**
-   * The name, the hostname and id line, and the marks under them.
+   * The name, then the hostname and id line.
    *
-   * All three together because the card's text slot takes one builder and this is what the slot
-   * shows -- see the note at the call site.
+   * Two lines, and nothing below them. The password mark and the tag dots used to sit on a third
+   * line of their own, which cost a whole row for a key glyph and a few 7vp circles and pushed the
+   * card's height up by a third; they belong beside the name they describe.
    */
   @Builder
   private buildTextBlock() {
     Column({ space: 3 }) {
-      Text(this.title)
-        .fontSize($r('app.float.font_body'))
-        .fontWeight(FontWeight.Medium)
-        .fontColor($r('app.color.text_title'))
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .width('100%')
-
-      Text(this.subtitle)
-        .fontSize($r('app.float.font_caption'))
-        .fontColor($r('app.color.text_hint'))
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .width('100%')
-
-      this.buildRowMarks()
-    }
-    .width('100%')
-    .alignItems(HorizontalAlign.Start)
-  }
-
-  /**
-   * The password mark and the tag dots, under the name.
-   *
-   * The tags are dots only, the same as the original client's card: the names would take the room
-   * the device's own name needs, and a list is scanned by name. The dots are read against the
-   * filter panel, where every tag is listed with a dot of its colour beside it.
-   */
-  @Builder
-  private buildRowMarks() {
-    if (this.hasPassword || this.tags.length > 0) {
       Row({ space: $r('app.float.space_xs') }) {
+        Text(this.title)
+          .fontSize($r('app.float.font_body'))
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_title'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          // The name takes what is left after the marks, and truncates first: the marks are a few
+          // pixels wide and are the thing a user scans for.
+          .layoutWeight(1)
+
         if (this.hasPassword) {
           // The original marks devices it holds a password for, so a user can tell which will
           // connect without being asked.
           SymbolGlyph($r('sys.symbol.key'))
             .fontSize($r('app.float.font_caption'))
             .fontColor([$r('app.color.text_hint')])
+            .flexShrink(0)
         }
         if (this.tags.length > 0) {
           ForEach(this.tags.slice(0, TAG_DOTS_MAX), (tag: string) => {
@@ -255,19 +243,50 @@ export struct PeerCard {
               .width(7)
               .height(7)
               .fill(this.tagColors[tag] ?? derivedTagColor(tag))
+              .flexShrink(0)
           }, (tag: string) => tag)
           if (this.tags.length > TAG_DOTS_MAX) {
             Text(`+${this.tags.length - TAG_DOTS_MAX}`)
               .fontSize($r('app.float.font_caption'))
               .fontColor($r('app.color.text_hint'))
+              .flexShrink(0)
           }
         }
       }
-      .margin({ top: $r('app.float.space_xs') })
+      .width('100%')
       // A colour is not something a screen reader can convey, and the tag names are listed in full
       // in the filter panel, which is where they are read.
       .accessibilityLevel('no')
+
+      Row({ space: $r('app.float.space_xxs') }) {
+        // Only the hostname shrinks. The id is the one thing on this line that must survive a long
+        // hostname -- it is what the user reads out or types into another client -- so it is sized
+        // to its content and the hostname is what gives way.
+        if (this.subtitle.length > 0) {
+          Text(this.subtitle)
+            .fontSize($r('app.float.font_caption'))
+            .fontColor($r('app.color.text_hint'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+        }
+        if (this.subtitle.length > 0 && this.idText.length > 0) {
+          // A short spacer rather than a "·": the hostname takes the left of the line and the id
+          // sits at its end, so a separator in the middle of that gap read as a stray character.
+          Blank().width($r('app.float.space_xs'))
+        }
+        if (this.idText.length > 0) {
+          Text(this.idText)
+            .fontSize($r('app.float.font_caption'))
+            .fontColor($r('app.color.text_hint'))
+            .maxLines(1)
+            .flexShrink(0)
+        }
+      }
+      .width('100%')
     }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
   }
 
   /** The presence dot, in the card's trailing slot. */

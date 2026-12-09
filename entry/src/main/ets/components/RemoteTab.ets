@@ -755,6 +755,7 @@ export struct RemoteTab {
     PeerCard({
       title: this.titleOf(device),
       subtitle: this.subtitleOf(device),
+      idText: formatId(device.id),
       platform: this.platformOf(device),
       // Presence, as the address book shows it. This list knows the same devices and can ask the
       // same server; leaving the dot off made it look like a different kind of list.
@@ -1007,14 +1008,12 @@ export struct RemoteTab {
     return formatId(device.id);
   }
 
-  /** The hostname and id line, with the id grouped as every other screen groups it. */
+  /** The hostname line. The id is its own field on the card, so it is never truncated. */
   private subtitleOf(device: StoredPeer): string {
     const book = this.bookPeer(device.id);
     const hostname = book?.hostname ?? device.hostname;
     const title = this.titleOf(device);
-    return hostname.length > 0 && hostname !== title
-      ? `${hostname} · ${formatId(device.id)}`
-      : formatId(device.id);
+    return hostname.length > 0 && hostname !== title ? hostname : '';
   }
 
   /** The platform, from whichever store knows it. */
@@ -1048,7 +1047,9 @@ export struct RemoteTab {
   private buildLanPeerRow(peer: LanPeer) {
     PeerCard({
       title: peer.hostname.length > 0 ? peer.hostname : peer.id,
-      subtitle: `${peer.id} · ${peer.platform}`,
+      subtitle: peer.platform,
+      // The LAN id is what the row is for; the platform is the note beside it.
+      idText: formatId(peer.id),
       platform: peer.platform,
       online: true,
       onConnect: () => {

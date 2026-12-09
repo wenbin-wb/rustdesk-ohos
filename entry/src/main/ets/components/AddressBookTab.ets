@@ -1173,9 +1173,9 @@ export struct AddressBookTab {
       // The grouped form, which is how an id is written everywhere a person reads it. The row
       // key is the bare id; showing that here put an unbroken run of digits under every name and
       // made Recent and the book disagree about the same machine.
-      subtitle: peer.hostname.length > 0 && peer.hostname !== peer.title
-        ? `${peer.hostname} · ${formatId(peer.id)}`
-        : formatId(peer.id),
+      // Split: the hostname is what truncates, the id is what must stay readable.
+      subtitle: peer.hostname.length > 0 && peer.hostname !== peer.title ? peer.hostname : '',
+      idText: formatId(peer.id),
       platform: peer.platform,
       online: this.online[peer.id] === true,
       hasPassword: peer.hasPassword,
