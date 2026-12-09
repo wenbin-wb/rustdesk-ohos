@@ -160,11 +160,19 @@ devecocli check compat                   # API 兼容性扫描
 pwsh -File setup_ohos_toolchain.ps1
 pwsh -File build_libsodium_ohos.ps1
 
-# 2. 编译 Rust 核心 + 桥接，并把 .so 部署到 entry/libs/arm64-v8a/
-pwsh -File build_bridge.ps1
+# 2. 编译 Rust 核心 + 桥接，并把 .so 部署到 entry/libs/<abi>/
+#    真机是 arm64-v8a，DevEco 模拟器是 x86_64；entry/build-profile.json5 的 abiFilters
+#    同时列了这两种，所以"装到真机上用"的包必须带 arm64 的那份。
+#    缺了对应架构的 .so，HAP 仍然能装、能启动，但原生模块是 undefined：
+#    登录、保存服务器配置都会失败，logcat 里是 "Cannot read property mainLoadAb of undefined"。
+pwsh -File build_bridge.ps1            # arm64-v8a（真机必需）
+pwsh -File build_bridge_x86_64.ps1     # x86_64（模拟器用；只上真机可跳过）
 
 # 3. 打包 HAP（DevEco 的 hvigor）
 .\hvigorw.bat assembleHap --mode module -p product=default -p module=entry@default
+
+# 3.5 打包后自检：会拿 abiFilters 和包里实际带的 ABI 对照，缺哪个 ABI 直接失败
+pwsh -File check_hap_native.ps1 -Hap entry\build\default\outputs\default\entry-default-signed.hap
 
 # 4. 装机
 hdc install -r entry\build\default\outputs\default\entry-default-signed.hap

@@ -500,3 +500,30 @@ hdc shell uitest uiInput keyEvent Back                         # 关键盘 / 关
 
 实测：设备页与最近列表里，大兴笔记本/天翼云电脑图标的右下角是绿点，南京科创（离线）是灰点；
 钥匙仍在名字行右端。
+
+### 12.12 真机（LMR-AL10，HarmonyOS 7.0.0.111）登录失败 / 保存服务器失败（2026-12-09）
+
+**现象**：真机上不能登录，保存服务器配置提示保存失败。
+
+**根因**：真机装到的 HAP **只带了 x86_64 的原生库**（`libs/x86_64/` 有、`libs/arm64-v8a/` 没有），
+arm64 设备上 `import ... from 'librustdesk_ohos.so'` 解析成 `undefined`，于是第一次调用原生接口就抛
+`TypeError: Cannot read property mainLoadAb of undefined`（logcat 里能直接看到，另有
+`queryOnlines of undefined`）。登录和保存服务器都要经过核心，所以两个都失败。
+
+**为什么会缺**：`entry/libs/<abi>` 是构建产物、不入库；这段时间一直在模拟器（x86_64）上验证，
+只跑了 `build_bridge_x86_64.ps1`，arm64 那份从没生成。另外本机 rustup 缺
+`aarch64-unknown-linux-ohos` target、`libsodium` 的 arm64 前缀（`prefix-sodium`）也不在，
+所以第一次补 arm64 时链接直接失败（`no such file ... prefix-sodium/lib/libsodium.a`）。
+
+**修法**：
+1. `rustup target add aarch64-unknown-linux-ohos`；
+2. 重建 arm64 libsodium（`build_libsodium_ohos.ps1` → `prefix-sodium`）；
+3. 建 vcpkg junction `C:\ohos-vcpkg-root\installed\arm64-linux` → `%USERPROFILE%\ohos-libs\prefix`（arm64 opus）；
+4. `build_bridge.ps1` 生成 `entry/libs/arm64-v8a/librustdesk_ohos.so`；
+5. 重新打包：HAP 里现在同时有 `libs/arm64-v8a/` 与 `libs/x86_64/`；
+6. 防回归：`check_hap_native.ps1` 现在会读 `entry/build-profile.json5` 的 `abiFilters`，
+   与包里实际带的 ABI 对照，缺哪个直接失败并提示该跑哪个 `build_bridge*.ps1`；
+   `setup_ohos_toolchain.ps1` 也补装 x86_64 target。
+
+**验证**：真机装上新包后登录成功（logcat：`address book synced: 3 books, 29 peers`），
+用户确认已登录；随后设备已拔线。

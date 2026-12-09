@@ -82,10 +82,18 @@ if (-not (Test-Path $cargo)) {
         "rustup-init.exe -y --default-host x86_64-pc-windows-gnu --profile minimal"
 }
 Ok (& $cargo --version)
+# Both targets, because both are shipped: aarch64 is the phone, x86_64 is the DevEco emulator, and
+# the package lists both in abiFilters. A missing target here does not fail the toolchain check --
+# it fails the bridge build an hour later (and, once, shipped a HAP with no arm64 library at all,
+# which made login and saving the server fail on a real phone).
 if ((& $rustup target list --installed) -notmatch 'aarch64-unknown-linux-ohos') {
   & $rustup target add aarch64-unknown-linux-ohos
   Ok "added target aarch64-unknown-linux-ohos"
 } else { Skip "target aarch64-unknown-linux-ohos" }
+if ((& $rustup target list --installed) -notmatch 'x86_64-unknown-linux-ohos') {
+  & $rustup target add x86_64-unknown-linux-ohos
+  Ok "added target x86_64-unknown-linux-ohos"
+} else { Skip "target x86_64-unknown-linux-ohos" }
 
 # ---------------------------------------------------------------------------
 Step "mingw-w64 host toolchain (dlltool, gcc, crt, headers, winpthreads)"
