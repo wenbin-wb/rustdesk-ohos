@@ -3185,6 +3185,9 @@ export struct RemoteSessionPage {
       .width('100%')
     }
     .width('100%')
+    // The keys wrap into rows of their own width, so without this inset the first and last button of
+    // each row sit flush against the sheet's edges.
+    .padding({ left: 16, right: 16 })
     .scrollBar(BarState.Auto)
   }
 
@@ -3623,7 +3626,11 @@ export struct RemoteSessionPage {
           // nothing told the eye where one command ended and the next began.
           .backgroundColor($r('app.color.bg_card'))
           .borderRadius($r('app.float.radius_control'))
-          .margin({ left: 16, right: 16, bottom: $r('app.float.space_sm') })
+          // Spacing only, no horizontal margin: a row that is `width('100%')` AND carries left and
+          // right margins is wider than its parent, and the right margin is what gets pushed out --
+          // measured on device, the card ran flush to the sheet's right edge while leaving a gap on
+          // the left. The horizontal inset is the list's padding now.
+          .margin({ bottom: $r('app.float.space_sm') })
           .onClick(() => {
             row.action();
           })
@@ -3631,9 +3638,11 @@ export struct RemoteSessionPage {
       }, (row: ChoiceRow) => row.key)
     }
     .width('100%')
-    // The sheet's own background: a grouped-list page colour, so the white rows above have an
-    // edge to sit against.
-    .backgroundColor($r('app.color.bg_page'))
+    // The inset the rows used to ask for with margins, applied where it cannot overflow.
+    .padding({ left: 16, right: 16 })
+    // No background of its own: the sheet is already painted `bg_page`, and painting it a second
+    // time here is what made the content look like it belonged to the window rather than to the
+    // panel.
     .scrollBar(BarState.Auto)
   }
 
