@@ -86,7 +86,7 @@ V1（旧）与 V2（新）两套状态管理**不能在同一组件内混用**�
 | 会话画面 + 远端光标（VideoSurface/RemoteCursor） | ✅ | 连 `251654325` 出图，无崩溃 |
 | **V1 父 → V2 子 @Monitor 链路**（`attemptRevision`） | ✅ | 连上再断开后，首页状态行从「正在打开会话…」回到「就绪」——若 @Monitor 不触发会卡在前者 |
 | `peersRevision`（地址簿刷新 → 最近列表） | ✅（启动路径） | 启动后最近列表有数据；该路径同时依赖 aboutToAppear 的初次加载，不能单独归因 |
-| `serverRevision`（保存服务器 → 设置页 API 行刷新） | ⚠️ **不可观测** | 设置页的「API 服务器」行只在 `getApiServer()` 非空时渲染；本次在对话框里填入 `http://39.108.142.143:21114` 并保存，重启后该行仍不出现 → 保存/读取 API 配置这条链路本身有问题（**迁移前就存在**，与 V1/V2 无关），需要单独查。@Monitor 机制本身已由 `attemptRevision` 那条证明可用。 |
+| `serverRevision`（保存服务器 → 设置页 API 行刷新） | ✅ 正常（此前误判） | 之前记成"API 行不出现 = 配置链路有问题"，是查错位置了：该行在设置页**关于/系统**分区的底部（构建日期下面），首屏看不到。滚到底实测显示 `http://39.108.142.143:21114`，保存的 API 服务器被正确保存并读回；代码也保持原样（`this.apiServer = getApiServer()`），没有改动。 |
 | RemoteTab 的重命名/备注弹窗（V2 组件 + V1 `CustomDialogController`） | ⏳ 待验 | 复核意见第 3 条要求上机点一次；若异常改用 `promptAction.openCustomDialog` |
 
 ## 复杂对象跨 V1/V2 的处理

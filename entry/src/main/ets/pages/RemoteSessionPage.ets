@@ -3788,7 +3788,8 @@ export struct RemoteSessionPage {
       .width('100%')
     }
     .width('100%')
-    .padding({ bottom: 8 })
+    // The same inset as the cards below it, so the label and the numbered buttons line up with them.
+    .padding({ left: 16, right: 16, bottom: 8 })
   }
 
   /**
