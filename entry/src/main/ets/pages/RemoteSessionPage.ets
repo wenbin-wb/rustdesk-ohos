@@ -3178,12 +3178,19 @@ export struct RemoteSessionPage {
   }
 
   private sheetHeight(): SheetSize {
-    // The scale slider and the note editor are short; a medium sheet would be mostly empty around
-    // them. Everything else is a list, and a list is what the MEDIUM height (with its detents) is
-    // for: the command panels scroll rather than being cut off.
-    if (this.activeSheet === 'scale' || this.activeSheet === 'note') {
+    // The command panels are a handful of rows: sized to their contents, so the sheet is exactly as
+    // tall as what it holds.
+    //
+    // A medium sheet left most of itself empty under three rows -- reported as the panel looking
+    // half filled -- and, worse, it is draggable between two heights, so pulling it up re-laid the
+    // content out on every frame of the drag and the rows were caught at intermediate sizes.
+    if (this.activeSheet === 'scale' || this.activeSheet === 'note'
+      || this.activeSheet === 'ops' || this.activeSheet === 'interact'
+      || this.activeSheet === 'screen' || this.activeSheet === 'quality') {
       return SheetSize.FIT_CONTENT;
     }
+    // Lists long enough to need scrolling keep the two-position sheet: it is the drag that makes
+    // their contents reachable without scrolling inside the sheet.
     return SheetSize.MEDIUM;
   }
 
@@ -3365,10 +3372,10 @@ export struct RemoteSessionPage {
    * scrolled in a fixed box. Small panels (the note editor, the scale slider) keep a fitted height.
    */
   private sheetDetents(): [SheetSize | Length, SheetSize | Length] | undefined {
-    if (this.activeSheet === 'ops' || this.activeSheet === 'input'
-        || this.activeSheet === 'interact' || this.activeSheet === 'screen'
-        || this.activeSheet === 'keys' || this.activeSheet === 'quality'
-        || this.activeSheet === 'resolution' || this.activeSheet === 'options') {
+    // The fitted panels are not given two positions on purpose: there is nothing to drag, so the
+    // drag cannot catch the content mid-layout.
+    if (this.activeSheet === 'keys'
+      || this.activeSheet === 'resolution' || this.activeSheet === 'options') {
       return [SheetSize.MEDIUM, SheetSize.LARGE];
     }
     return undefined;
@@ -3706,14 +3713,16 @@ export struct RemoteSessionPage {
    */
   @Builder
   private buildChoiceSheet(rows: ChoiceRow[]) {
-    List() {
-      // A little air under the sheet's own header (the title lives there now, not here).
-      ListItem() {
-        Row().height($r('app.float.space_sm'))
-      }
-
-      ForEach(rows, (row: ChoiceRow) => {
-        ListItem() {
+    // A Scroll of plain rows, not a List.
+    //
+    // These panels hold a handful of fixed rows, so a List buys nothing and costs something
+    // visible: its items are created and measured as they come into view, so pulling the sheet up
+    // showed the rows at intermediate heights, filled in piecemeal -- reported as the panel looking
+    // half loaded and torn. A Column lays every row out once at its final size, and the Scroll only
+    // moves the finished content.
+    Scroll() {
+      Column({ space: $r('app.float.space_sm') }) {
+        ForEach(rows, (row: ChoiceRow) => {
           Row({ space: $r('app.float.space_md') }) {
             if (row.icon !== undefined) {
               SymbolGlyph(row.icon)
@@ -3735,28 +3744,24 @@ export struct RemoteSessionPage {
           .height($r('app.float.row_height'))
           .padding({ left: 16, right: 16 })
           // Each row is its own card on the page-coloured sheet, which is how the platform's own
-          // settings lists read. Flat text rows on a white sheet looked like a dense paragraph:
-          // nothing told the eye where one command ended and the next began.
+          // settings lists read.
           .backgroundColor($r('app.color.bg_card'))
           .borderRadius($r('app.float.radius_control'))
-          // Spacing only, no horizontal margin: a row that is `width('100%')` AND carries left and
-          // right margins is wider than its parent, and the right margin is what gets pushed out --
-          // measured on device, the card ran flush to the sheet's right edge while leaving a gap on
-          // the left. The horizontal inset is the list's padding now.
-          .margin({ bottom: $r('app.float.space_sm') })
           .onClick(() => {
             row.action();
           })
-        }
-      }, (row: ChoiceRow) => row.key)
+        }, (row: ChoiceRow) => row.key)
+      }
+      .width('100%')
     }
     .width('100%')
-    // The inset the rows used to ask for with margins, applied where it cannot overflow.
-    .padding({ left: 16, right: 16 })
-    // No background of its own: the sheet is already painted `bg_page`, and painting it a second
-    // time here is what made the content look like it belonged to the window rather than to the
-    // panel.
+    .padding({
+      left: 16, right: 16,
+      top: $r('app.float.space_sm'), bottom: $r('app.float.space_sm')
+    })
     .scrollBar(BarState.Auto)
+    // Content at the top when it is shorter than the sheet, rather than floating in the middle.
+    .align(Alignment.Top)
   }
 
   /** The picture quality, including the custom pair. */
