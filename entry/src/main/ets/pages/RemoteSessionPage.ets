@@ -3821,6 +3821,11 @@ export struct RemoteSessionPage {
           .width('100%')
           .height($r('app.float.row_height'))
           .padding({ left: 16, right: 16 })
+          // A card, like the command panels: this list is a set of choices, and choices that look
+          // like rows on one panel and bare text on another read as two different controls.
+          .backgroundColor($r('app.color.bg_card'))
+          .borderRadius($r('app.float.radius_control'))
+          .margin({ bottom: $r('app.float.space_sm') })
           .onClick(() => {
             this.chooseResolution(size);
           })
@@ -3829,6 +3834,7 @@ export struct RemoteSessionPage {
     }
     .width('100%')
     .height('100%')
+    .padding({ left: 16, right: 16 })
     .scrollBar(BarState.Off)
   }
 
@@ -4114,8 +4120,13 @@ export struct RemoteSessionPage {
               })
           }
           .width('100%')
-          .height($r('app.float.field_height'))
+          .height($r('app.float.row_height'))
+          // The same card as the command panels: this is a list of settings, and a setting with a
+          // switch on it reads as one row when it has a surface of its own.
           .padding({ left: 16, right: 16 })
+          .backgroundColor($r('app.color.bg_card'))
+          .borderRadius($r('app.float.radius_control'))
+          .margin({ bottom: $r('app.float.space_sm') })
         }
       }, (option: SessionOption) => option.name)
 
@@ -4148,8 +4159,11 @@ export struct RemoteSessionPage {
             }
           }
           .width('100%')
-          .height($r('app.float.field_height'))
+          .height($r('app.float.row_height'))
           .padding({ left: 16, right: 16 })
+          .backgroundColor($r('app.color.bg_card'))
+          .borderRadius($r('app.float.radius_control'))
+          .margin({ bottom: $r('app.float.space_sm') })
           .onClick(() => {
             this.chooseCodec('auto');
           })
@@ -4168,8 +4182,11 @@ export struct RemoteSessionPage {
               }
             }
             .width('100%')
-            .height($r('app.float.field_height'))
+            .height($r('app.float.row_height'))
             .padding({ left: 16, right: 16 })
+            .backgroundColor($r('app.color.bg_card'))
+            .borderRadius($r('app.float.radius_control'))
+            .margin({ bottom: $r('app.float.space_sm') })
             .onClick(() => {
               this.chooseCodec(name);
             })
@@ -4179,6 +4196,7 @@ export struct RemoteSessionPage {
     }
     .width('100%')
     .height('100%')
+    .padding({ left: 16, right: 16 })
     .scrollBar(BarState.Auto)
   }
 
