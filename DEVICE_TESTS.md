@@ -527,3 +527,35 @@ arm64 设备上 `import ... from 'librustdesk_ohos.so'` 解析成 `undefined`，
 
 **验证**：真机装上新包后登录成功（logcat：`address book synced: 3 books, 29 peers`），
 用户确认已登录；随后设备已拔线。
+
+### 12.13 最近列表永远离线：核心 presence 线程被一次解析越界打死（2026-12-09）
+
+**现象**：最近列表（以及地址簿）的在线角标全是灰的。
+
+**根因**：`query_online_states_` 用位图回包判断在线状态时直接 `states[i / 8]` 取字节。服务器
+回的位图比 id 数短时（例如 `states` 只给了一部分）就**越界 panic**——而这段代码跑在
+`start_flutter_async_runner` 那**唯一一个** presence 线程里，线程一死，之后所有 presence 查询
+都被静默丢弃：`queryOnlines` 的 native 包装又把 `try_send` 的错误直接吞掉（返回 `()`），
+所以日志里什么都看不到，界面永远是"全部离线"。
+
+**修法**：
+- `core/src/client.rs`：改成 `states.get(i / 8).copied().unwrap_or(0)`（缺的字节按离线算），
+  位运算显式 `u8`；
+- `core/src/flutter_ffi.rs` + `native/src/lib.rs`：`query_onlines` 的错误一路返回给 ArkTS
+  （"No tx_query_onlines"、通道满），ArkTS 侧以 `presence query refused` 记 warn；类型声明同步。
+- 顺带把 `parse` 修好后实测：模拟器日志 `presence: answer on=6 off=2`，最近列表 6 个在线的
+  平台图标角标变绿。
+
+### 12.14 键盘：操作栏隐藏、按键收紧、画面平移上推（2026-12-09）
+
+三点反馈的改法：
+1. **键盘打开时不显示操作栏**：操作栏与状态条在 `keyboardOpen` 时都不渲染（面板和系统键盘已经
+   占了底部，打字时那四五个入口没有意义；右缘胶囊仍在，键盘图标变蓝表示键盘已开）。
+2. **快捷键占用太大**：修饰键行从 44vp 收到 **36vp**（新增 `control_height_compact` 令牌），
+   面板高度随之从 164vp 降到 **52vp**（36 + 上下 8 内边距）。
+3. **画面平移上推、不缩小**：键盘避让方式从 `RESIZE` 改成 `OFFSET`——框架把整页向上平移
+   键盘高度，视频 surface 保持原尺寸（不再被压扁成窄条），被键盘挡住的部分在下方；
+   同时去掉了 strip 的 `expandSafeArea(KEYBOARD)`（OFFSET 下它会把面板推回键盘下面）。
+
+**实测**（模拟器横屏）：打开键盘后 操作栏/状态条消失、修饰键只有一行且明显变矮、桌面按原比例
+上移（下方被面板与键盘覆盖）；关闭键盘后操作栏回来。

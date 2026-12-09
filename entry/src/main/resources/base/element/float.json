@@ -10,6 +10,7 @@
 
     { "name": "field_height", "value": "48vp" },
     { "name": "control_height", "value": "44vp" },
+    { "name": "control_height_compact", "value": "36vp" },
     { "name": "row_height", "value": "52vp" },
 
     { "name": "icon_sm", "value": "16vp" },

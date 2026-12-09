@@ -5152,9 +5152,15 @@ pub mod peer_online {
                         let mut onlines = Vec::new();
                         let mut offlines = Vec::new();
                         for i in 0..ids.len() {
+                            // Indexed safely, because this runs on the one thread that answers every
+                            // presence query. A reply whose bitmap is shorter than the id list used to
+                            // panic on `states[i / 8]`, which killed that thread: every later query
+                            // then went nowhere and every device stayed "offline" for the rest of the
+                            // process -- silently, since the send side only logs at debug.
+                            let byte = states.get(i / 8).copied().unwrap_or(0);
                             // bytes index from left to right
-                            let bit_value = 0x01 << (7 - i % 8);
-                            if (states[i / 8] & bit_value) == bit_value {
+                            let bit_value: u8 = 0x01 << (7 - i % 8);
+                            if (byte & bit_value) == bit_value {
                                 onlines.push(ids[i].clone());
                             } else {
                                 offlines.push(ids[i].clone());

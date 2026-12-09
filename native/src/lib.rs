@@ -1144,9 +1144,18 @@ pub fn main_get_peer_option(id: String, key: String) -> String {
 /// it arrives as an event on the queue the front end already polls, named
 /// `callback_query_onlines` with `onlines` and `offlines` as comma-separated id lists. The Flutter
 /// client receives the same payload through its global event stream.
+/// Empty on success, or the error message.
+///
+/// The error used to be dropped: the wrapper returned nothing, so a query that could not even be
+/// handed to the async runner ("No tx_query_onlines", a full channel after a stuck one) looked
+/// exactly like a query the server never answered, and every device stayed offline with nothing in
+/// any log. Returning it lets the caller say so.
 #[napi(js_name = "queryOnlines")]
-pub fn query_onlines(ids: Vec<String>) {
-    librustdesk::flutter_ffi::query_onlines(ids)
+pub fn query_onlines(ids: Vec<String>) -> String {
+    match librustdesk::flutter_ffi::query_onlines(ids) {
+        Ok(()) => String::new(),
+        Err(e) => e.to_string(),
+    }
 }
 
 /// Set a per-peer option.

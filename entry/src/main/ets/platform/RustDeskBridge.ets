@@ -569,8 +569,8 @@ export function setPeerOption(id: string, key: string, value: string): void {
  * with `onlines` and `offlines` as comma-separated id lists. The Flutter client receives the same
  * payload through its global event stream.
  */
-export function queryOnlines(ids: string[]): void {
-  native.queryOnlines(ids);
+export function queryOnlines(ids: string[]): string {
+  return native.queryOnlines(ids);
 }
 
 /**

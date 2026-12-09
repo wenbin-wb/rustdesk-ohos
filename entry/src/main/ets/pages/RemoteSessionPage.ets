@@ -195,7 +195,7 @@ const KEYBOARD_FOCUS_DELAY_MS = 120;
  * the children the framework gave it whatever space remained, which squeezed the buttons to 28vp
  * and cut the last row off entirely.
  */
-const KEYBOARD_PANEL_VP = 44 + 2 * 8 + 2 * 8;
+const KEYBOARD_PANEL_VP = 36 + 8 + 8;
 
 /**
  * The key combinations worth one tap.
@@ -869,7 +869,7 @@ export struct RemoteSessionPage {
     // Set here rather than in the ability because it is this page that has a panel under the
     // keyboard; the other pages have nothing to resize for.
     try {
-      this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
+      this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.OFFSET);
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'could not set the keyboard avoid mode: %{public}s', messageOf(e));
     }
@@ -2771,7 +2771,11 @@ export struct RemoteSessionPage {
         // The status is news, not decoration: shown while connecting and while it is an error.
         // A session that is up says so with its picture and with the lit entry in the bar; the
         // line used to stay over the bottom of the desktop for the whole session.
-        if (this.showStatusChip()) {
+        //
+        // Not while the keyboard is up either: the panel and the keyboard already take the bottom of
+        // the screen, and a line about the connection under them is the last thing a user typing is
+        // looking at.
+        if (this.showStatusChip() && !this.keyboardOpen) {
           this.buildStatusChip()
         }
         // The bar floats: margins on both sides and a cap on the width, so it reads as a control
@@ -2779,7 +2783,12 @@ export struct RemoteSessionPage {
         // padding is on this wrapper, not a margin on the pill -- a row that is `width('100%')` and
         // also carries horizontal margins is wider than its parent and overflows (the bug the sheet
         // rows had).
-        Row() {
+        //
+        // Hidden while the keyboard is up: typing is what the user is doing, the panel and the
+        // system keyboard already take the bottom of the screen, and the bar is four entries that
+        // do nothing mid-word. The capsule at the edge is how it comes back.
+        if (!this.keyboardOpen) {
+          Row() {
           Row() {
             SessionBar({
               activatedIndex: this.barIndex(),
@@ -2803,12 +2812,13 @@ export struct RemoteSessionPage {
           .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
           .borderRadius($r('app.float.radius_pill'))
           .visualEffect(SessionEffects.panelEdge())
+          }
+          .width('100%')
+          // The float's margins. Applied here rather than as a margin on the pill, which would make it
+          // wider than this row and push its right side out of the window.
+          .padding({ left: 24, right: 24 })
+          .justifyContent(FlexAlign.Center)
         }
-        .width('100%')
-        // The float's margins. Applied here rather than as a margin on the pill, which would make it
-        // wider than this row and push its right side out of the window.
-        .padding({ left: 24, right: 24 })
-        .justifyContent(FlexAlign.Center)
       }
       .width('100%')
       .alignItems(HorizontalAlign.Center)
@@ -2816,13 +2826,9 @@ export struct RemoteSessionPage {
       // Clear of the gesture indicator when the window is drawn edge to edge, where the framework
       // no longer insets anything and the bottom row of buttons would otherwise sit on top of it.
       .padding({ bottom: this.bottomInset() })
-      // The keyboard panel sits at the top of this column, and the system keyboard is below the
-      // column's own bottom edge. Extending through the keyboard's area is what lets the panel stay
-      // above it instead of being pushed off the top of the screen: with the window laid out full
-      // screen the framework insets nothing, so this has to be asked for.
-      //
-      // Only the bottom edge: the top and the sides are already handled by the page.
-      .expandSafeArea([SafeAreaType.KEYBOARD], [SafeAreaEdge.BOTTOM])
+      // No expandSafeArea any more: with OFFSET avoidance the framework moves the page up by the
+      // height of the keyboard, so the strip's own bottom edge lands exactly on top of it. Extending
+      // into the keyboard's area would push the panel back under the keys.
       .opacity(this.chromeVisible ? 1 : 0)
       // Disabled while it is not being drawn, not merely non-hit-testable.
       //
@@ -4291,7 +4297,9 @@ export struct RemoteSessionPage {
         ForEach(['Ctrl', 'Alt', 'Shift', 'Win'], (label: string) => {
           Button(label)
             .layoutWeight(1)
-            .height($r('app.float.control_height'))
+            // The compact height, not the standard control height: this is a row of temporary keys
+            // above a keyboard that already covers half the screen, and every vp it takes is picture.
+            .height($r('app.float.control_height_compact'))
             .fontSize($r('app.float.font_caption'))
             .backgroundColor(this.modifierOn(label) ? $r('app.color.brand') : $r('app.color.bg_subtle'))
             .fontColor(this.modifierOn(label) ? $r('app.color.on_brand') : $r('app.color.text_body'))
@@ -4303,7 +4311,7 @@ export struct RemoteSessionPage {
 
         Button($r('app.string.session_more_keys'))
           .layoutWeight(1)
-          .height($r('app.float.control_height'))
+          .height($r('app.float.control_height_compact'))
           .fontSize($r('app.float.font_caption'))
           .backgroundColor($r('app.color.bg_subtle'))
           .fontColor($r('app.color.text_body'))
