@@ -395,6 +395,10 @@ export class ConfigManager {
   public async addRecentPeer(peer: StoredPeer): Promise<void> {
     await this.ensureInit();
     if (!this.pref) {
+      // Said out loud rather than dropped: with no store, a device the user just connected to never
+      // reaches the recent list, and nothing anywhere says why. The init path logs its own failure;
+      // this one names the consequence.
+      hilog.error(DOMAIN, TAG, 'settings store unavailable: the peer just connected to will not be kept');
       return;
     }
     const peers = await this.getRecentPeers();

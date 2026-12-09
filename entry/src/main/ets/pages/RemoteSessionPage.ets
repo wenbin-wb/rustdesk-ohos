@@ -688,9 +688,15 @@ export struct RemoteSessionPage {
    * Only needed while the window is drawn edge to edge: the framework insets content on its own in a
    * normal window, and this page has to do it itself in a full-screen one.
    */
-  /** The window's avoid areas, px, from the shared V2 store EntryAbility publishes into. */
   @Local private insets: WindowInsets = windowInsets();
-  /** The system keyboard's height in px while it is up, published by the ability. */
+
+  /**
+   * Whether the keyboard button's last gesture was a long press.
+   *
+   * Set by the long press that opens the keys sheet and consumed by the click that follows it, so
+   * one gesture does not both open the sheet and toggle the keyboard.
+   */
+  private longPressedKeyboard: boolean = false;
   /** Bumped when the peer names its cursor's position, so the trace can re-seed. */
   @Local private pointerRevision: number = 0;
   /** When `pointerRevision` was last bumped, so a stream of reports cannot rebuild the page. */
@@ -986,6 +992,12 @@ export struct RemoteSessionPage {
     // A fresh render loop: the old one exited when the session closed.
     // A new render loop: the old one exited when the session closed. The surface is still bound to
     // the session id, which is unchanged, so the picture comes back without touching it.
+    //
+    // The password travels with the session again, so it is the one whose acceptance has to be
+    // recorded -- see beginSession for why that was being lost.
+    if (this.submittedPassword.length === 0 && this.password.length > 0) {
+      this.submittedPassword = this.password;
+    }
     sessionAdd(this.sessionId, this.rawTarget(), this.password, this.passwordIsShared);
     sessionStart(this.sessionId, this.rawTarget());
   }
@@ -1002,6 +1014,14 @@ export struct RemoteSessionPage {
     }
     this.startAttempted = true;
     try {
+      // The password handed down from the connect dialog is the one the core is about to use, so it
+      // is the one whose acceptance `rememberAcceptedPassword` has to record. It used to be ignored
+      // there: only a password typed again on this page counted, and the usual flow never types one
+      // here, so a password entered in the dialog was used once and then lost -- which is why the
+      // prompt came back on every connection.
+      if (this.submittedPassword.length === 0 && this.password.length > 0) {
+        this.submittedPassword = this.password;
+      }
       const addErr = sessionAdd(this.sessionId, this.rawTarget(), this.password, this.passwordIsShared);
       if (addErr.length > 0) {
         // The bridge's own text goes to the log rather than the control: it names internal
@@ -2490,7 +2510,26 @@ export struct RemoteSessionPage {
           .accessibilityText(this.keyboardOpen
             ? $r('app.string.session_keyboard_hide')
             : $r('app.string.session_keyboard_show'))
+          // A long press is the door to everything a soft keyboard cannot send.
+          //
+          // These keys had a row of their own above the system keyboard, then a chip beside it; both
+          // cost picture for as long as the keyboard was up. A long press costs nothing until it is
+          // used, and the button it is on is the one a user already reaches for while typing.
+          .gesture(
+            LongPressGesture({ repeat: false })
+              .onAction(() => {
+                this.longPressedKeyboard = true;
+                this.openSheet('keys');
+              })
+          )
           .onClick(() => {
+            // A long press also ends in a release, and ArkUI delivers that as a click. Without this
+            // guard the sheet would open and the keyboard would close behind it -- two actions from
+            // one gesture.
+            if (this.longPressedKeyboard) {
+              this.longPressedKeyboard = false;
+              return;
+            }
             this.toggleKeyboard();
           })
       }
@@ -2756,26 +2795,9 @@ export struct RemoteSessionPage {
         // all: the page's keyboard avoidance is RESIZE, so by the time this strip is laid out the
         // stack already ends above the keyboard.
         if (this.keyboardOpen) {
-          // The field that summons the system keyboard, and one small chip for everything a soft
-          // keyboard cannot send. The chip is aligned to the end rather than stretched: it is a
-          // door to the 按键 sheet, not a bar.
+          // Only the field that summons the system keyboard. Everything else the panel used to draw
+          // is one long press away, on the keyboard button of the capsule at the edge.
           this.buildKeyboardPanel()
-          Row() {
-            Button($r('app.string.session_more_keys'))
-              .height($r('app.float.control_height_compact'))
-              .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
-              .fontSize($r('app.float.font_caption'))
-              .backgroundColor($r('app.color.surface_glass'))
-              .backgroundBlurStyle(BlurStyle.COMPONENT_THIN)
-              .fontColor($r('app.color.text_body'))
-              .borderRadius($r('app.float.radius_pill'))
-              .onClick(() => {
-                this.openSheet('keys');
-              })
-          }
-          .width('100%')
-          .justifyContent(FlexAlign.End)
-          .padding({ right: $r('app.float.space_md') })
         }
         // The status is news, not decoration: shown while connecting and while it is an error.
         // A session that is up says so with its picture and with the lit entry in the bar; the

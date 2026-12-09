@@ -1300,6 +1300,38 @@ struct Index {
     // twice -- while the address book named the same machine. A recent entry is only a record of
     // the id that was typed; its name comes from the account book, which the row builder looks up
     // by this id. Writing a placeholder hostname here would shadow that lookup.
+    this.noteRecentPeer(rawId)
+      .then(() => config.getPeerPassword(rawId))
+      .then((saved: string) => {
+        if (saved.length > 0) {
+          // Already authorised for this peer, so go straight through. The stored password is what
+          // the core will authorise with, so it has to travel with the session.
+          this.sessionPassword = saved;
+          this.setSessionOpen(true);
+          return;
+        }
+        this.openPasswordDialog(targetId);
+      })
+      .catch((e: Object) => {
+        // Started from a tap handler, so nothing above catches it: an unhandled rejection here
+        // would surface as a crash rather than as a failed action. Bookkeeping the peer is not
+        // worth that, so report and carry on to the password step.
+        hilog.error(DOMAIN, TAG, 'could not record the peer: %{public}s', messageOf(e));
+        this.openPasswordDialog(targetId);
+      });
+  }
+
+  /**
+   * Record a device as recently used.
+   *
+   * Written when a connection starts and again when one ends. The first call is the earliest point
+   * (the list says "recently used" as soon as the user reaches for a device), but it can also arrive
+   * before the settings store is open, and a write to a store that is not open is dropped -- the
+   * device the user just connected to then never appears in the list at all. By the time a session
+   * ends the store has certainly been opened, so repeating the write is what makes the list
+   * trustworthy. Writing the same id twice costs nothing: the entry is filtered by id and unshifted.
+   */
+  private async noteRecentPeer(rawId: string): Promise<void> {
     const peer: StoredPeer = {
       id: rawId,
       username: '',
@@ -1308,27 +1340,10 @@ struct Index {
       platform: '',
       lastConnectedTime: Date.now()
     };
-    config.addRecentPeer(peer).then(() => {
-      // Both peer lists load once when their tab is first built and a TabContent is kept alive
-      // after that, so tell them to reload or the peer just connected to will not appear.
-      this.peersRevision++;
-      return config.getPeerPassword(rawId);
-    }).then((saved: string) => {
-      if (saved.length > 0) {
-        // Already authorised for this peer, so go straight through. The stored password is what
-        // the core will authorise with, so it has to travel with the session.
-        this.sessionPassword = saved;
-        this.setSessionOpen(true);
-        return;
-      }
-      this.openPasswordDialog(targetId);
-    }).catch((e: Object) => {
-      // Started from a tap handler, so nothing above catches it: an unhandled rejection here
-      // would surface as a crash rather than as a failed action. Bookkeeping the peer is not
-      // worth that, so report and carry on to the password step.
-      hilog.error(DOMAIN, TAG, 'could not record the peer: %{public}s', messageOf(e));
-      this.openPasswordDialog(targetId);
-    });
+    await ConfigManager.getInstance().addRecentPeer(peer);
+    // Both peer lists load once when their tab is first built and a TabContent is kept alive after
+    // that, so tell them to reload or the peer just connected to will not appear.
+    this.peersRevision++;
   }
 
   /**
@@ -1625,6 +1640,11 @@ struct Index {
           onDisconnect: () => {
             this.setSessionOpen(false);
             this.attemptRevision++;
+            // The session that just ended is the strongest evidence of a recent device, and by
+            // now the settings store is open; see noteRecentPeer.
+            this.noteRecentPeer(idKey(this.connectedTargetId)).catch((e: Object) => {
+              hilog.warn(DOMAIN, TAG, 'could not record the recent device: %{public}s', messageOf(e));
+            });
           },
           onFileTransfer: () => {
             // The transfer is its own connection, so the session goes first and the transfer takes
