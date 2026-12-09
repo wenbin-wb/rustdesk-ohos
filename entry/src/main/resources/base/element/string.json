@@ -319,7 +319,7 @@
     { "name": "option_swap_mouse", "value": "左右键互换" },
     { "name": "session_keyboard_show", "value": "键盘" },
     { "name": "session_keyboard_hide", "value": "收起键盘" },
-    { "name": "session_more_keys", "value": "更多按键" },
+    { "name": "session_more_keys", "value": "更多" },
     { "name": "session_bar_input", "value": "键鼠" },
     { "name": "session_bar_interact", "value": "互动" },
     { "name": "session_bar_screen", "value": "屏幕" },
