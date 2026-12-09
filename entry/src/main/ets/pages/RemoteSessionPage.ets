@@ -195,7 +195,7 @@ const KEYBOARD_FOCUS_DELAY_MS = 120;
  * screen the sheet is simply clipped, and the rows past the edge are unreachable. Capping the
  * scrolling area is what gives the sheet a definite height to scroll inside of.
  */
-const PANEL_MAX_RATIO = 0.62;
+const PANEL_MAX_RATIO = 0.80;
 
 /** The smallest a capped panel may become, in vp, so a short window still shows a few rows. */
 const PANEL_MIN_VP = 240;
@@ -3232,7 +3232,8 @@ export struct RemoteSessionPage {
     // half filled -- and, worse, it is draggable between two heights, so pulling it up re-laid the
     // content out on every frame of the drag and the rows were caught at intermediate sizes.
     if (this.activeSheet === 'scale' || this.activeSheet === 'note'
-      || this.activeSheet === 'ops' || this.activeSheet === 'interact'
+      || this.activeSheet === 'ops'
+      || this.activeSheet === 'input' || this.activeSheet === 'interact'
       || this.activeSheet === 'screen' || this.activeSheet === 'quality') {
       return SheetSize.FIT_CONTENT;
     }
@@ -3807,6 +3808,7 @@ export struct RemoteSessionPage {
       top: $r('app.float.space_sm'), bottom: $r('app.float.space_sm')
     })
     .constraintSize({ maxHeight: this.panelMaxHeight() })
+    .fadingEdge(true)
     .scrollBar(BarState.Auto)
     // Content at the top when it is shorter than the sheet, rather than floating in the middle.
     .align(Alignment.Top)
@@ -3864,6 +3866,7 @@ export struct RemoteSessionPage {
       top: $r('app.float.space_sm'), bottom: $r('app.float.space_sm')
     })
     .constraintSize({ maxHeight: this.panelMaxHeight() })
+    .fadingEdge(true)
     .scrollBar(BarState.Off)
   }
 
