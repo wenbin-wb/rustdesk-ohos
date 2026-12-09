@@ -188,6 +188,19 @@ const KEYBOARD_FIELD_KEY = 'remoteKeyboardField';
 const KEYBOARD_FOCUS_DELAY_MS = 120;
 
 /**
+ * How tall a panel's scrolling area may grow, as a fraction of the picture's height.
+ *
+ * The panels size themselves to their contents, which is what keeps a three-row panel from opening
+ * half empty. A sheet sized to its contents cannot scroll, though: when the rows are taller than the
+ * screen the sheet is simply clipped, and the rows past the edge are unreachable. Capping the
+ * scrolling area is what gives the sheet a definite height to scroll inside of.
+ */
+const PANEL_MAX_RATIO = 0.62;
+
+/** The smallest a capped panel may become, in vp, so a short window still shows a few rows. */
+const PANEL_MIN_VP = 240;
+
+/**
  * The key combinations worth one tap.
  *
  * Each is a key name the core knows plus its modifiers; the labels are resource keys, so the row
@@ -443,7 +456,41 @@ interface ChoiceRow {
   action: () => void;
 }
 
-/** One of the session's on/off options, with a label the sheet can show. */
+/**
+ * One row of a panel that groups the session's commands by what they act on.
+ *
+ * A command row and a row that opens a deeper panel are different things, and the row says which:
+ * the second one carries the platform's chevron, the first one does not. That is the same rule the
+ * settings tab follows, and it is what makes a panel scannable instead of a list of equal-looking
+ * lines.
+ */
+interface PanelRow {
+  key: string;
+  label: ResourceStr;
+  /** Leading glyph for command rows. */
+  icon?: Resource;
+  /** Right-hand detail: the current value of a choice, or empty. */
+  value?: ResourceStr;
+  /** Runs here; no chevron, because there is nowhere to go. */
+  action?: () => void;
+  /** Opens a deeper panel, and the row says so with a chevron. */
+  opens?: () => void;
+  /** Marks the row as the current choice. */
+  chosen?: boolean;
+}
+
+/** A titled group of rows: what the settings tab calls a section. */
+interface PanelSection {
+  title?: ResourceStr;
+  rows: PanelRow[];
+}
+
+/**
+ * One of the session's on/off options, with a label the sheet can show.
+ */
+/**
+ * The session's own options, with labels the sheet can show.
+ */
 interface SessionOption {
   name: string;
   label: Resource;
@@ -3759,9 +3806,125 @@ export struct RemoteSessionPage {
       left: 16, right: 16,
       top: $r('app.float.space_sm'), bottom: $r('app.float.space_sm')
     })
+    .constraintSize({ maxHeight: this.panelMaxHeight() })
     .scrollBar(BarState.Auto)
     // Content at the top when it is shorter than the sheet, rather than floating in the middle.
     .align(Alignment.Top)
+  }
+
+  /** The scroll area's cap; see PANEL_MAX_RATIO. */
+  private panelMaxHeight(): number {
+    return Math.max(PANEL_MIN_VP, Math.round(this.surfaceH * PANEL_MAX_RATIO));
+  }
+
+  /**
+   * A panel of grouped rows.
+   *
+   * Sections, cards and insets are the settings tab's arrangement, because these panels sit in the
+   * same kind of sheet and should not read as a different app. The list is what scrolls; the sheet
+   * around it is fitted to the list, so a short panel is short and a long one is scrollable instead
+   * of cut off.
+   */
+  @Builder
+  private buildPanel(sections: PanelSection[]) {
+    List() {
+      ForEach(sections, (section: PanelSection, index: number) => {
+        if (section.title !== undefined) {
+          ListItem() {
+            Text(section.title)
+              .fontSize($r('app.float.font_caption'))
+              .fontColor($r('app.color.text_secondary'))
+              .width('100%')
+              .padding({
+                left: $r('app.float.space_xs'),
+                top: $r('app.float.space_md'),
+                bottom: $r('app.float.space_xs')
+              })
+          }
+        }
+        ListItemGroup({ style: ListItemGroupStyle.CARD }) {
+          ForEach(section.rows, (row: PanelRow) => {
+            ListItem() {
+              this.buildPanelRow(row)
+            }
+          }, (row: PanelRow) => row.key)
+        }
+        .margin({ left: 0, right: 0 })
+        .divider({
+          strokeWidth: 0.5,
+          color: $r('app.color.divider'),
+          startMargin: $r('app.float.space_md'),
+          endMargin: $r('app.float.space_md')
+        })
+      }, (section: PanelSection, index: number) => index.toString())
+    }
+    .width('100%')
+    .padding({
+      left: $r('app.float.space_md'), right: $r('app.float.space_md'),
+      top: $r('app.float.space_sm'), bottom: $r('app.float.space_sm')
+    })
+    .constraintSize({ maxHeight: this.panelMaxHeight() })
+    .scrollBar(BarState.Off)
+  }
+
+  /**
+   * One panel row: a label, its current value, and the mark that says what tapping it does.
+   *
+   * The checkmark wins over the chevron: a row that is already the current choice is answering the
+   * question the panel asked, and a chevron on it would suggest it leads somewhere else.
+   */
+  @Builder
+  private buildPanelRow(row: PanelRow) {
+    Row({ space: $r('app.float.space_md') }) {
+      if (row.icon !== undefined) {
+        SymbolGlyph(row.icon)
+          .fontSize($r('app.float.font_subtitle'))
+          .fontColor([$r('app.color.text_body')])
+      }
+      Text(row.label)
+        .fontSize($r('app.float.font_body'))
+        .fontColor($r('app.color.text_title'))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1)
+      if (row.value !== undefined) {
+        Text(row.value)
+          .fontSize($r('app.float.font_body'))
+          .fontColor($r('app.color.text_secondary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .constraintSize({ maxWidth: '50%' })
+      }
+      if (row.chosen) {
+        SymbolGlyph($r('sys.symbol.checkmark'))
+          .fontSize($r('app.float.font_body'))
+          .fontColor([$r('app.color.brand_text')])
+      } else if (row.opens !== undefined) {
+        SymbolGlyph($r('sys.symbol.chevron_right'))
+          .fontSize($r('app.float.font_body'))
+          .fontColor([$r('app.color.text_secondary')])
+      }
+    }
+    .width('100%')
+    .height($r('app.float.row_height'))
+    .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
+    .onClick(() => {
+      if (row.opens !== undefined) {
+        row.opens();
+      } else if (row.action !== undefined) {
+        row.action();
+      }
+    })
+  }
+
+  /** The quality in use, as a row's value. */
+  private qualityLabel(): ResourceStr {
+    switch (this.imageQuality) {
+      case QUALITY_BEST: return $r('app.string.quality_best');
+      case QUALITY_BALANCED: return $r('app.string.quality_balanced');
+      case QUALITY_LOW: return $r('app.string.quality_low');
+      default: return $r('app.string.quality_custom');
+    }
   }
 
   /** The picture quality, including the custom pair. */
@@ -3926,6 +4089,12 @@ export struct RemoteSessionPage {
       : display.width.toString() + ' x ' + display.height.toString();
   }
 
+  /** The display's size as a row's value; empty while the peer has not said. */
+  private resolutionValue(): ResourceStr {
+    const display = this.currentDisplaySize();
+    return display === undefined ? '' : display.width.toString() + ' x ' + display.height.toString();
+  }
+
   /** Whether this is the size the display being shown is already at. */
   private isCurrentResolution(size: PeerResolution): boolean {
     const display = this.currentDisplaySize();
@@ -3951,212 +4120,329 @@ export struct RemoteSessionPage {
   }
 
   /**
-   * 操作: the commands that do one thing when pressed.
+   * 操作: the commands, grouped by what they act on.
    *
-   * Written as the direct list the reference client shows, not as a list of panels: refresh, lock,
-   * restart, screenshot, Ctrl+Alt+Delete are things a user looks for by name, and hiding them one
-   * level deeper ("显示/画质/操作/选项") is what made the previous design feel like a pile of
-   * abstractions. Restart and direction-switch ask first, because neither can be undone from here.
+   * A flat list of nine equal rows is unreadable at a glance: which ones talk to the peer's input,
+   * which ones change the picture, and which ones act on the machine itself are three different
+   * questions. Sections say so, and the two rows that open another panel carry the platform's
+   * chevron instead of looking like commands.
    */
   @Builder
   private buildOpsSheet() {
-    Column({ space: $r('app.float.space_xs') }) {
-      this.buildChoiceSheet([
-        { key: 'ctrl-alt-del', icon: $r('sys.symbol.keyboard_badge_combination'), label: $r('app.string.session_shortcut_ctrl_alt_del'),
-          chosen: false,
-          action: () => {
-            sendCtrlAltDel(this.sessionId);
-            this.closeSheet();
-          } },
-        { key: 'refresh', icon: $r('sys.symbol.arrow_clockwise'), label: $r('app.string.action_refresh'),
-          chosen: false,
-          action: () => {
-            refreshVideo(this.sessionId, this.currentDisplay);
-            this.closeSheet();
-          } },
-        { key: 'fit-again', icon: $r('sys.symbol.arrow_up_left_and_arrow_down_right'), label: $r('app.string.action_reset_view'),
-          chosen: false,
-          action: () => {
-            this.chooseDisplayMode(DISPLAY_FIT);
-            this.closeSheet();
-          } },
-        { key: 'lock', icon: $r('sys.symbol.lock'), label: $r('app.string.action_lock_screen'),
-          chosen: false,
-          action: () => {
-            lockRemoteScreen(this.sessionId);
-            this.closeSheet();
-          } },
-        { key: 'restart', icon: $r('sys.symbol.arrow_counterclockwise'), label: $r('app.string.action_restart_peer'),
-          chosen: false,
-          action: () => {
-            // The native confirmation, because restarting a peer takes it away from whoever is
-            // sitting at it and nothing on this side can undo that.
-            AlertDialog.show({
-              title: $r('app.string.action_restart_peer'),
-              message: $r('app.string.action_restart_confirm'),
-              primaryButton: {
-                value: $r('app.string.common_cancel'),
-                action: () => {}
-              },
-              secondaryButton: {
-                value: $r('app.string.common_confirm'),
-                action: () => {
-                  restartRemoteDevice(this.sessionId);
+    this.buildPanel([
+      {
+        title: $r('app.string.session_panel_input'),
+        rows: [
+          {
+            key: 'ctrl-alt-del', icon: $r('sys.symbol.keyboard_badge_combination'),
+            label: $r('app.string.session_shortcut_ctrl_alt_del'),
+            action: () => {
+              sendCtrlAltDel(this.sessionId);
+              this.closeSheet();
+            }
+          },
+          {
+            key: 'screenshot', icon: $r('sys.symbol.camera'),
+            label: $r('app.string.action_screenshot'),
+            action: () => {
+              takeScreenshot(this.sessionId, this.currentDisplay);
+              this.closeSheet();
+            }
+          },
+          {
+            key: 'note', icon: $r('sys.symbol.square_and_pencil'),
+            label: $r('app.string.action_note'),
+            action: () => {
+              this.noteText = '';
+              this.openSheet('note');
+            }
+          },
+          {
+            key: 'fingerprint', icon: $r('sys.symbol.doc_plaintext'),
+            label: $r('app.string.action_copy_fingerprint'),
+            action: () => {
+              ClipboardBridge.getInstance().setText(this.fingerprint).then((ok: boolean) => {
+                if (!ok) {
+                  hilog.warn(DOMAIN, TAG, 'could not copy the fingerprint');
                 }
-              },
-              cancel: () => {}
-            });
-            this.closeSheet();
-          } },
-        { key: 'shot', icon: $r('sys.symbol.camera'), label: $r('app.string.action_screenshot'),
-          chosen: false,
-          action: () => {
-            takeScreenshot(this.sessionId, this.currentDisplay);
-            this.closeSheet();
-          } },
-        { key: 'fingerprint', icon: $r('sys.symbol.doc_plaintext'), label: $r('app.string.action_copy_fingerprint'),
-          chosen: false,
-          action: () => {
-            ClipboardBridge.getInstance().setText(this.fingerprint).then((ok: boolean) => {
-              if (!ok) {
-                hilog.warn(DOMAIN, TAG, 'could not copy the fingerprint');
-              }
-            });
-            this.closeSheet();
-          } },
-        { key: 'note', icon: $r('sys.symbol.square_and_pencil'), label: $r('app.string.action_note'),
-          chosen: false,
-          action: () => {
-            this.noteText = '';
-            this.openSheet('note');
-          } },
-        { key: 'options', icon: $r('sys.symbol.gearshape'), label: $r('app.string.session_options'),
-          chosen: false,
-          action: () => {
-            this.openOptionsSheet();
-          } }
-      ])
-    }
-    .width('100%')
+              });
+              this.closeSheet();
+            }
+          }
+        ]
+      },
+      {
+        title: $r('app.string.session_panel_picture'),
+        rows: [
+          {
+            key: 'refresh', icon: $r('sys.symbol.arrow_clockwise'),
+            label: $r('app.string.action_refresh'),
+            action: () => {
+              refreshVideo(this.sessionId, this.currentDisplay);
+              this.closeSheet();
+            }
+          },
+          {
+            key: 'reset-view', icon: $r('sys.symbol.arrow_up_left_and_arrow_down_right'),
+            label: $r('app.string.action_reset_view'),
+            action: () => {
+              this.chooseDisplayMode(DISPLAY_FIT);
+              this.closeSheet();
+            }
+          },
+          {
+            key: 'quality', icon: $r('sys.symbol.camera'),
+            label: $r('app.string.session_quality'),
+            value: this.qualityLabel(),
+            opens: () => {
+              this.openSheet('quality');
+            }
+          },
+          {
+            key: 'resolution', icon: $r('sys.symbol.display'),
+            label: $r('app.string.session_resolution'),
+            value: this.resolutionValue(),
+            opens: () => {
+              this.openSheet('resolution');
+            }
+          }
+        ]
+      },
+      {
+        title: $r('app.string.session_panel_device'),
+        rows: [
+          {
+            key: 'lock', icon: $r('sys.symbol.lock'),
+            label: $r('app.string.action_lock_screen'),
+            action: () => {
+              lockRemoteScreen(this.sessionId);
+              this.closeSheet();
+            }
+          },
+          {
+            key: 'restart', icon: $r('sys.symbol.arrow_counterclockwise'),
+            label: $r('app.string.action_restart_peer'),
+            action: () => {
+              // The native confirmation, because restarting a peer takes it away from whoever is
+              // sitting at it and nothing on this side can undo that.
+              AlertDialog.show({
+                title: $r('app.string.action_restart_peer'),
+                message: $r('app.string.action_restart_confirm'),
+                primaryButton: {
+                  value: $r('app.string.common_cancel'),
+                  action: () => {}
+                },
+                secondaryButton: {
+                  value: $r('app.string.common_confirm'),
+                  action: () => {
+                    restartRemoteDevice(this.sessionId);
+                  }
+                },
+                cancel: () => {}
+              });
+              this.closeSheet();
+            }
+          }
+        ]
+      },
+      {
+        title: $r('app.string.session_panel_session'),
+        rows: [
+          {
+            key: 'options', icon: $r('sys.symbol.gearshape'),
+            label: $r('app.string.session_options'),
+            opens: () => {
+              this.openOptionsSheet();
+            }
+          }
+        ]
+      }
+    ])
   }
 
   /** 键鼠: how the next touch behaves, and the two input aids. */
   @Builder
   private buildInputSheet() {
-    Column({ space: $r('app.float.space_xs') }) {
-      this.buildChoiceSheet([
-        { key: 'trackpad', icon: $r('sys.symbol.mouse'), label: $r('app.string.action_trackpad'),
-          chosen: this.trackpad,
-          action: () => {
-            this.setPointerMode(!this.trackpad);
-          } },
-        { key: 'keyboard', icon: $r('sys.symbol.keyboard'), label: $r('app.string.session_keyboard_show'),
-          chosen: this.keyboardOpen,
-          action: () => {
-            this.closeSheet();
-            this.toggleKeyboard();
-          } },
-        { key: 'gestures', icon: $r('sys.symbol.hand_tap'), label: $r('app.string.session_gesture_hint_title'),
-          chosen: false,
-          action: () => {
-            // The guide is shown on its own the first time a session gets a picture; this repeats
-            // it on demand. Dismissing it does not touch the stored flag.
-            this.closeSheet();
-            this.gestureGuide = true;
-          } }
-      ])
-    }
-    .width('100%')
+    this.buildPanel([
+      {
+        title: $r('app.string.session_panel_pointer'),
+        rows: [
+          {
+            key: 'trackpad', icon: $r('sys.symbol.mouse'),
+            label: $r('app.string.action_trackpad'),
+            chosen: this.trackpad,
+            action: () => {
+              this.setPointerMode(!this.trackpad);
+            }
+          },
+          {
+            key: 'keyboard', icon: $r('sys.symbol.keyboard'),
+            label: $r('app.string.session_keyboard_show'),
+            chosen: this.keyboardOpen,
+            action: () => {
+              this.closeSheet();
+              this.toggleKeyboard();
+            }
+          }
+        ]
+      },
+      {
+        title: $r('app.string.session_panel_help'),
+        rows: [
+          {
+            key: 'gestures', icon: $r('sys.symbol.hand_tap'),
+            label: $r('app.string.session_gesture_hint_title'),
+            action: () => {
+              // The guide is shown on its own the first time a session gets a picture; this repeats
+              // it on demand. Dismissing it does not touch the stored flag.
+              this.closeSheet();
+              this.gestureGuide = true;
+            }
+          }
+        ]
+      }
+    ])
   }
 
   /** 互动: everything that moves something between the two devices. */
   @Builder
   private buildInteractSheet() {
-    Column({ space: $r('app.float.space_xs') }) {
-      this.buildChoiceSheet([
-        { key: 'files', icon: $r('sys.symbol.folder'), label: $r('app.string.files_title'),
-          chosen: false,
-          action: () => {
-            this.closeSheet();
-            this.onFileTransfer();
-          } },
-        { key: 'paste-keys', icon: $r('sys.symbol.doc_text'), label: $r('app.string.action_paste_keystrokes'),
-          chosen: false,
-          action: () => {
-            this.sendClipboardAsKeystrokes();
-            this.closeSheet();
-          } },
-        { key: 'sides', icon: $r('sys.symbol.repeat'), label: $r('app.string.action_switch_sides'),
-          chosen: false,
-          action: () => {
-            // Confirmed first: it hands control of this device to the peer, which is not
-            // something to do by mistaking a row for another one.
-            AlertDialog.show({
-              title: $r('app.string.action_switch_sides'),
-              message: $r('app.string.action_switch_sides_confirm'),
-              primaryButton: {
-                value: $r('app.string.common_cancel'),
-                action: () => {}
-              },
-              secondaryButton: {
-                value: $r('app.string.common_confirm'),
-                action: () => {
-                  switchSides(this.sessionId);
-                }
-              },
-              cancel: () => {}
-            });
-            this.closeSheet();
-          } }
-      ])
-    }
-    .width('100%')
+    this.buildPanel([
+      {
+        title: $r('app.string.session_panel_collab'),
+        rows: [
+          {
+            key: 'files', icon: $r('sys.symbol.folder'),
+            label: $r('app.string.files_title'),
+            action: () => {
+              this.closeSheet();
+              this.onFileTransfer();
+            }
+          },
+          {
+            key: 'paste-keys', icon: $r('sys.symbol.doc_text'),
+            label: $r('app.string.action_paste_keystrokes'),
+            action: () => {
+              this.sendClipboardAsKeystrokes();
+              this.closeSheet();
+            }
+          },
+          {
+            key: 'sides', icon: $r('sys.symbol.repeat'),
+            label: $r('app.string.action_switch_sides'),
+            action: () => {
+              // Confirmed first: it hands control of this device to the peer, which is not something
+              // to do by mistaking a row for another one.
+              AlertDialog.show({
+                title: $r('app.string.action_switch_sides'),
+                message: $r('app.string.action_switch_sides_confirm'),
+                primaryButton: {
+                  value: $r('app.string.common_cancel'),
+                  action: () => {}
+                },
+                secondaryButton: {
+                  value: $r('app.string.common_confirm'),
+                  action: () => {
+                    switchSides(this.sessionId);
+                  }
+                },
+                cancel: () => {}
+              });
+              this.closeSheet();
+            }
+          }
+        ]
+      }
+    ])
   }
 
   /** 屏幕: how the picture is fitted, shaped and encoded. */
   @Builder
   private buildScreenSheet() {
-    Column({ space: $r('app.float.space_xs') }) {
-      // A peer with more than one monitor gets the chooser first: which screen is being shown is
-      // the most fundamental choice on this panel, and it applies before any fitting does.
+    Column({ space: $r('app.float.space_sm') }) {
+      // A peer with more than one monitor gets the chooser first: which screen is being shown is the
+      // most fundamental choice on this panel, and it applies before any fitting does.
       if (this.displays.length > 1) {
         this.buildDisplayChooser()
       }
 
-      this.buildChoiceSheet([
-        { key: 'fit', icon: $r('sys.symbol.rectangle_on_rectangle'), label: $r('app.string.display_fit'),
-          chosen: this.displayMode === DISPLAY_FIT,
-          action: () => { this.chooseDisplayMode(DISPLAY_FIT); } },
-        { key: 'fill', icon: $r('sys.symbol.rectangle_split_2x1'), label: $r('app.string.display_fill'),
-          chosen: this.displayMode === DISPLAY_FILL,
-          action: () => { this.chooseDisplayMode(DISPLAY_FILL); } },
-        { key: 'original', icon: $r('sys.symbol.square_grid_2x2'), label: $r('app.string.display_original'),
-          chosen: this.displayMode === DISPLAY_ORIGINAL,
-          action: () => { this.chooseDisplayMode(DISPLAY_ORIGINAL); } },
-        { key: 'custom', icon: $r('sys.symbol.arrow_up_left_and_arrow_down_right'), label: $r('app.string.display_custom'),
-          chosen: this.displayMode === DISPLAY_CUSTOM,
-          action: () => {
-            this.chooseDisplayMode(DISPLAY_CUSTOM);
-            this.openSheet('scale');
-          } },
-        { key: 'resolution', icon: $r('sys.symbol.display'), label: this.resolutionLabel(),
-          chosen: false,
-          action: () => { this.openSheet('resolution'); } },
-        { key: 'quality', icon: $r('sys.symbol.camera'), label: $r('app.string.session_quality'),
-          chosen: false,
-          action: () => { this.openSheet('quality'); } },
-        { key: 'landscape', icon: $r('sys.symbol.repeat'), label: $r('app.string.display_landscape'),
-          chosen: this.landspace,
-          action: () => {
-            this.landspace = !this.landspace;
-            this.applyOrientation();
-          } },
-        { key: 'fullscreen', icon: $r('sys.symbol.arrow_clockwise'), label: $r('app.string.display_fullscreen'),
-          chosen: this.fullscreen,
-          action: () => {
-            this.fullscreen = !this.fullscreen;
-            this.applyFullscreen();
-          } }
+      this.buildPanel([
+        {
+          title: $r('app.string.session_panel_fit'),
+          rows: [
+            {
+              key: 'fit', icon: $r('sys.symbol.rectangle_on_rectangle'),
+              label: $r('app.string.display_fit'),
+              chosen: this.displayMode === DISPLAY_FIT,
+              action: () => { this.chooseDisplayMode(DISPLAY_FIT); }
+            },
+            {
+              key: 'fill', icon: $r('sys.symbol.rectangle_split_2x1'),
+              label: $r('app.string.display_fill'),
+              chosen: this.displayMode === DISPLAY_FILL,
+              action: () => { this.chooseDisplayMode(DISPLAY_FILL); }
+            },
+            {
+              key: 'original', icon: $r('sys.symbol.square_grid_2x2'),
+              label: $r('app.string.display_original'),
+              chosen: this.displayMode === DISPLAY_ORIGINAL,
+              action: () => { this.chooseDisplayMode(DISPLAY_ORIGINAL); }
+            },
+            {
+              key: 'custom', icon: $r('sys.symbol.arrow_up_left_and_arrow_down_right'),
+              label: $r('app.string.display_custom'),
+              chosen: this.displayMode === DISPLAY_CUSTOM,
+              action: () => {
+                this.chooseDisplayMode(DISPLAY_CUSTOM);
+                this.openSheet('scale');
+              }
+            }
+          ]
+        },
+        {
+          title: $r('app.string.session_panel_encoding'),
+          rows: [
+            {
+              key: 'quality', icon: $r('sys.symbol.camera'),
+              label: $r('app.string.session_quality'),
+              value: this.qualityLabel(),
+              opens: () => {
+                this.openSheet('quality');
+              }
+            },
+            {
+              key: 'resolution', icon: $r('sys.symbol.display'),
+              label: $r('app.string.session_resolution'),
+              value: this.resolutionValue(),
+              opens: () => {
+                this.openSheet('resolution');
+              }
+            }
+          ]
+        },
+        {
+          title: $r('app.string.session_panel_window'),
+          rows: [
+            {
+              key: 'landscape', icon: $r('sys.symbol.repeat'),
+              label: $r('app.string.display_landscape'),
+              chosen: this.landspace,
+              action: () => {
+                this.landspace = !this.landspace;
+                this.applyOrientation();
+              }
+            },
+            {
+              key: 'fullscreen', icon: $r('sys.symbol.arrow_clockwise'),
+              label: $r('app.string.display_fullscreen'),
+              chosen: this.fullscreen,
+              action: () => {
+                this.fullscreen = !this.fullscreen;
+                this.applyFullscreen();
+              }
+            }
+          ]
+        }
       ])
     }
     .width('100%')

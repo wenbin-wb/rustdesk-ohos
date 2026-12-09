@@ -327,7 +327,17 @@
     { "name": "session_keys_title", "value": "Keys" },
 
     { "name": "a11y_session_surface", "value": "Remote desktop view" },
-    { "name": "session_disconnect_confirm", "value": "This ends the session with the remote device. Continue?" }
+    { "name": "session_disconnect_confirm", "value": "This ends the session with the remote device. Continue?" },
+    { "name": "session_panel_input", "value": "Input" },
+    { "name": "session_panel_picture", "value": "Picture" },
+    { "name": "session_panel_device", "value": "Device" },
+    { "name": "session_panel_session", "value": "Session" },
+    { "name": "session_panel_pointer", "value": "Pointer" },
+    { "name": "session_panel_help", "value": "Help" },
+    { "name": "session_panel_collab", "value": "Collaboration" },
+    { "name": "session_panel_fit", "value": "Fit" },
+    { "name": "session_panel_encoding", "value": "Encoding" },
+    { "name": "session_panel_window", "value": "Window" }
   ]
 }
 

@@ -327,7 +327,17 @@
     { "name": "session_keys_title", "value": "按键" },
 
     { "name": "a11y_session_surface", "value": "远程桌面画面" },
-    { "name": "session_disconnect_confirm", "value": "将断开与远端设备的连接，当前会话会结束。确定继续吗？" }
+    { "name": "session_disconnect_confirm", "value": "将断开与远端设备的连接，当前会话会结束。确定继续吗？" },
+    { "name": "session_panel_input", "value": "输入" },
+    { "name": "session_panel_picture", "value": "画面" },
+    { "name": "session_panel_device", "value": "设备" },
+    { "name": "session_panel_session", "value": "会话" },
+    { "name": "session_panel_pointer", "value": "指针" },
+    { "name": "session_panel_help", "value": "帮助" },
+    { "name": "session_panel_collab", "value": "协作" },
+    { "name": "session_panel_fit", "value": "适配方式" },
+    { "name": "session_panel_encoding", "value": "编解码" },
+    { "name": "session_panel_window", "value": "窗口" }
   ]
 }
 
