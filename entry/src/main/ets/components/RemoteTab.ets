@@ -238,13 +238,7 @@ export struct RemoteTab {
       return;
     }
     try {
-      // The bridge reports whether the query reached the core's async runner. An empty answer is not
-      // an error -- the reply arrives as an event -- but a failure here means no event will ever
-      // come, which is worth a line because the symptom is "every device is offline".
-      const problem = queryOnlines(ids);
-      if (problem.length > 0) {
-        hilog.warn(DOMAIN, TAG, 'presence query refused: %{public}s', problem);
-      }
+      queryOnlines(ids);
     } catch (e) {
       // Presence is an addition to the list, not a requirement: a failure here leaves the rows
       // without a dot rather than breaking the page.

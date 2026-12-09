@@ -188,16 +188,6 @@ const KEYBOARD_FIELD_KEY = 'remoteKeyboardField';
 const KEYBOARD_FOCUS_DELAY_MS = 120;
 
 /**
- * The keyboard panel's height, in vp.
- *
- * Three control rows (44 each) plus two 8vp gaps and the panel's own 8vp padding top and bottom.
- * Stated as one number: the panel sits above the system keyboard, and when its height was left to
- * the children the framework gave it whatever space remained, which squeezed the buttons to 28vp
- * and cut the last row off entirely.
- */
-const KEYBOARD_PANEL_VP = 36 + 8 + 8;
-
-/**
  * The key combinations worth one tap.
  *
  * Each is a key name the core knows plus its modifiers; the labels are resource keys, so the row
@@ -2766,7 +2756,26 @@ export struct RemoteSessionPage {
         // all: the page's keyboard avoidance is RESIZE, so by the time this strip is laid out the
         // stack already ends above the keyboard.
         if (this.keyboardOpen) {
+          // The field that summons the system keyboard, and one small chip for everything a soft
+          // keyboard cannot send. The chip is aligned to the end rather than stretched: it is a
+          // door to the 按键 sheet, not a bar.
           this.buildKeyboardPanel()
+          Row() {
+            Button($r('app.string.session_more_keys'))
+              .height($r('app.float.control_height_compact'))
+              .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
+              .fontSize($r('app.float.font_caption'))
+              .backgroundColor($r('app.color.surface_glass'))
+              .backgroundBlurStyle(BlurStyle.COMPONENT_THIN)
+              .fontColor($r('app.color.text_body'))
+              .borderRadius($r('app.float.radius_pill'))
+              .onClick(() => {
+                this.openSheet('keys');
+              })
+          }
+          .width('100%')
+          .justifyContent(FlexAlign.End)
+          .padding({ right: $r('app.float.space_md') })
         }
         // The status is news, not decoration: shown while connecting and while it is an error.
         // A session that is up says so with its picture and with the lit entry in the bar; the
@@ -3206,6 +3215,29 @@ export struct RemoteSessionPage {
   private buildKeysSheet() {
     Scroll() {
       Column({ space: $r('app.float.space_md') }) {
+
+        // The modifiers, first because they are what a soft keyboard needs most.
+        //
+        // They used to be a row above the system keyboard, where they cost the picture its bottom
+        // strip for the whole time the keyboard was up. Here they cost nothing until the sheet is
+        // opened, and a latched modifier still applies to the next keystroke typed on the system
+        // keyboard -- the sheet is a panel over the session, not a different input mode.
+        Row({ space: $r('app.float.space_sm') }) {
+          ForEach(['Ctrl', 'Alt', 'Shift', 'Win'], (label: string) => {
+            Button(label)
+              .layoutWeight(1)
+              .height($r('app.float.control_height'))
+              .fontSize($r('app.float.font_caption'))
+              .backgroundColor(this.modifierOn(label) ? $r('app.color.brand') : $r('app.color.bg_subtle'))
+              .fontColor(this.modifierOn(label) ? $r('app.color.on_brand') : $r('app.color.text_body'))
+              .borderRadius($r('app.float.radius_control'))
+              .onClick(() => {
+                this.toggleModifier(label);
+              })
+          }, (label: string) => label)
+        }
+        .width('100%')
+        .accessibilityText($r('app.string.session_more_keys'))
 
         Flex({ wrap: FlexWrap.Wrap }) {
           ForEach(SHORTCUTS, (item: Shortcut) => {
@@ -4284,56 +4316,16 @@ export struct RemoteSessionPage {
           this.typed = '';
         })
 
-      // One row, and the rest behind one button.
-      //
-      // This used to be three rows -- shortcuts, modifiers, special keys -- above the system
-      // keyboard. On a phone in landscape the two together came to more than the screen could
-      // spare, and the picture the keyboard exists to type into was the first thing to go. One row
-      // of modifiers is what typing needs continuously; the combinations and the keys a phone
-      // keyboard cannot send are a tap away, in their own sheet.
-      Row({ space: $r('app.float.space_sm') }) {
-        // Tapping one latches it for the next keystroke; tapping it again releases it without
-        // sending anything, which is how a stuck modifier is undone.
-        ForEach(['Ctrl', 'Alt', 'Shift', 'Win'], (label: string) => {
-          Button(label)
-            .layoutWeight(1)
-            // The compact height, not the standard control height: this is a row of temporary keys
-            // above a keyboard that already covers half the screen, and every vp it takes is picture.
-            .height($r('app.float.control_height_compact'))
-            .fontSize($r('app.float.font_caption'))
-            .backgroundColor(this.modifierOn(label) ? $r('app.color.brand') : $r('app.color.bg_subtle'))
-            .fontColor(this.modifierOn(label) ? $r('app.color.on_brand') : $r('app.color.text_body'))
-            .borderRadius($r('app.float.radius_control'))
-            .onClick(() => {
-              this.toggleModifier(label);
-            })
-        }, (label: string) => label)
-
-        Button($r('app.string.session_more_keys'))
-          .layoutWeight(1)
-          .height($r('app.float.control_height_compact'))
-          .fontSize($r('app.float.font_caption'))
-          .backgroundColor($r('app.color.bg_subtle'))
-          .fontColor($r('app.color.text_body'))
-          .borderRadius($r('app.float.radius_control'))
-          .onClick(() => {
-            this.openSheet('keys');
-          })
-      }
-      .width('100%')
     }
     .width('100%')
-    // One row and the padding around it, stated rather than left to the children: the panel sits
-    // above the system keyboard, and without a height the framework shrank it to whatever was left
-    // -- which squeezed every button to 28vp and cut the row off.
-    .height(KEYBOARD_PANEL_VP)
-    .flexShrink(0)
-    .padding({
-      left: $r('app.float.space_md'), right: $r('app.float.space_md'),
-      top: $r('app.float.space_sm'), bottom: $r('app.float.space_sm')
-    })
-    .backgroundColor($r('app.color.bg_card'))
-    .borderRadius({ topLeft: $r('app.float.radius_sheet'), topRight: $r('app.float.radius_sheet') })
+    // No surface, no height, nothing above the keyboard.
+    //
+    // The modifiers and the extra keys used to sit in a row here, and before that three rows. Every
+    // version of it took picture from the desktop the keyboard exists to type into, for controls
+    // used a fraction as often as the keys themselves. They live in the 按键 sheet now (opened by
+    // the small chip the page draws while typing), and this builder is only the field that summons
+    // the system keyboard.
+    .height(0)
   }
 
   private modifierOn(label: string): boolean {

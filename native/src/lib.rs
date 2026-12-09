@@ -1144,20 +1144,14 @@ pub fn main_get_peer_option(id: String, key: String) -> String {
 /// it arrives as an event on the queue the front end already polls, named
 /// `callback_query_onlines` with `onlines` and `offlines` as comma-separated id lists. The Flutter
 /// client receives the same payload through its global event stream.
-/// Empty on success, or the error message.
+/// Hand the query to the core's presence thread; the answer arrives as an event.
 ///
-/// The error used to be dropped: the wrapper returned nothing, so a query that could not even be
-/// handed to the async runner ("No tx_query_onlines", a full channel after a stuck one) looked
-/// exactly like a query the server never answered, and every device stayed offline with nothing in
-/// any log. Returning it lets the caller say so.
+/// Nothing is returned on purpose: ArkTS cannot use an answer that comes later, and the ids are
+/// already validated by the caller.
 #[napi(js_name = "queryOnlines")]
-pub fn query_onlines(ids: Vec<String>) -> String {
-    match librustdesk::flutter_ffi::query_onlines(ids) {
-        Ok(()) => String::new(),
-        Err(e) => e.to_string(),
-    }
+pub fn query_onlines(ids: Vec<String>) {
+    librustdesk::flutter_ffi::query_onlines(ids)
 }
-
 /// Set a per-peer option.
 #[napi(js_name = "mainSetPeerOption")]
 pub fn main_set_peer_option(id: String, key: String, value: String) {

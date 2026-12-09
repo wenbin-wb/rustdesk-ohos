@@ -15,6 +15,7 @@ import {
 import { syncAddressBook, deleteAddressBookPeers } from '../platform/AccountService';
 import { ConfigManager } from '../platform/ConfigStorage';
 import { EventBus } from '../common/event-bus';
+import { presence } from '../common/Presence';
 import { applyAlias, readNote, writeNote } from '../common/PeerNotes';
 import { PeerCard, derivedTagColor } from './PeerCard';
 import { EmptyState } from './ui/EmptyState';
@@ -252,7 +253,7 @@ export struct AddressBookTab {
    * Keyed by id rather than stored on the rows, because the answer arrives separately from the
    * lists, and writing a flag into every row would rebuild the whole list on each poll.
    */
-  @Local private online: Record<string, boolean> = {};
+
 
   private onlineTimerId: number = -1;
   private editDialog: CustomDialogController | null = null;
@@ -356,9 +357,6 @@ export struct AddressBookTab {
     } catch (e) {
       hilog.error(DOMAIN, TAG, 'recent peers unreadable: %{public}s', messageOf(e));
     }
-    // The set a presence answer is matched against. Rebuilt with the lists so a device that has
-    // left the book stops being updated, and so a device that has arrived starts.
-    this.listedIds = new Set(this.allIds());
     this.askWhoIsOnline();
   }
 
@@ -405,21 +403,6 @@ export struct AddressBookTab {
   /**
    * Take the presence answer, and only that.
    *
-   * Returns whether the event was taken: everything else is left for the next subscriber, which is
-   * what stops this page from having to know what the others care about. The queue hand-off that
-   * used to be needed here (mayDrainEvents) is gone with the per-page polling.
-   */
-  /**
-   * Every id this page currently lists, as a set.
-   *
-   * Rebuilt whenever the lists are, and used to decide which presence answers belong here: the
-   * answer event carries no idea of who asked, so a page has to recognise its own devices.
-   */
-  private listedIds: Set<string> = new Set();
-
-  /**
-   * Take the presence answer, and only that.
-   *
    * Returns false rather than true, because another list on the same screen asks about its own
    * devices and the answer is a single event covering whichever query the server happened to reply
    * to. Both lists have to see every answer and keep the part that is theirs; taking it here would
@@ -432,30 +415,11 @@ export struct AddressBookTab {
     }
     try {
       const parsed = JSON.parse(event) as OnlineEvent;
-      // Merged rather than rebuilt, and only for the ids this list actually shows. Rebuilding from
-      // every answer would wipe the state of devices the answer did not mention -- and the answer
-      // is about whichever ids were asked about last, which may not be these.
-      const known = this.online;
-      const next: Record<string, boolean> = {};
-      for (const id of Object.keys(known)) {
-        next[id] = known[id];
-      }
-      let changed = false;
-      for (const id of splitIds(parsed.onlines)) {
-        if (this.listedIds.has(id) && next[id] !== true) {
-          next[id] = true;
-          changed = true;
-        }
-      }
-      for (const id of splitIds(parsed.offlines)) {
-        if (this.listedIds.has(id) && next[id] !== false) {
-          next[id] = false;
-          changed = true;
-        }
-      }
-      if (changed) {
-        this.online = next;
-      }
+      // Into the shared store, the same one the recent list reads. Kept per page before this, which
+      // is what made one list show a device as online while the other showed it offline: each wrote
+      // whichever answer its own subscriber happened to receive. Merging is inside the store now --
+      // an answer names only the ids that were asked about, so it must never clear the rest.
+      presence().apply(splitIds(parsed.onlines), splitIds(parsed.offlines));
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'could not read presence: %{public}s', messageOf(e));
     }
@@ -883,7 +847,7 @@ export struct AddressBookTab {
     for (const group of groups) {
       for (const peer of group.peers) {
         total++;
-        if (this.online[peer.id] === true) {
+        if (presence().isOnline(peer.id)) {
           online++;
         }
       }
@@ -1177,7 +1141,7 @@ export struct AddressBookTab {
       subtitle: peer.hostname.length > 0 && peer.hostname !== peer.title ? peer.hostname : '',
       idText: formatId(peer.id),
       platform: peer.platform,
-      online: this.online[peer.id] === true,
+      online: presence().isOnline(peer.id),
       hasPassword: peer.hasPassword,
       tags: peer.tags,
       // A plain member handed to a V2 child, and only read there: the map is replaced wholesale, so
@@ -1202,10 +1166,10 @@ export struct AddressBookTab {
    */
   private peerA11y(peer: PeerRow): string {
     const parts: string[] = [peer.title, formatId(peer.id)];
-    const presence = this.online[peer.id] === true
+    const state = presence().isOnline(peer.id)
       ? $r('app.string.peer_online')
       : $r('app.string.peer_offline');
-    parts.push(this.textOf(presence));
+    parts.push(this.textOf(state));
     if (peer.hasPassword) {
       parts.push(this.textOf($r('app.string.peer_has_password')));
     }

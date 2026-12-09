@@ -81,7 +81,7 @@ export const mainSetUserDefaultOption: (key: string, value: string) => void;
  * event on the queue pollUiEvents drains, named `callback_query_onlines` with `onlines` and
  * `offlines` as comma-separated id lists.
  */
-export const queryOnlines: (ids: string[]) => string;
+export const queryOnlines: (ids: string[]) => void;
 
 // Core lifecycle. Must run before any other call: until it does, the core has no directory
 // to write to, so the device id is regenerated each launch and nothing is persisted.

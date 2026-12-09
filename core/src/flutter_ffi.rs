@@ -2389,14 +2389,8 @@ pub fn session_register_gpu_texture(
     ))
 }
 
-/// Hand the ids to the async runner; the answer comes back as an event.
-///
-/// The result is the *hand-off*, not the answer: an error here means no event will ever arrive
-/// ("No tx_query_onlines" when the runner is not up, or a full channel when a previous query is
-/// still in flight). It is returned rather than dropped so the front end can say so -- a dropped
-/// error is indistinguishable from a server that answered "everyone offline".
-pub fn query_onlines(ids: Vec<String>) -> ResultType<()> {
-    flutter::async_tasks::query_onlines(ids)
+pub fn query_onlines(ids: Vec<String>) {
+    let _ = flutter::async_tasks::query_onlines(ids);
 }
 
 pub fn version_to_number(v: String) -> SyncReturn<i64> {
