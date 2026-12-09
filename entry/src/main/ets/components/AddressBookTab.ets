@@ -3,13 +3,13 @@
  * Copyright (C) 2026 wenbin
  * SPDX-License-Identifier: AGPL-3.0
  */
-import { AccessibilitySelectedType, Chip, ChipGroup, ChipGroupItemOptions, ChipSize,
+import { AccessibilitySelectedType, Chip, ChipGroup, ChipSize,
   CustomContentDialog, SymbolGlyphModifier, promptAction } from '@kit.ArkUI';
 import { HdsListItem, HdsSwipeActionOptions, SwipeIconConfigurations } from '@kit.UIDesignKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
   loadAddressBook, loadFavouritePeerIds, loadStoredPeers, queryOnlines,
-  removePeer, getFavouritePeerIds, storeFavouritePeerIds, forgetPeerPassword,
+  removePeer, storeFavouritePeerIds, forgetPeerPassword,
   peerHasPassword, AddressBook, AbEntry, AbPeer, StoredPeerInfo
 } from '../platform/RustDeskBridge';
 import { syncAddressBook, deleteAddressBookPeers } from '../platform/AccountService';
@@ -217,6 +217,16 @@ export struct AddressBookTab {
    */
   @Param query: string = '';
   @Event onQueryChange: (value: string) => void = () => {};
+  /**
+   * What the search field is showing right now.
+   *
+   * The field's own copy of the query, and what it is bound to. Binding it to the page's `@Param`
+   * instead made every keystroke a round trip -- report up, page writes its state, new value comes
+   * back down -- and the field re-rendered with a value that was one frame old. With a Chinese IME
+   * that is visible: the composing text jumps or loses characters. The page still owns the query
+   * (it filters the list), and an outside change to it is copied in by the monitor below.
+   */
+  @Local private searchText: string = '';
   @Local private signedIn: boolean = false;
 
   /** The tags in the books on screen, with the special untagged entry first. */
@@ -260,6 +270,7 @@ export struct AddressBookTab {
   private editIsNote: boolean = false;
 
   aboutToAppear(): void {
+    this.searchText = this.query;
     this.reload();
     // The presence answer arrives through the shared bus rather than from a queue this page
     // drains itself: two screens draining one queue took each other's events.
@@ -286,6 +297,19 @@ export struct AddressBookTab {
   @Monitor('peersRevision')
   onRevisionChanged(monitor: IMonitor): void {
     this.reload();
+  }
+
+  /**
+   * The page changed the query from outside the field.
+   *
+   * The field is the editor (see searchText); this is the one other way the query moves -- the
+   * title bar clearing the search, or a filter change that resets it -- and the field has to follow.
+   */
+  @Monitor('query')
+  onQueryChanged(monitor: IMonitor): void {
+    if (this.query !== this.searchText) {
+      this.searchText = this.query;
+    }
   }
 
   /**
@@ -439,7 +463,7 @@ export struct AddressBookTab {
   }
 
   private visibleGroups(): PeerGroup[] {
-    const wanted = this.query.trim().toLowerCase();
+    const wanted = this.searchText.trim().toLowerCase();
     let source: PeerGroup[];
     if (this.subTab === TAB_FAVOURITES) {
       source = [{ name: '', peers: this.favourites } as PeerGroup];
@@ -650,13 +674,13 @@ export struct AddressBookTab {
       } else if (this.visibleGroups().length === 0) {
         ListItem() {
           this.buildEmptyState(
-            this.query.length > 0 || this.activeFilters().length > 0
+            this.searchText.length > 0 || this.activeFilters().length > 0
               ? $r('sys.symbol.magnifyingglass')
               : $r('sys.symbol.book'),
-            this.query.length > 0 || this.activeFilters().length > 0
+            this.searchText.length > 0 || this.activeFilters().length > 0
               ? $r('app.string.ab_no_match')
               : $r('app.string.ab_empty'),
-            this.query.length > 0 || this.activeFilters().length > 0
+            this.searchText.length > 0 || this.activeFilters().length > 0
               ? $r('app.string.ab_no_match_hint')
               : $r('app.string.ab_empty_hint')
           )
@@ -726,7 +750,7 @@ export struct AddressBookTab {
    */
   @Builder
   private buildSearchField() {
-    Search({ value: this.query, placeholder: $r('app.string.ab_search_hint') })
+    Search({ value: this.searchText, placeholder: $r('app.string.ab_search_hint') })
       .key(ADDRESS_BOOK_SEARCH_KEY)
       .width('100%')
       // control_height rather than field_height: this field is 40 today and raising it to 48 would
@@ -738,7 +762,9 @@ export struct AddressBookTab {
       .borderRadius($r('app.float.radius_control'))
       .border({ width: 1, color: $r('app.color.border_subtle') })
       .onChange((value: string) => {
-        // The field belongs to the page, so the typing is reported rather than kept here.
+        // The field keeps its own text and reports it: see searchText for why the value is not
+        // bound straight to the page's query.
+        this.searchText = value;
         this.onQueryChange(value);
       })
   }

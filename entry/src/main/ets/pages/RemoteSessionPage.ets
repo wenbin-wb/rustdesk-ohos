@@ -3084,15 +3084,11 @@ export struct RemoteSessionPage {
   }
 
   private sheetHeight(): SheetSize {
-    // The display list and the scale slider are short; a medium sheet would be mostly empty.
-    if (this.activeSheet === 'display' || this.activeSheet === 'scale'
-        || this.activeSheet === 'actions' || this.activeSheet === 'note'
-        || this.activeSheet === 'more') {
+    // The scale slider and the note editor are short; a medium sheet would be mostly empty around
+    // them. Everything else is a list, and a list is what the MEDIUM height (with its detents) is
+    // for: the command panels scroll rather than being cut off.
+    if (this.activeSheet === 'scale' || this.activeSheet === 'note') {
       return SheetSize.FIT_CONTENT;
-    }
-    // A dozen sizes scroll; a fitted sheet would cut them off.
-    if (this.activeSheet === 'resolution') {
-      return SheetSize.MEDIUM;
     }
     return SheetSize.MEDIUM;
   }
