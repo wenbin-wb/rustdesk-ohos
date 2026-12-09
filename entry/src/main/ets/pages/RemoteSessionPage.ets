@@ -148,9 +148,18 @@ const SESSION_OPTIONS: string[] = [
   'swap-left-right-mouse'
 ];
 
-/** The handle's own size: a narrow tab on the right edge. */
-const HANDLE_W_VP = 28;
-const HANDLE_H_VP = 64;
+/**
+ * The floating capsule's geometry, in vp.
+ *
+ * Two buttons side by side at the right edge: the toolbar toggle and the keyboard. It used to be a
+ * narrow half-round tab with one button; a capsule with both controls is what the two things that
+ * are used constantly deserve, and it reads as one control rather than a decoration on the edge.
+ */
+const HANDLE_BUTTON_VP = 44;
+/** How wide the bottom bar may get: a centred pill, not a strip across the whole window.
+ *  Five entries at about 88vp each -- enough for an icon over a two-character label, and no more
+ *  than that: at 560 it read as a second system bar, at 440 it reads as one control. */
+const BAR_MAX_VP = 400;
 
 /** The bar's entries, in the order SessionBar builds them. */
 const BAR_OPS = 0;
@@ -2442,42 +2451,63 @@ export struct RemoteSessionPage {
   }
 
   /**
-   * The floating control at the edge of the screen.
+   * The floating capsule at the right edge.
    *
-   * A slim chevron tab on the right edge, and nothing else. The bar is pinned open by default now,
-   * so this is only the way to give the desktop the whole screen and get the bar back -- the
-   * keyboard is on the bar itself, one tap, which is where a toolbar entry belongs.
+   * Two halves in one capsule: the left one shows or hides the bar, the right one opens or closes
+   * the on-screen keyboard. Those are the two things a session does constantly, and both have to be
+   * reachable without the bar -- which is what the previous narrow tab could not do, because it only
+   * had room for one of them.
    *
-   * It used to be a round button in the corner, then a two-button pill with the keyboard on it: the
-   * round one read as a stray dot over the desktop, and the pill collided with the 结束远控 button
-   * that now lives in that corner. A narrow tab on the middle of the edge is out of both ways.
+   * Glass rather than a solid surface, the same material as the bar: it floats over a desktop that
+   * is changing constantly and should read as laid on top of it.
    */
   @Builder
   private buildHandle() {
     Row() {
-      Button({ type: ButtonType.Normal, stateEffect: true }) {
-          SymbolGlyph(this.chromeVisible
-            ? $r('sys.symbol.chevron_right')
-            : $r('sys.symbol.chevron_left'))
-            .fontSize($r('app.float.font_caption'))
-            .fontColor([$r('app.color.text_secondary')])
-        }
-        .width(HANDLE_W_VP)
-        .height(HANDLE_H_VP)
-        .borderRadius({ topLeft: HANDLE_W_VP, bottomLeft: HANDLE_W_VP })
-        // Same glass as the bar it belongs to: a translucent surface with the system blur behind
-        // it, so the desktop shows through instead of a solid tab sitting on the picture.
-        .backgroundColor($r('app.color.surface_glass'))
-        .backgroundBlurStyle(BlurStyle.COMPONENT_THIN)
-        .opacity(0.85)
-        .accessibilityText($r('app.string.session_toggle_bar'))
-        .onClick(() => {
-          this.toggleChrome();
-        })
+      Row() {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+            SymbolGlyph(this.chromeVisible
+              ? $r('sys.symbol.chevron_right')
+              : $r('sys.symbol.chevron_left'))
+              .fontSize($r('app.float.font_body'))
+              .fontColor([$r('app.color.text_secondary')])
+          }
+          .width(HANDLE_BUTTON_VP)
+          .height(HANDLE_BUTTON_VP)
+          .backgroundColor(Color.Transparent)
+          .accessibilityText($r('app.string.session_toggle_bar'))
+          .onClick(() => {
+            this.toggleChrome();
+          })
+
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+            SymbolGlyph($r('sys.symbol.keyboard'))
+              .fontSize($r('app.float.font_body'))
+              .fontColor([this.keyboardOpen
+                ? $r('app.color.brand') : $r('app.color.text_secondary')])
+          }
+          .width(HANDLE_BUTTON_VP)
+          .height(HANDLE_BUTTON_VP)
+          .backgroundColor(Color.Transparent)
+          .accessibilityText(this.keyboardOpen
+            ? $r('app.string.session_keyboard_hide')
+            : $r('app.string.session_keyboard_show'))
+          .onClick(() => {
+            this.toggleKeyboard();
+          })
+      }
+      // The capsule itself: one rounded surface around the two halves, the same glass as the bar.
+      // Sized by its two buttons -- no width, so it hugs them instead of stretching across.
+      .height(HANDLE_BUTTON_VP)
+      .borderRadius(HANDLE_BUTTON_VP / 2)
+      .backgroundColor($r('app.color.surface_glass'))
+      .backgroundBlurStyle(BlurStyle.COMPONENT_THIN)
+      .opacity(0.9)
+      .clip(true)
     }
-    // Alignment rather than an offset from the measured surface: see buildEndControl. A tab whose
-    // x is computed from a stale width ends up past the edge, and this one is the only way back to
-    // the bar.
+    // Alignment rather than an offset from the measured surface: see buildEndControl. A control
+    // whose x is computed from a stale width ends up past the edge, and this one is the only way
+    // back to the bar.
     .width('100%')
     .height('100%')
     .justifyContent(FlexAlign.End)
@@ -2730,28 +2760,41 @@ export struct RemoteSessionPage {
         if (this.showStatusChip()) {
           this.buildStatusChip()
         }
+        // The bar floats: margins on both sides and a cap on the width, so it reads as a control
+        // over the picture rather than a second system bar across the bottom of the window. The
+        // padding is on this wrapper, not a margin on the pill -- a row that is `width('100%')` and
+        // also carries horizontal margins is wider than its parent and overflows (the bug the sheet
+        // rows had).
         Row() {
-          SessionBar({
-            activatedIndex: this.barIndex(),
-            onItem: (key: string) => {
-              this.onBarItem(key);
-            }
-          })
+          Row() {
+            SessionBar({
+              activatedIndex: this.barIndex(),
+              onItem: (key: string) => {
+                this.onBarItem(key);
+              }
+            })
+          }
+          .width('100%')
+          .constraintSize({ maxWidth: BAR_MAX_VP })
+          // Frosted, not painted: a translucent surface with the system's own blur behind it, so the
+          // desktop under the bar shows through and the bar reads as glass laid over the picture
+          // rather than a white slab on it. The point-light feathering on top is the same material
+          // the floating controls already use.
+          //
+          // (The full immersive system material — `.systemMaterial` with `uiMaterial` — is the
+          // platform's newer effect, but the SDK restricts it to dialogs, sliders/toggles/selects and
+          // the Navigation/Tabs chrome; an arbitrary row on a page is explicitly out of scope. For a
+          // surface like this the official effect is backgroundBlurStyle, which is what this is.)
+          .backgroundColor($r('app.color.surface_glass'))
+          .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
+          .borderRadius($r('app.float.radius_pill'))
+          .visualEffect(SessionEffects.panelEdge())
         }
         .width('100%')
-        // Frosted, not painted: a translucent surface with the system's own blur behind it, so the
-        // desktop under the bar shows through and the bar reads as glass laid over the picture
-        // rather than a white slab on it. The point-light feathering on top is the same material
-        // the floating controls already use.
-        //
-        // (The full immersive system material — `.systemMaterial` with `uiMaterial` — is the
-        // platform's newer effect, but the SDK restricts it to dialogs, sliders/toggles/selects and
-        // the Navigation/Tabs chrome; an arbitrary row on a page is explicitly out of scope. For a
-        // surface like this the official effect is backgroundBlurStyle, which is what this is.)
-        .backgroundColor($r('app.color.surface_glass'))
-        .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
-        .borderRadius($r('app.float.radius_pill'))
-        .visualEffect(SessionEffects.panelEdge())
+        // The float's margins. Applied here rather than as a margin on the pill, which would make it
+        // wider than this row and push its right side out of the window.
+        .padding({ left: 24, right: 24 })
+        .justifyContent(FlexAlign.Center)
       }
       .width('100%')
       .alignItems(HorizontalAlign.Center)

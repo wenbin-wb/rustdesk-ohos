@@ -318,6 +318,7 @@
     { "name": "option_reverse_wheel", "value": "Reverse mouse wheel" },
     { "name": "option_swap_mouse", "value": "Swap left and right mouse" },
     { "name": "session_keyboard_show", "value": "Keyboard" },
+    { "name": "session_keyboard_hide", "value": "Hide keyboard" },
     { "name": "session_more_keys", "value": "More keys" },
     { "name": "session_bar_input", "value": "Input" },
     { "name": "session_bar_interact", "value": "Share" },
