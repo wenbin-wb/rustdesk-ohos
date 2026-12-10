@@ -351,7 +351,14 @@
     { "name": "peers_loading", "value": "Loading…" },
     { "name": "peers_recent_clear", "value": "Clear" },
     { "name": "peers_recent_clear_confirm", "value": "Clear this device's recent connections? The address book is not affected." },
-    { "name": "peers_recent_cleared", "value": "Recent connections cleared" }
+    { "name": "peers_recent_cleared", "value": "Recent connections cleared" },
+    { "name": "ab_online_only", "value": "Online only" },
+    { "name": "peers_group_today", "value": "Today" },
+    { "name": "peers_group_yesterday", "value": "Yesterday" },
+    { "name": "peers_group_earlier", "value": "Earlier" },
+    { "name": "home_hint_title", "value": "First time?" },
+    { "name": "home_hint_body", "value": "Enter the other device's ID above and tap Connect; that ID is on the home screen of their client. Devices you connect to appear under Recent below." },
+    { "name": "home_hint_dismiss", "value": "Do not show again" }
   ]
 }
 

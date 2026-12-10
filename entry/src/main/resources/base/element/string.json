@@ -351,7 +351,14 @@
     { "name": "peers_loading", "value": "正在读取…" },
     { "name": "peers_recent_clear", "value": "清空" },
     { "name": "peers_recent_clear_confirm", "value": "清空这台设备的最近连接记录？地址簿不受影响。" },
-    { "name": "peers_recent_cleared", "value": "已清空最近记录" }
+    { "name": "peers_recent_cleared", "value": "已清空最近记录" },
+    { "name": "ab_online_only", "value": "只看在线" },
+    { "name": "peers_group_today", "value": "今天" },
+    { "name": "peers_group_yesterday", "value": "昨天" },
+    { "name": "peers_group_earlier", "value": "更早" },
+    { "name": "home_hint_title", "value": "第一次用？" },
+    { "name": "home_hint_body", "value": "在上面填对方设备 ID 再点连接；对方的 ID 显示在其客户端首页。连过的设备会出现在下面的「最近」里。" },
+    { "name": "home_hint_dismiss", "value": "不再显示" }
   ]
 }
 

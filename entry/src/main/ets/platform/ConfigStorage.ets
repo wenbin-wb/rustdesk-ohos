@@ -102,6 +102,31 @@ export class ConfigManager {
   }
 
   /** Remember that it has been shown. */
+  /**
+   * Whether the first-run hint on the home page has been dismissed.
+   *
+   * Once per install, like the gesture guide: it explains what the field is for, and a user who has
+   * connected once does not need telling again.
+   */
+  public async homeHintShown(): Promise<boolean> {
+    await this.ensureInit();
+    if (this.pref === null) {
+      return true;   // No storage: never show it rather than show it on every launch.
+    }
+    return (await this.pref.get('home_hint_shown', false)) as boolean;
+  }
+
+  /** Remember that the hint was dismissed. */
+  public async markHomeHintShown(): Promise<void> {
+    await this.ensureInit();
+    if (this.pref === null) {
+      hilog.error(DOMAIN, TAG, 'settings store unavailable: the hint will be shown again');
+      return;
+    }
+    await this.pref.put('home_hint_shown', true);
+    await this.pref.flush();
+  }
+
   public async markGestureGuideShown(): Promise<void> {
     await this.ensureInit();
     if (this.pref === null) {

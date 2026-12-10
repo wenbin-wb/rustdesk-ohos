@@ -217,6 +217,7 @@ export struct RemoteTab {
 
   aboutToAppear(): void {
     this.loadDeviceIdentity();
+    this.loadHintState();
     this.loadPeers();
     this.lanTimerId = setInterval(() => {
       // Only read while the list is on screen: the core keeps discovering either way, and
@@ -445,6 +446,15 @@ export struct RemoteTab {
   @Local private peersLoaded: boolean = false;
 
   /**
+   * Whether the first-run hint is still to be shown.
+   *
+   * False until the store answers: the card explains a page the user has never seen, and flashing it
+   * for one frame in front of everyone who has dismissed it is worse than showing it a frame late to
+   * someone who has not.
+   */
+  @Local private hintVisible: boolean = false;
+
+  /**
    * The recent list, split by how long ago each device was used.
    *
    * A flat list sorted by time is fine until it is long enough that "the machine I used this
@@ -487,6 +497,23 @@ export struct RemoteTab {
       out[0].title = '';
     }
     return out;
+  }
+
+  /** Read the hint's own flag; see homeHintShown. */
+  private loadHintState(): void {
+    ConfigManager.getInstance().homeHintShown().then((seen: boolean) => {
+      this.hintVisible = !seen;
+    }).catch((e: Object) => {
+      hilog.warn(DOMAIN, TAG, 'could not read the hint flag: %{public}s', messageOf(e));
+    });
+  }
+
+  /** Put the hint away for good. */
+  private dismissHint(): void {
+    this.hintVisible = false;
+    ConfigManager.getInstance().markHomeHintShown().catch((e: Object) => {
+      hilog.warn(DOMAIN, TAG, 'could not store the hint flag: %{public}s', messageOf(e));
+    });
   }
 
   private loadPeers(): void {
@@ -652,6 +679,13 @@ export struct RemoteTab {
 
     List({ space: LIST_GAP, scroller: this.scroller }) {
 
+      // How to use the page, once, above the field it talks about.
+      if (this.hintVisible) {
+        ListItem() {
+          this.buildHintCard()
+        }
+      }
+
       ListItem() {
         this.sectionHeader($r('app.string.home_connect_title'))
       }
@@ -670,6 +704,55 @@ export struct RemoteTab {
     // keep scrolling under both.
     .contentStartOffset(this.contentTopInset)
     .contentEndOffset(this.contentBottomInset)
+  }
+
+  /**
+   * The first-run hint: what this page is for, and how a connection starts.
+   *
+   * Shown once. A session begins by typing nine digits that only the other machine can tell you,
+   * which is not something an empty box explains; the same sentence in a settings page would be read
+   * by nobody.
+   */
+  @Builder
+  private buildHintCard() {
+    Column({ space: $r('app.float.space_sm') }) {
+      Row({ space: $r('app.float.space_md') }) {
+        SymbolGlyph($r('sys.symbol.lightbulb'))
+          .fontSize($r('app.float.font_title'))
+          .fontColor([$r('app.color.brand_text')])
+
+        Text($r('app.string.home_hint_title'))
+          .fontSize($r('app.float.font_body'))
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_title'))
+          .layoutWeight(1)
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      Text($r('app.string.home_hint_body'))
+        .fontSize($r('app.float.font_caption'))
+        .fontColor($r('app.color.text_secondary'))
+        .width('100%')
+
+      // A labelled dismissal, not a bare cross in the corner: a 12vp icon is a target thumbs miss,
+      // and the label is also what makes the control findable in a screenshot.
+      Button($r('app.string.home_hint_dismiss'))
+        .height($r('app.float.control_height_compact'))
+        .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
+        .fontSize($r('app.float.font_caption'))
+        .fontColor($r('app.color.brand_text'))
+        .backgroundColor($r('app.color.bg_subtle'))
+        .borderRadius($r('app.float.radius_control'))
+        .onClick(() => {
+          this.dismissHint();
+        })
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+    .padding($r('app.float.space_md'))
+    .backgroundColor($r('app.color.bg_card'))
+    .borderRadius($r('app.float.radius_card'))
   }
 
   /**
