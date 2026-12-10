@@ -74,8 +74,34 @@ const CONTENT_TOP_INSET = 136;
  */
 const TAB_BAR_HEIGHT = 65;
 
+/**
+ * Glyph size of a tab icon, in vp.
+ *
+ * Sized with the breakpoint because the bar it sits in is: a phone's bottom bar is one row, while a
+ * tablet's rail is 96-128vp wide -- and a 24vp glyph inside a 128vp rail reads as a mistake rather
+ * than as restraint. One step per band, not a continuous scale: the icon must keep its optical
+ * weight against the label size, which does not grow continuously either.
+ */
+const TAB_ICON_SIZE_SM = 24;
+const TAB_ICON_SIZE_MD = 26;
+const TAB_ICON_SIZE_LG = 30;
+const TAB_ICON_SIZE_XL = 32;
+
 /** The bottom bar spans the window; -1 asks the component for its own default. */
 const TAB_BAR_WIDTH = -1;
+
+function tabIconSize(breakpoint: Breakpoint): number {
+  switch (breakpoint) {
+    case Breakpoint.Sm:
+      return TAB_ICON_SIZE_SM;
+    case Breakpoint.Md:
+      return TAB_ICON_SIZE_MD;
+    case Breakpoint.Lg:
+      return TAB_ICON_SIZE_LG;
+    default:
+      return TAB_ICON_SIZE_XL;
+  }
+}
 
 /** Stands in for "no maximum": constraintSize takes a length, not an absence. */
 const NO_CONSTRAINT = 100000;
@@ -2109,10 +2135,13 @@ struct Index {
    * system accent rather than this app's brand.
    */
   private tabSymbol(symbol: Resource): TabBarSymbol {
+    const size = tabIconSize(this.breakpoint);
     return {
       normal: new SymbolGlyphModifier(symbol)
+        .fontSize(size)
         .fontColor([$r('app.color.text_secondary')]),
       selected: new SymbolGlyphModifier(symbol)
+        .fontSize(size)
         .fontColor([$r('app.color.brand_text')])
     };
   }
