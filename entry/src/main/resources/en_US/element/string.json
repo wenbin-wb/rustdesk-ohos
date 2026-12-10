@@ -410,6 +410,11 @@
       "name": "privacy_open_failed",
       "value": "Could not open the link"
     }
+  ,
+    {
+      "name": "permission_reason_background",
+      "value": "Keep the remote session alive when switching apps"
+    }
   ]
 }
 

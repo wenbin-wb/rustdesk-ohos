@@ -36,6 +36,7 @@ import {
 } from '../platform/RustDeskBridge';
 import { messageOf } from '../common/errors';
 import { record } from '../common/Diagnostics';
+import { beginBackgroundSession, endBackgroundSession } from '../platform/BackgroundSession';
 import { textOf } from '../common/ResourceText';
 import { newUuid } from '../common/uuid';
 import { EventBus } from '../common/event-bus';
@@ -1029,6 +1030,8 @@ export struct RemoteSessionPage {
   }
 
   aboutToDisappear(): void {
+    // The page going away is the end of the session as far as the system is concerned.
+    endBackgroundSession();
     EventBus.getInstance().unsubscribe(EVENT_OWNER);
     if (this.timerId !== -1) {
       clearInterval(this.timerId);
@@ -1671,6 +1674,9 @@ export struct RemoteSessionPage {
         this.report($r('app.string.session_status_connected'), false);
       }
       record('session', 'picture arrived, session up');
+      // Now that there is a picture there is something worth keeping alive: the continuous task
+      // is what stops the system freezing this process as soon as the user switches apps.
+      beginBackgroundSession(this.getUIContext().getHostContext() as common.UIAbilityContext);
       this.rememberAcceptedPassword();
       // The mode outlives the session, so the peer is told again on every connect.
       this.syncRemoteCursor(this.trackpad);

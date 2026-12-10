@@ -410,6 +410,11 @@
       "name": "privacy_open_failed",
       "value": "无法打开链接"
     }
+  ,
+    {
+      "name": "permission_reason_background",
+      "value": "保持远程会话连接，切到其他应用时不中断"
+    }
   ]
 }
 

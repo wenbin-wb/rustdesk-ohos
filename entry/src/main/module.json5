@@ -61,9 +61,19 @@
       {
         "name": "ohos.permission.GET_NETWORK_INFO"
       },
-      // KEEP_BACKGROUND_RUNNING is deliberately absent: nothing in this build asks for a
-      // continuous task yet (see the background-lifecycle work in the tracker), and a permission
-      // that grants a capability the app never uses is a review finding, not a placeholder.
+      // A live session asks for a continuous task (DATA_TRANSFER) so that leaving the foreground
+      // does not kill the connection -- see platform/BackgroundSession.ets. This is a restricted
+      // permission: AppGallery asks for the scenario separately at submission time.
+      {
+        "name": "ohos.permission.KEEP_BACKGROUND_RUNNING",
+        "reason": "$string:permission_reason_background",
+        "usedScene": {
+          "abilities": [
+            "EntryAbility"
+          ],
+          "when": "always"
+        }
+      },
       {
         "name": "ohos.permission.READ_PASTEBOARD",
         "reason": "$string:permission_reason_pasteboard",
