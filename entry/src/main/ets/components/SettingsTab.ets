@@ -600,6 +600,8 @@ export struct SettingsTab {
       height: this.openSheet === SHEET_LICENCE || this.openSheet === SHEET_DIAGNOSTICS
         ? SheetSize.LARGE : SheetSize.MEDIUM,
       dragBar: false,
+      // A bottom sheet below 600vp, a floating panel above it: the platform picks by itself.
+      preferType: SheetType.POPUP,
       showClose: true,
       onDisappear: () => {
         // Not while another sheet is already being shown: that one owns the content now, and

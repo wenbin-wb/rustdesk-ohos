@@ -1793,6 +1793,8 @@ struct Index {
     .bindSheet(this.sheetOpen, this.buildSheet(), {
       height: SheetSize.MEDIUM,
       dragBar: false,
+      // A bottom sheet below 600vp, a floating panel above it: the platform picks by itself.
+      preferType: SheetType.POPUP,
       showClose: true,
       onDisappear: () => {
         this.sheetOpen = false;

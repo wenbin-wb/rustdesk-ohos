@@ -989,6 +989,8 @@ export struct FileTransferPage {
     .bindSheet(this.nameSheetOpen, this.buildNameSheet(), {
       height: SheetSize.FIT_CONTENT,
       dragBar: true,
+      // A bottom sheet below 600vp, a floating panel above it: the platform picks by itself.
+      preferType: SheetType.POPUP,
       showClose: true,
       onDisappear: () => {
         this.nameSheetOpen = false;

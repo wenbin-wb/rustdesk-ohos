@@ -3121,6 +3121,8 @@ export struct RemoteSessionPage {
         ? $r('app.color.bg_card') : $r('app.color.bg_page'),
       dragBar: this.activeSheet !== 'password' && !this.isNavSheet(),
       showClose: true,
+      // A bottom sheet below 600vp, a floating panel above it: the platform picks by itself.
+      preferType: SheetType.POPUP,
       // Any dismissal the page did not ask for arrives here first: the scrim, a drag down, the close
       // control. Teaching the page that the sheet is gone is what keeps the bar's entry from staying
       // lit and from closing an already-closed panel on the next tap.
