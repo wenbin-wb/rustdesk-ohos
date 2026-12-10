@@ -64,6 +64,22 @@ const OPTION_IMAGE_QUALITY = 'image_quality';
 const SHEET_LICENCE = 'licence';
 const SHEET_THEME = 'theme';
 const SHEET_QUALITY = 'quality';
+const SHEET_DEFAULT_DISPLAY = 'default-display';
+const SHEET_DEFAULT_POINTER = 'default-pointer';
+
+/**
+ * Keys of the session defaults, shared with the session page.
+ *
+ * The values are the app's own, so they are spelled here and read back by the page that opens a
+ * session; nothing stores them in the core's option map.
+ */
+const DEFAULT_DISPLAY_KEY = 'display-mode';
+const DEFAULT_POINTER_KEY = 'pointer-mode';
+const DEFAULT_MONITOR_KEY = 'quality-monitor';
+
+/** The pointer modes a session can start in. */
+const POINTER_TOUCH = 'touch';
+const POINTER_TRACKPAD = 'trackpad';
 
 /** A core boolean option as the string the core stores it in. */
 function optionValue(on: boolean): string {
@@ -112,6 +128,20 @@ export struct SettingsTab {
    * a single boolean plus a kind.
    */
   @Local private openSheet: string = '';
+
+  /**
+   * Whether a sheet is on screen, kept apart from which one it is.
+   *
+   * One value was enough until a sheet could be opened from a row the closing sheet had just been
+   * covering: with visibility and content sharing a single value, clearing it on dismiss also
+   * cleared the content of the sheet the user had just asked for, and the next open came up as an
+   * empty card. Two values keep the content mounted through the dismiss animation, so a reopen has
+   * something to draw.
+   */
+  @Local private sheetOpen: boolean = false;
+
+  /** Bumped by every choice that a row displays; see RefreshableRows. */
+  @Local private valuesRevision: number = 0;
   /** The quality a new session starts at, as the core stores it. */
   @Local private imageQuality: string = QUALITY_BALANCED;
 
@@ -124,6 +154,16 @@ export struct SettingsTab {
    */
   @Local private clipboardOff: boolean = false;
   @Local private lockAfterEnd: boolean = false;
+
+  /**
+   * The defaults a new session starts from.
+   *
+   * Empty for the two choices means the user has not made one, so the session keeps its built-in
+   * default and the row says what that is.
+   */
+  @Local private defaultDisplay: string = '';
+  @Local private defaultPointer: string = '';
+  @Local private defaultMonitor: boolean = false;
 
   /** The scroller this page's Scroll uses; the shell binds it to the title bar's scroll effect. */
   scroller: Scroller = new Scroller();
@@ -186,6 +226,7 @@ export struct SettingsTab {
     // would be describing a different setting from the one in force.
     ConfigManager.getInstance().getThemeChoice().then((stored: number) => {
       this.themeChoice = stored;
+      this.valuesRevision++;
     }).catch((e: Object) => {
       hilog.warn(DOMAIN, TAG, 'could not read the theme choice: %{public}s', messageOf(e));
     });
@@ -198,6 +239,26 @@ export struct SettingsTab {
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'quality preference unavailable: %{public}s', messageOf(e));
     }
+
+    const config = ConfigManager.getInstance();
+    config.getSessionDefault(DEFAULT_DISPLAY_KEY).then((stored: string) => {
+      this.defaultDisplay = stored;
+      this.valuesRevision++;
+    }).catch((e: Object) => {
+      hilog.warn(DOMAIN, TAG, 'could not read the default display mode: %{public}s', messageOf(e));
+    });
+    config.getSessionDefault(DEFAULT_POINTER_KEY).then((stored: string) => {
+      this.defaultPointer = stored;
+      this.valuesRevision++;
+    }).catch((e: Object) => {
+      hilog.warn(DOMAIN, TAG, 'could not read the default pointer mode: %{public}s', messageOf(e));
+    });
+    config.getSessionDefault(DEFAULT_MONITOR_KEY).then((stored: string) => {
+      this.defaultMonitor = stored === '1';
+      this.valuesRevision++;
+    }).catch((e: Object) => {
+      hilog.warn(DOMAIN, TAG, 'could not read the default monitor setting: %{public}s', messageOf(e));
+    });
   }
 
   /**
@@ -253,19 +314,53 @@ export struct SettingsTab {
         this.sectionHeader($r('app.string.settings_display'))
       }
       ListItemGroup({ style: ListItemGroupStyle.CARD }) {
-        ListItem() {
-          this.infoRow($r('app.string.settings_theme'), this.themeLabel(),
-            () => { this.openSheet = SHEET_THEME; })
-        }
-        // The quality a new session starts at.
-        //
-        // The core already stores this: the session's own quality menu writes it to the client
-        // config, and the next session reads it back. What was missing was a way to see or set it
-        // without starting a session first (#47). The sheet writes the same key, so the two agree.
-        ListItem() {
-          this.infoRow($r('app.string.settings_quality'), this.qualityLabel(),
-            () => { this.openSheet = SHEET_QUALITY; })
-        }
+  ForEach([this.valuesRevision], (revision: number) => {
+          ListItem() {
+            this.themeRow()
+          }
+          // The quality a new session starts at.
+          //
+          // The core already stores this: the session's own quality menu writes it to the client
+          // config, and the next session reads it back. What was missing was a way to see or set it
+          // without starting a session first (#47). The sheet writes the same key, so the two agree.
+          ListItem() {
+            this.qualityRow()
+          }
+  }, (revision: number) => revision.toString())
+      }
+      .margin({ left: 0, right: 0 })
+      .divider(this.rowDivider())
+
+      ListItem() {
+        this.sectionHeader($r('app.string.settings_session_defaults'))
+      }
+      ListItemGroup({ style: ListItemGroupStyle.CARD }) {
+  ForEach([this.valuesRevision], (revision: number) => {
+          // What a new session starts from, as opposed to what this session is doing right now.
+          //
+          // These were only reachable from a session's own panel, which meant the same two choices had
+          // to be made again every time a device was connected to -- and a user who wants the trackpad
+          // and a filled screen wants them on every session, not once.
+          ListItem() {
+            this.defaultPointerRow()
+          }
+          ListItem() {
+            this.defaultDisplayRow()
+          }
+          ListItem() {
+            this.switchRow($r('app.string.option_show_quality_monitor'), this.defaultMonitor,
+              $r('app.string.settings_default_monitor_hint'),
+              (on: boolean) => {
+                this.defaultMonitor = on;
+                this.valuesRevision++;
+                ConfigManager.getInstance().setSessionDefault(DEFAULT_MONITOR_KEY, on ? '1' : '0')
+                  .catch((e: Object) => {
+                    hilog.warn(DOMAIN, TAG, 'could not store the monitor default: %{public}s',
+                      messageOf(e));
+                  });
+              })
+          }
+  }, (revision: number) => revision.toString())
       }
       .margin({ left: 0, right: 0 })
       .divider(this.rowDivider())
@@ -274,22 +369,24 @@ export struct SettingsTab {
         this.sectionHeader($r('app.string.settings_behaviour'))
       }
       ListItemGroup({ style: ListItemGroupStyle.CARD }) {
-        ListItem() {
-          this.switchRow($r('app.string.settings_clipboard'), this.clipboardOff,
-            $r('app.string.settings_clipboard_hint'),
-            (on: boolean) => {
-              this.setPreference(OPTION_DISABLE_CLIPBOARD, on,
-                (stored: boolean) => { this.clipboardOff = stored; });
-            })
-        }
-        ListItem() {
-          this.switchRow($r('app.string.settings_lock_after_end'), this.lockAfterEnd,
-            $r('app.string.settings_lock_after_end_hint'),
-            (on: boolean) => {
-              this.setPreference(OPTION_LOCK_AFTER_SESSION_END, on,
-                (stored: boolean) => { this.lockAfterEnd = stored; });
-            })
-        }
+  ForEach([this.valuesRevision], (revision: number) => {
+          ListItem() {
+            this.switchRow($r('app.string.settings_clipboard'), this.clipboardOff,
+              $r('app.string.settings_clipboard_hint'),
+              (on: boolean) => {
+                this.setPreference(OPTION_DISABLE_CLIPBOARD, on,
+                  (stored: boolean) => { this.clipboardOff = stored; this.valuesRevision++; });
+              })
+          }
+          ListItem() {
+            this.switchRow($r('app.string.settings_lock_after_end'), this.lockAfterEnd,
+              $r('app.string.settings_lock_after_end_hint'),
+              (on: boolean) => {
+                this.setPreference(OPTION_LOCK_AFTER_SESSION_END, on,
+                  (stored: boolean) => { this.lockAfterEnd = stored; this.valuesRevision++; });
+              })
+          }
+  }, (revision: number) => revision.toString())
       }
       .margin({ left: 0, right: 0 })
       .divider(this.rowDivider())
@@ -304,7 +401,7 @@ export struct SettingsTab {
           // shown truncated to "开源许可与第三方..." -- a row that never says what it is.
           this.infoRow($r('app.string.settings_licence'),
             $r('app.string.settings_licence_hint'),
-            () => { this.openSheet = SHEET_LICENCE; })
+            () => { this.sheetOpen = true; this.openSheet = SHEET_LICENCE; })
         }
       }
       .margin({ left: 0, right: 0 })
@@ -366,11 +463,16 @@ export struct SettingsTab {
     // One bindSheet, whose content follows one value. Chaining a bindSheet per sheet looked
     // natural and silently cost two of the three: the framework binds a single one per component,
     // so the licence and the quality picker opened nothing at all.
-    .bindSheet(this.openSheet.length > 0, this.buildSheet(), {
+    .bindSheet(this.sheetOpen, this.buildSheet(), {
       height: this.openSheet === SHEET_LICENCE ? SheetSize.LARGE : SheetSize.MEDIUM,
       dragBar: false,
       showClose: true,
       onDisappear: () => {
+        // Not while another sheet is already being shown: that one owns the content now, and
+        // clearing it here is what drew an empty card over it.
+        if (this.sheetOpen) {
+          return;
+        }
         this.openSheet = '';
       }
     })
@@ -385,6 +487,10 @@ export struct SettingsTab {
       this.buildThemePicker()
     } else if (this.openSheet === SHEET_QUALITY) {
       this.buildQualityPicker()
+    } else if (this.openSheet === SHEET_DEFAULT_POINTER) {
+      this.buildDefaultPointerPicker()
+    } else if (this.openSheet === SHEET_DEFAULT_DISPLAY) {
+      this.buildDefaultDisplayPicker()
     }
   }
 
@@ -538,7 +644,181 @@ export struct SettingsTab {
       hilog.warn(DOMAIN, TAG, 'could not store the quality: %{public}s', messageOf(e));
       promptAction.showToast({ message: $r('app.string.settings_save_failed') });
     }
-    this.openSheet = '';
+    this.sheetOpen = false;
+  }
+
+  /** The pointer mode a new session starts in. */
+  @Builder
+  private buildDefaultPointerPicker() {
+    Column({ space: $r('app.float.space_md') }) {
+      Text($r('app.string.settings_default_pointer'))
+        .fontSize($r('app.float.font_title'))
+        .fontWeight(FontWeight.Bold)
+        .fontColor($r('app.color.text_title'))
+        .width('100%')
+        .padding({ top: $r('app.float.sheet_top_inset') })
+
+      List({ space: 0 }) {
+        ListItemGroup({ style: ListItemGroupStyle.CARD }) {
+          ListItem() {
+            Row({ space: $r('app.float.space_md') }) {
+              Text($r('app.string.pointer_trackpad'))
+                .fontSize($r('app.float.font_body'))
+                .fontColor($r('app.color.text_title'))
+                .layoutWeight(1)
+              if (this.defaultPointer === POINTER_TRACKPAD) {
+                SymbolGlyph($r('sys.symbol.checkmark'))
+                  .fontSize($r('app.float.font_body'))
+                  .fontColor([$r('app.color.brand_text')])
+              }
+            }
+            .width('100%')
+            .height($r('app.float.row_height'))
+            .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
+            .onClick(() => {
+              this.chooseDefaultPointer(POINTER_TRACKPAD);
+            })
+          }
+          ListItem() {
+            Row({ space: $r('app.float.space_md') }) {
+              Text($r('app.string.pointer_touch'))
+                .fontSize($r('app.float.font_body'))
+                .fontColor($r('app.color.text_title'))
+                .layoutWeight(1)
+              if (this.defaultPointer !== POINTER_TRACKPAD) {
+                SymbolGlyph($r('sys.symbol.checkmark'))
+                  .fontSize($r('app.float.font_body'))
+                  .fontColor([$r('app.color.brand_text')])
+              }
+            }
+            .width('100%')
+            .height($r('app.float.row_height'))
+            .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
+            .onClick(() => {
+              this.chooseDefaultPointer(POINTER_TOUCH);
+            })
+          }
+        }
+        .margin({ left: 0, right: 0 })
+        .divider(this.rowDivider())
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .scrollBar(BarState.Off)
+    }
+    .width('100%')
+    .height('100%')
+    .padding({
+      left: $r('app.float.space_lg'),
+      right: $r('app.float.space_lg'),
+      bottom: $r('app.float.space_lg')
+    })
+  }
+
+  /** How a new session fits the peer's desktop into the screen. */
+  @Builder
+  private buildDefaultDisplayPicker() {
+    Column({ space: $r('app.float.space_md') }) {
+      Text($r('app.string.settings_default_display'))
+        .fontSize($r('app.float.font_title'))
+        .fontWeight(FontWeight.Bold)
+        .fontColor($r('app.color.text_title'))
+        .width('100%')
+        .padding({ top: $r('app.float.sheet_top_inset') })
+
+      List({ space: 0 }) {
+        ListItemGroup({ style: ListItemGroupStyle.CARD }) {
+          ListItem() {
+            this.defaultDisplayOption($r('app.string.display_fit'), '0')
+          }
+          ListItem() {
+            this.defaultDisplayOption($r('app.string.display_fill'), '1')
+          }
+          ListItem() {
+            this.defaultDisplayOption($r('app.string.display_original'), '2')
+          }
+        }
+        .margin({ left: 0, right: 0 })
+        .divider(this.rowDivider())
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .scrollBar(BarState.Off)
+    }
+    .width('100%')
+    .height('100%')
+    .padding({
+      left: $r('app.float.space_lg'),
+      right: $r('app.float.space_lg'),
+      bottom: $r('app.float.space_lg')
+    })
+  }
+
+  /** One fit choice in the default-display picker. */
+  @Builder
+  private defaultDisplayOption(label: ResourceStr, value: string) {
+    Row({ space: $r('app.float.space_md') }) {
+      Text(label)
+        .fontSize($r('app.float.font_body'))
+        .fontColor($r('app.color.text_title'))
+        .layoutWeight(1)
+      // "Custom" is deliberately not offered here: it means "the scale I last pinched", which is a
+      // property of a session and not something a new one can start from.
+      if (this.effectiveDefaultDisplay() === value) {
+        SymbolGlyph($r('sys.symbol.checkmark'))
+          .fontSize($r('app.float.font_body'))
+          .fontColor([$r('app.color.brand_text')])
+      }
+    }
+    .width('100%')
+    .height($r('app.float.row_height'))
+    .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
+    .onClick(() => {
+      this.chooseDefaultDisplay(value);
+    })
+  }
+
+  /** The fit a new session would start with, whether chosen or still the built-in one. */
+  private effectiveDefaultDisplay(): string {
+    if (this.defaultDisplay.length === 0) {
+      // The session page's own default; see RemoteSessionPage's DISPLAY_FIT.
+      return '0';
+    }
+    return this.defaultDisplay;
+  }
+
+  private chooseDefaultDisplay(value: string): void {
+    this.defaultDisplay = value;
+    this.valuesRevision++;
+    this.sheetOpen = false;
+    ConfigManager.getInstance().setSessionDefault(DEFAULT_DISPLAY_KEY, value).catch((e: Object) => {
+      hilog.warn(DOMAIN, TAG, 'could not store the default display mode: %{public}s', messageOf(e));
+    });
+  }
+
+  private chooseDefaultPointer(value: string): void {
+    this.defaultPointer = value;
+    this.valuesRevision++;
+    this.sheetOpen = false;
+    ConfigManager.getInstance().setSessionDefault(DEFAULT_POINTER_KEY, value).catch((e: Object) => {
+      hilog.warn(DOMAIN, TAG, 'could not store the default pointer mode: %{public}s', messageOf(e));
+    });
+  }
+
+  /** The pointer row's value. */
+  private defaultPointerLabel(): ResourceStr {
+    return this.defaultPointer === POINTER_TRACKPAD
+      ? $r('app.string.pointer_trackpad')
+      : $r('app.string.pointer_touch');
+  }
+
+  /** The fit row's value. */
+  private defaultDisplayLabel(): ResourceStr {
+    switch (this.effectiveDefaultDisplay()) {
+      case '1': return $r('app.string.display_fill');
+      case '2': return $r('app.string.display_original');
+      default: return $r('app.string.display_fit');
+    }
   }
 
   @Builder
@@ -619,7 +899,8 @@ export struct SettingsTab {
    */
   private chooseTheme(choice: number): void {
     this.themeChoice = choice;
-    this.openSheet = '';
+    this.valuesRevision++;
+    this.sheetOpen = false;
     const context: common.Context | undefined = this.getUIContext().getHostContext();
     if (context !== undefined) {
       applyTheme(context, choice);
@@ -630,6 +911,34 @@ export struct SettingsTab {
     ConfigManager.getInstance().saveThemeChoice(choice).catch((e: Object) => {
       hilog.warn(DOMAIN, TAG, 'could not store the theme choice: %{public}s', messageOf(e));
     });
+  }
+
+  /** 深色模式, with its current value. */
+  @Builder
+  private themeRow() {
+    this.infoRow($r('app.string.settings_theme'), this.themeLabel(),
+      () => { this.sheetOpen = true; this.openSheet = SHEET_THEME; })
+  }
+
+  /** 默认画质, with the quality a new session starts at. */
+  @Builder
+  private qualityRow() {
+    this.infoRow($r('app.string.settings_quality'), this.qualityLabel(),
+      () => { this.sheetOpen = true; this.openSheet = SHEET_QUALITY; })
+  }
+
+  /** 指针模式, with the mode a new session starts in. */
+  @Builder
+  private defaultPointerRow() {
+    this.infoRow($r('app.string.settings_default_pointer'), this.defaultPointerLabel(),
+      () => { this.sheetOpen = true; this.openSheet = SHEET_DEFAULT_POINTER; })
+  }
+
+  /** 适配方式, with the fit a new session starts with. */
+  @Builder
+  private defaultDisplayRow() {
+    this.infoRow($r('app.string.settings_default_display'), this.defaultDisplayLabel(),
+      () => { this.sheetOpen = true; this.openSheet = SHEET_DEFAULT_DISPLAY; })
   }
 
   /** The heading above a card, in the system's own heading size and colour. */

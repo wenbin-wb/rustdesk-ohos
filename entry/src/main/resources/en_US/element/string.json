@@ -337,7 +337,13 @@
     { "name": "session_panel_collab", "value": "Collaboration" },
     { "name": "session_panel_fit", "value": "Fit" },
     { "name": "session_panel_encoding", "value": "Encoding" },
-    { "name": "session_panel_window", "value": "Window" }
+    { "name": "session_panel_window", "value": "Window" },
+    { "name": "settings_session_defaults", "value": "Session defaults" },
+    { "name": "settings_default_pointer", "value": "Pointer" },
+    { "name": "settings_default_display", "value": "Fit" },
+    { "name": "settings_default_monitor_hint", "value": "Show frame rate and bitrate in a new session" },
+    { "name": "pointer_trackpad", "value": "Trackpad" },
+    { "name": "pointer_touch", "value": "Touchscreen" }
   ]
 }
 

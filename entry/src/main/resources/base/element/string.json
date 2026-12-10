@@ -337,7 +337,13 @@
     { "name": "session_panel_collab", "value": "协作" },
     { "name": "session_panel_fit", "value": "适配方式" },
     { "name": "session_panel_encoding", "value": "编解码" },
-    { "name": "session_panel_window", "value": "窗口" }
+    { "name": "session_panel_window", "value": "窗口" },
+    { "name": "settings_session_defaults", "value": "会话默认" },
+    { "name": "settings_default_pointer", "value": "指针模式" },
+    { "name": "settings_default_display", "value": "适配方式" },
+    { "name": "settings_default_monitor_hint", "value": "新会话打开画面右上角的帧率与码率" },
+    { "name": "pointer_trackpad", "value": "触控板" },
+    { "name": "pointer_touch", "value": "触摸屏" }
   ]
 }
 

@@ -188,6 +188,16 @@ const KEYBOARD_FIELD_KEY = 'remoteKeyboardField';
 const KEYBOARD_FOCUS_DELAY_MS = 120;
 
 /**
+ * Keys of the defaults the settings tab stores; see ConfigManager.getSessionDefault.
+ *
+ * These are the app's own values, not core options: the core keeps a user-default map but nothing in
+ * this build applies it to a session, so the page that opens one reads them itself.
+ */
+const DEFAULT_DISPLAY_KEY = 'display-mode';
+const DEFAULT_POINTER_KEY = 'pointer-mode';
+const DEFAULT_MONITOR_KEY = 'quality-monitor';
+
+/**
  * How tall a panel's scrolling area may grow, as a fraction of the picture's height.
  *
  * The panels size themselves to their contents, which is what keeps a three-row panel from opening
@@ -924,6 +934,7 @@ export struct RemoteSessionPage {
     EventBus.getInstance().subscribe(EVENT_OWNER, (event: string) => this.handleBusEvent(event), true);
     this.sessionId = this.newSessionId();
     this.beginSession();
+    this.applySessionDefaults();
     this.timerId = setInterval(() => {
       this.pollEvents();
     }, EVENT_POLL_MS);
@@ -1109,6 +1120,59 @@ export struct RemoteSessionPage {
    * cannot drift apart, and so the pointer is put somewhere sensible the moment the mode changes --
    * in mouse mode the pointer is what the user is aiming with, and it has to be on screen.
    */
+  /**
+   * Start the session with the defaults chosen in the settings tab.
+   *
+   * Applied through the same two setters the panels use, so a default and a mid-session change
+   * cannot diverge -- the default is simply the first value, chosen before the user had the panel in
+   * front of them.
+   *
+   * Read asynchronously and applied on arrival: these are preferences, and holding the first frame
+   * until a file read finished would delay the picture for a setting that can be applied live. An
+   * empty value means the user never chose one, and the session keeps its built-in default.
+   */
+  private applySessionDefaults(): void {
+    const config = ConfigManager.getInstance();
+    config.getSessionDefault(DEFAULT_DISPLAY_KEY).then((stored: string) => {
+      const mode = parseInt(stored, 10);
+      if (stored.length === 0 || Number.isNaN(mode)) {
+        return;
+      }
+      if (mode !== DISPLAY_FIT && mode !== DISPLAY_FILL && mode !== DISPLAY_ORIGINAL) {
+        // Custom is not offered as a default: it means "the scale I last pinched", which a new
+        // session has nothing to start from.
+        return;
+      }
+      this.chooseDisplayMode(mode);
+    }).catch((e: Object) => {
+      hilog.warn(DOMAIN, TAG, 'could not read the default fit: %{public}s', messageOf(e));
+    });
+
+    config.getSessionDefault(DEFAULT_POINTER_KEY).then((stored: string) => {
+      if (stored.length === 0) {
+        return;
+      }
+      this.setPointerMode(stored === 'trackpad');
+    }).catch((e: Object) => {
+      hilog.warn(DOMAIN, TAG, 'could not read the default pointer mode: %{public}s', messageOf(e));
+    });
+
+    config.getSessionDefault(DEFAULT_MONITOR_KEY).then((stored: string) => {
+      if (stored !== '1') {
+        return;
+      }
+      // Turned on through the core's own toggle as well, so the slow poll -- which reads that option
+      // back and assigns it to this state -- agrees instead of switching the monitor off again on
+      // its first tick.
+      if (!getToggleOption(this.sessionId, 'show-quality-monitor')) {
+        toggleOption(this.sessionId, 'show-quality-monitor');
+      }
+      this.showQualityMonitor = true;
+    }).catch((e: Object) => {
+      hilog.warn(DOMAIN, TAG, 'could not read the default quality monitor: %{public}s', messageOf(e));
+    });
+  }
+
   private setPointerMode(mouse: boolean): void {
     if (this.trackpad === mouse) {
       return;

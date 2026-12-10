@@ -111,6 +111,40 @@ export class ConfigManager {
     await this.pref.flush();
   }
 
+  /**
+   * A session default: the value a new session starts from.
+   *
+   * App policy rather than a core option. The core has a user-default map of its own
+   * (mainSetUserDefaultOption), but nothing in this build applies those values to a session -- the
+   * Flutter client does that itself -- so a default written there would be stored and never read.
+   * Keeping them here, and applying them where a session is opened, is what makes the setting mean
+   * something.
+   *
+   * Empty means "no opinion": the session keeps its own built-in default. Storing a copy of the
+   * built-in value instead would freeze it, so a later change to that default would never reach
+   * anyone who had opened this page once.
+   */
+  public async getSessionDefault(key: string): Promise<string> {
+    await this.ensureInit();
+    if (this.pref === null) {
+      return '';
+    }
+    return (await this.pref.get('session_default_' + key, '')) as string;
+  }
+
+  /** Write a session default; see {@link getSessionDefault}. */
+  public async setSessionDefault(key: string, value: string): Promise<void> {
+    await this.ensureInit();
+    if (this.pref === null) {
+      // Said out loud: the row would otherwise keep showing the new choice while every session went
+      // on starting from the old one.
+      hilog.error(DOMAIN, TAG, 'settings store unavailable: the session default was not saved');
+      return;
+    }
+    await this.pref.put('session_default_' + key, value);
+    await this.pref.flush();
+  }
+
   public static getInstance(): ConfigManager {
     if (!ConfigManager.instance) {
       ConfigManager.instance = new ConfigManager();
