@@ -71,19 +71,47 @@ export function pagePadding(current: Breakpoint): number {
   }
 }
 
-/** Maximum content width, in vp, so text does not stretch on a 2in1 display. */
+/**
+ * Width of the side rail, in vp.
+ *
+ * The rail carries an icon and a label, so its width is set by the label rather than by the icon:
+ * the tab titles are two Chinese characters, and a rail sized for a 24vp glyph alone leaves them
+ * touching the edges (measured on a tablet: the three labels sat inside a strip narrower than the
+ * text they were waiting for). md is the narrowest window that gets a rail, so it gets the tightest
+ * value and the wider bands grow with the window.
+ */
+export function sideRailWidth(current: Breakpoint): number {
+  switch (current) {
+    case Breakpoint.Sm:
+      return 96;
+    case Breakpoint.Md:
+      return 96;
+    case Breakpoint.Lg:
+      return 112;
+    default:
+      return 128;
+  }
+}
+
+/**
+ * Maximum content width, in vp, or 0 for "no cap".
+ *
+ * The cap exists so a single column of text does not stretch across a 2in1 display. On a phone and
+ * on a tablet's two-column layout the column is already narrower than the cap, and applying it there
+ * only left a wide empty band beside the content -- which reads as a card that failed to fill its
+ * row rather than as a deliberate measure.
+ */
 export function maxContentWidth(current: Breakpoint): number {
   switch (current) {
     case Breakpoint.Sm:
-      return 600;
     case Breakpoint.Md:
-      return 800;
     case Breakpoint.Lg:
-      return 1000;
+      return 0;
     default:
       return 1200;
   }
 }
+
 
 /**
  * Track the current breakpoint and re-emit on every window size change.

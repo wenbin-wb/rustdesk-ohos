@@ -692,12 +692,11 @@ export struct RemoteTab {
       ListItem() {
         this.sectionHeader($r('app.string.home_connect_title'))
       }
-      ListItemGroup({ style: ListItemGroupStyle.CARD }) {
-        ListItem() {
-          this.buildConnectCard()
-        }
+      // Not ListItemGroup(CARD): that style insets its own surface on a wide window, which made this
+      // card narrower than the hint card directly above it. It draws its own card surface instead.
+      ListItem() {
+        this.buildConnectCard()
       }
-      .margin({ left: 0, right: 0 })
 
       this.buildPeersCard()
     }
@@ -865,6 +864,8 @@ export struct RemoteTab {
     .width('100%')
     .alignItems(HorizontalAlign.Start)
     .padding($r('app.float.space_lg'))
+    .backgroundColor($r('app.color.bg_card'))
+    .borderRadius($r('app.float.radius_card'))
   }
 
   @Builder

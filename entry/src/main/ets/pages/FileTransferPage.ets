@@ -972,7 +972,9 @@ export struct FileTransferPage {
     .height('100%')
     // Held to a readable width on a tablet or a 2in1, as the shell does: a file list stretched
     // across a 12-inch screen puts the name at one edge and its size at the other.
-    .constraintSize({ maxWidth: maxContentWidth(this.breakpoint) })
+    .constraintSize({
+      maxWidth: maxContentWidth(this.breakpoint) > 0 ? maxContentWidth(this.breakpoint) : 100000
+    })
     .backgroundColor($r('app.color.bg_page'))
     // The window is laid out full screen (EntryAbility), so the framework insets nothing and this
     // page has to keep its own path bar out from under the status bar. It had no inset at all: the

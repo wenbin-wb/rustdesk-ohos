@@ -24,7 +24,9 @@ import {
 } from '@kit.UIDesignKit';
 import { curves, CustomContentDialog, SymbolGlyphModifier } from '@kit.ArkUI';
 import { WindowInsets, windowInsets } from '../common/WindowInsets';
-import { Breakpoint, observeBreakpoint, usesSideNavigation, pagePadding, maxContentWidth } from '../common/Breakpoint';
+import {
+  Breakpoint, observeBreakpoint, usesSideNavigation, pagePadding, maxContentWidth, sideRailWidth
+} from '../common/Breakpoint';
 import { RemoteTab } from '../components/RemoteTab';
 import { idKey, isConnectableId } from '../common/PeerId';
 import { AddressBookTab, ADDRESS_BOOK_SEARCH_KEY } from '../components/AddressBookTab';
@@ -71,6 +73,12 @@ const CONTENT_TOP_INSET = 136;
  * is the whole side rail and sizes itself.
  */
 const TAB_BAR_HEIGHT = 65;
+
+/** The bottom bar spans the window; -1 asks the component for its own default. */
+const TAB_BAR_WIDTH = -1;
+
+/** Stands in for "no maximum": constraintSize takes a length, not an absence. */
+const NO_CONSTRAINT = 100000;
 
 /**
  * What to pass for the bar height when the component should decide.
@@ -2062,6 +2070,9 @@ struct Index {
     // for the bottom bar and was applied in both, so on a tablet the rail was a 65vp strip at one
     // end with the three tabs squeezed into it and the rest of the height empty. A value below 0
     // is the documented way to ask for the component's own default, which is the full height.
+    // A rail is as wide as its label plus air, not as wide as its icon: see sideRailWidth.
+    .barWidth(usesSideNavigation(this.breakpoint)
+      ? sideRailWidth(this.breakpoint) : TAB_BAR_WIDTH)
     .barHeight(usesSideNavigation(this.breakpoint) ? BAR_HEIGHT_DEFAULT : TAB_BAR_HEIGHT)
     .barOverlap(!usesSideNavigation(this.breakpoint))
     .vertical(usesSideNavigation(this.breakpoint))
@@ -2201,7 +2212,10 @@ struct Index {
             })
           }
           .width('100%')
-          .constraintSize({ maxWidth: maxContentWidth(this.breakpoint) })
+          .constraintSize({
+            maxWidth: maxContentWidth(this.breakpoint) > 0
+              ? maxContentWidth(this.breakpoint) : NO_CONSTRAINT
+          })
           .padding({
             left: pagePadding(this.breakpoint),
             right: pagePadding(this.breakpoint),
