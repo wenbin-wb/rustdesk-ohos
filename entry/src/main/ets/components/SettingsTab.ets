@@ -331,18 +331,20 @@ export struct SettingsTab {
       ListItem() {
         this.sectionHeader($r('app.string.settings_account'))
       }
-      ListItemGroup({ style: ListItemGroupStyle.CARD }) {
+      ListItemGroup({ style: ListItemGroupStyle.NONE }) {
         ListItem() {
           this.accountRow()
         }
       }
       .margin({ left: 0, right: 0 })
+      .backgroundColor($r('app.color.bg_card'))
+      .borderRadius($r('app.float.radius_card'))
       .divider(this.rowDivider())
 
       ListItem() {
         this.sectionHeader($r('app.string.settings_server'))
       }
-      ListItemGroup({ style: ListItemGroupStyle.CARD }) {
+      ListItemGroup({ style: ListItemGroupStyle.NONE }) {
         // One row, as the iOS client has: it is one thing to configure, and its four fields belong
         // together in the panel behind it.
         ListItem() {
@@ -351,12 +353,14 @@ export struct SettingsTab {
         }
       }
       .margin({ left: 0, right: 0 })
+      .backgroundColor($r('app.color.bg_card'))
+      .borderRadius($r('app.float.radius_card'))
       .divider(this.rowDivider())
 
       ListItem() {
         this.sectionHeader($r('app.string.settings_display'))
       }
-      ListItemGroup({ style: ListItemGroupStyle.CARD }) {
+      ListItemGroup({ style: ListItemGroupStyle.NONE }) {
   ForEach([this.valuesRevision], (revision: number) => {
           ListItem() {
             this.themeRow()
@@ -372,12 +376,14 @@ export struct SettingsTab {
   }, (revision: number) => revision.toString())
       }
       .margin({ left: 0, right: 0 })
+      .backgroundColor($r('app.color.bg_card'))
+      .borderRadius($r('app.float.radius_card'))
       .divider(this.rowDivider())
 
       ListItem() {
         this.sectionHeader($r('app.string.settings_session_defaults'))
       }
-      ListItemGroup({ style: ListItemGroupStyle.CARD }) {
+      ListItemGroup({ style: ListItemGroupStyle.NONE }) {
   ForEach([this.valuesRevision], (revision: number) => {
           // What a new session starts from, as opposed to what this session is doing right now.
           //
@@ -429,12 +435,14 @@ export struct SettingsTab {
   }, (revision: number) => revision.toString())
       }
       .margin({ left: 0, right: 0 })
+      .backgroundColor($r('app.color.bg_card'))
+      .borderRadius($r('app.float.radius_card'))
       .divider(this.rowDivider())
 
       ListItem() {
         this.sectionHeader($r('app.string.settings_behaviour'))
       }
-      ListItemGroup({ style: ListItemGroupStyle.CARD }) {
+      ListItemGroup({ style: ListItemGroupStyle.NONE }) {
   ForEach([this.valuesRevision], (revision: number) => {
           ListItem() {
             this.switchRow($r('app.string.settings_clipboard'), this.clipboardOff,
@@ -455,12 +463,14 @@ export struct SettingsTab {
   }, (revision: number) => revision.toString())
       }
       .margin({ left: 0, right: 0 })
+      .backgroundColor($r('app.color.bg_card'))
+      .borderRadius($r('app.float.radius_card'))
       .divider(this.rowDivider())
 
       ListItem() {
         this.sectionHeader($r('app.string.settings_feedback'))
       }
-      ListItemGroup({ style: ListItemGroupStyle.CARD }) {
+      ListItemGroup({ style: ListItemGroupStyle.NONE }) {
         // Three ways out of a problem, in the order they help: a file to attach, text to paste, and
         // the issue tracker. The first two were impossible before -- the app logged through hilog,
         // which needs a debug connection, so a user reporting a fault had nothing to send.
@@ -495,12 +505,14 @@ export struct SettingsTab {
         }
       }
       .margin({ left: 0, right: 0 })
+      .backgroundColor($r('app.color.bg_card'))
+      .borderRadius($r('app.float.radius_card'))
       .divider(this.rowDivider())
 
       ListItem() {
         this.sectionHeader($r('app.string.settings_about'))
       }
-      ListItemGroup({ style: ListItemGroupStyle.CARD }) {
+      ListItemGroup({ style: ListItemGroupStyle.NONE }) {
         // The statement and the agreement live on AppGallery's side (see PrivacyService): the app
         // shows their addresses and opens them, rather than shipping a copy of the text that would
         // go stale against the hosted version.
@@ -522,12 +534,14 @@ export struct SettingsTab {
         }
       }
       .margin({ left: 0, right: 0 })
+      .backgroundColor($r('app.color.bg_card'))
+      .borderRadius($r('app.float.radius_card'))
       .divider(this.rowDivider())
 
       ListItem() {
         this.sectionHeader($r('app.string.settings_system'))
       }
-      ListItemGroup({ style: ListItemGroupStyle.CARD }) {
+      ListItemGroup({ style: ListItemGroupStyle.NONE }) {
         ListItem() {
           // This device's own id, moved here from the remote tab: that page is about the devices it
           // connects to, and a card headed "本机" above them was the one row on it that did not act
@@ -567,6 +581,8 @@ export struct SettingsTab {
         // it here. See FEATURE_PARITY.md.
       }
       .margin({ left: 0, right: 0 })
+      .backgroundColor($r('app.color.bg_card'))
+      .borderRadius($r('app.float.radius_card'))
       .divider(this.rowDivider())
     }
     .width('100%')
@@ -677,7 +693,7 @@ export struct SettingsTab {
         .padding({ top: $r('app.float.sheet_top_inset') })
 
       List({ space: 0 }) {
-        ListItemGroup({ style: ListItemGroupStyle.CARD }) {
+        ListItemGroup({ style: ListItemGroupStyle.NONE }) {
           ForEach(this.qualityOptions(), (option: QualityOption) => {
             ListItem() {
               Row({ space: $r('app.float.space_md') }) {
@@ -711,6 +727,8 @@ export struct SettingsTab {
           }, (option: QualityOption) => option.value)
         }
         .margin({ left: 0, right: 0 })
+        .backgroundColor($r('app.color.bg_card'))
+        .borderRadius($r('app.float.radius_card'))
         .divider(this.rowDivider())
       }
       .width('100%')
@@ -837,7 +855,7 @@ export struct SettingsTab {
         .padding({ top: $r('app.float.sheet_top_inset') })
 
       List({ space: 0 }) {
-        ListItemGroup({ style: ListItemGroupStyle.CARD }) {
+        ListItemGroup({ style: ListItemGroupStyle.NONE }) {
           ListItem() {
             Row({ space: $r('app.float.space_md') }) {
               Text($r('app.string.pointer_trackpad'))
@@ -878,6 +896,8 @@ export struct SettingsTab {
           }
         }
         .margin({ left: 0, right: 0 })
+        .backgroundColor($r('app.color.bg_card'))
+        .borderRadius($r('app.float.radius_card'))
         .divider(this.rowDivider())
       }
       .width('100%')
@@ -905,7 +925,7 @@ export struct SettingsTab {
         .padding({ top: $r('app.float.sheet_top_inset') })
 
       List({ space: 0 }) {
-        ListItemGroup({ style: ListItemGroupStyle.CARD }) {
+        ListItemGroup({ style: ListItemGroupStyle.NONE }) {
           ListItem() {
             this.defaultDisplayOption($r('app.string.display_fit'), '0')
           }
@@ -917,6 +937,8 @@ export struct SettingsTab {
           }
         }
         .margin({ left: 0, right: 0 })
+        .backgroundColor($r('app.color.bg_card'))
+        .borderRadius($r('app.float.radius_card'))
         .divider(this.rowDivider())
       }
       .width('100%')
@@ -1019,7 +1041,7 @@ export struct SettingsTab {
         .padding({ top: $r('app.float.sheet_top_inset') })
 
       List({ space: 0 }) {
-        ListItemGroup({ style: ListItemGroupStyle.CARD }) {
+        ListItemGroup({ style: ListItemGroupStyle.NONE }) {
           ForEach(this.themeOptions(), (option: ThemeOption) => {
             ListItem() {
               Row({ space: $r('app.float.space_md') }) {
@@ -1043,6 +1065,8 @@ export struct SettingsTab {
           }, (option: ThemeOption) => option.value.toString())
         }
         .margin({ left: 0, right: 0 })
+        .backgroundColor($r('app.color.bg_card'))
+        .borderRadius($r('app.float.radius_card'))
         .divider(this.rowDivider())
       }
       .width('100%')
