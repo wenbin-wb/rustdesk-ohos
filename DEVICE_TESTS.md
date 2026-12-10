@@ -755,3 +755,19 @@ Navigation 标题栏，sheet 自己的 title 与拖拽条关掉，避免两行�
 
 工具侧：`tools/brand/` 下出现了几个不是我写的脚本（`icon_gen.py`、`_match_ref.py` 等）与
 `__pycache__`，未纳入本次提交。
+
+### 12.27 应用图标改为鸿蒙分层图标（2026-12-10）
+
+之前提交的是单张 1024 PNG（白标识 + 品牌蓝渐变）。现在改成鸿蒙的**分层图标**：
+
+- `AppScope/app.json5` 与 `entry/src/main/module.json5` 的图标都指向 `$media:layered_image`；
+  `startWindowIcon` 仍是单张 `$media:icon`（启动页图标不是分层槽位）。
+- 新增 `AppScope/resources/base/media/` 下 `foreground.png`（透明前景）、`background.png`（不透明白底）、
+  `layered_image.json`；原先的单张 `app_icon.png` 删除。
+- 生成脚本 `tools/brand/icon_gen.py`：环的几何不是眼估的——`_measure_ref.py` 读 `core/res/icon.png`
+  量出官方标识的比例（外半径 416px / 内半径 243px、开口角度、两端倒角），脚本把这组参数复现成多边形，
+  4× 超采样后 Lanczos 缩放输出。`_verify_icons.py`、`_match_ref.py` 是同一套校对工具。
+- `.gitignore` 增加 `__pycache__/`。
+
+分层图标是鸿蒙原生做法：桌面图标可以做前景/背景视差的动效与形状适配，单张 PNG 做不到。
+构建、HAP 原生库检查、UI 一致性、纯函数门禁均通过。

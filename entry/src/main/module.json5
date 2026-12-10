@@ -27,8 +27,12 @@
         "name": "EntryAbility",
         "srcEntry": "./ets/entryability/EntryAbility.ets",
         "description": "$string:EntryAbility_desc",
-        "icon": "$media:icon",
+        // Launcher icon. EntryAbility is the home ability, so its icon wins over
+        // AppScope/app.json5's; both point at the same layered resource, which lives in
+        // AppScope/resources/base/media and is merged into this module at build time.
+        "icon": "$media:layered_image",
         "label": "$string:EntryAbility_label",
+        // Splash icon is a single flat PNG on purpose: startWindowIcon is not a layered slot.
         "startWindowIcon": "$media:icon",
         "startWindowBackground": "$color:start_window_background",
         "exported": true,

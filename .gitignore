@@ -52,3 +52,5 @@ core/src/version.rs
 # that produced them are in VERIFY.md and DEVICE_TESTS.md.
 /out/
 
+# Derived Python bytecode from tools/brand's icon pipeline.
+__pycache__/

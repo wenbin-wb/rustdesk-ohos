@@ -4,7 +4,10 @@
     "vendor": "wenbin",
     "versionCode": 1000000,
     "versionName": "1.0.0",
-    "icon": "$media:app_icon",
+    // Layered icon: foreground.png (transparent) over background.png (opaque white).
+    // HarmonyOS requires the 1024x1024 icon to be a layered resource; see
+    // tools/brand/icon_gen.py for the geometry and why the plate is flat white.
+    "icon": "$media:layered_image",
     "label": "$string:app_name"
   }
 }
