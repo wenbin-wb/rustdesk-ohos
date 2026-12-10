@@ -94,6 +94,15 @@ export struct RemoteTab {
   @Local private scanning: boolean = false;
   @Local private myId: string = '';
   @Local private connectionStatus: ResourceStr = $r('app.string.status_ready');
+
+  /**
+   * Whether {@link connectionStatus} is saying something.
+   *
+   * The card used to carry a permanent grey pill reading "就绪" under the connect button: a status
+   * line broadcasting that nothing was happening. It is a status line now -- it appears when a
+   * request is sent or something is refused, and is absent the rest of the time.
+   */
+  @Local private statusShown: boolean = false;
   /** Whether the line above is the "opening the session" message, so it can be taken back. */
   private connecting: boolean = false;
   @Local private subTab: number = 0;
@@ -305,6 +314,7 @@ export struct RemoteTab {
     if (this.connecting) {
       this.connecting = false;
       this.connectionStatus = $r('app.string.status_ready');
+      this.statusShown = false;
     }
   }
 
@@ -413,6 +423,15 @@ export struct RemoteTab {
    * fills its own record in from the peer's hello, but it does not say which of them was used
    * last. Read together, the order is right and the names are right.
    */
+  /**
+   * Whether the first read has come back.
+   *
+   * Until it does the list is not empty, it is unknown -- and the empty state says "暂无最近设备",
+   * which is a claim about the user's history that has not been read yet. It was shown for the first
+   * frame of every visit, then replaced.
+   */
+  @Local private peersLoaded: boolean = false;
+
   private loadPeers(): void {
     // Guarded like DevicesTab's identical call: this runs from aboutToAppear, and an
     // unhandled rejection on a startup path takes the process down.
@@ -423,8 +442,12 @@ export struct RemoteTab {
       // every row offline for the first 15 seconds of the page's life -- which is what the user sees
       // on entering the tab, and is exactly the wrong thing to show first.
       this.askWhoIsOnline();
+      this.peersLoaded = true;
     }).catch((e: Object) => {
       hilog.warn(DOMAIN, TAG, 'could not load recent peers: %{public}s', messageOf(e));
+      // Marked loaded anyway: a store that will not open leaves a list that will not fill, and a
+      // spinner that never stops is worse than the empty state it replaced.
+      this.peersLoaded = true;
     });
   }
 
@@ -541,15 +564,18 @@ export struct RemoteTab {
     // user waited on a connection that could never resolve instead of being told to fix the field.
     if (!isConnectableId(this.remoteIdInput)) {
       this.connectionStatus = $r('app.string.error_invalid_id');
+      this.statusShown = true;
       this.connecting = false;
       return;
     }
     if (raw === idKey(this.myId)) {
       this.connectionStatus = $r('app.string.error_self_id');
+      this.statusShown = true;
       this.connecting = false;
       return;
     }
     this.connectionStatus = $r('app.string.session_request_sent');
+    this.statusShown = true;
     this.connecting = true;
     // The bare id, not the field's contents: the field is for typing, and every consumer below
     // keys on the canonical form.
@@ -589,15 +615,21 @@ export struct RemoteTab {
     .contentEndOffset(this.contentBottomInset)
   }
 
-  /** A section heading, above its card rather than inside it. */
+  /**
+   * A section heading, above its card rather than inside it.
+   *
+   * The same type as the settings page and the address book: a heading is a label for the card under
+   * it, not a second title. This page had it at body size in title colour, so 控制远程设备 read as
+   * loudly as the page's own heading, and the three tabs disagreed about what a section looked like.
+   */
   @Builder
   private sectionHeader(title: ResourceStr) {
     Text(title)
-      .fontSize($r('app.float.font_body'))
-      .fontWeight(FontWeight.Medium)
-      .fontColor($r('app.color.text_title'))
+      .fontSize($r('app.float.font_caption'))
+      .fontColor($r('app.color.text_secondary'))
       .width('100%')
-      .padding({ left: $r('app.float.space_xs'), bottom: $r('app.float.space_xs') })
+      .padding({ left: $r('app.float.space_xs'), top: $r('app.float.space_sm'),
+        bottom: $r('app.float.space_xs') })
   }
 
 
@@ -665,21 +697,23 @@ export struct RemoteTab {
             this.submit();
           })
 
-        Row() {
-          Text(this.connectionStatus)
-            .fontSize($r('app.float.font_caption'))
-            .fontColor($r('app.color.text_secondary'))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (this.statusShown) {
+          Row() {
+            Text(this.connectionStatus)
+              .fontSize($r('app.float.font_caption'))
+              .fontColor($r('app.color.text_secondary'))
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+          .width('100%')
+          .accessibilityGroup(true)
+          .padding({
+            left: $r('app.float.space_md'), right: $r('app.float.space_md'),
+            top: $r('app.float.space_sm'), bottom: $r('app.float.space_sm')
+          })
+          .backgroundColor($r('app.color.bg_subtle'))
+          .borderRadius($r('app.float.radius_control'))
         }
-        .width('100%')
-        .accessibilityGroup(true)
-        .padding({
-          left: $r('app.float.space_md'), right: $r('app.float.space_md'),
-          top: $r('app.float.space_sm'), bottom: $r('app.float.space_sm')
-        })
-        .backgroundColor($r('app.color.bg_subtle'))
-        .borderRadius($r('app.float.radius_control'))
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
@@ -692,19 +726,44 @@ export struct RemoteTab {
       // Two choices that filter one list, which is what ChipGroup is for. It replaced a pair of
       // Text nodes with hand-set weight and colour, so the selection is now drawn by the
       // component that owns the style -- including its pressed and focus states.
-      ChipGroup({
-        items: this.peerSubTabs(),
-        selectedIndexes: [this.subTab],
-        onChange: (indexes: Array<number>) => {
-          if (indexes.length > 0) {
-            this.selectSubTab(indexes[0]);
+      Row({ space: $r('app.float.space_sm') }) {
+        ChipGroup({
+          items: this.peerSubTabs(),
+          selectedIndexes: [this.subTab],
+          onChange: (indexes: Array<number>) => {
+            if (indexes.length > 0) {
+              this.selectSubTab(indexes[0]);
+            }
           }
+        })
+          .layoutWeight(1)
+
+        // Clearing the history is the one thing this list can be cleaned of, and it had no way to do
+        // it: the store could already do it, nothing called it. Only offered when there is something
+        // to clear, and only on the list it clears.
+        if (this.subTab === 0 && this.recentDevices.length > 0) {
+          Text($r('app.string.peers_recent_clear'))
+            .fontSize($r('app.float.font_caption'))
+            .fontColor($r('app.color.text_secondary'))
+            .padding({
+              left: $r('app.float.space_sm'), right: $r('app.float.space_sm'),
+              top: $r('app.float.space_xs'), bottom: $r('app.float.space_xs')
+            })
+            .borderRadius($r('app.float.radius_control'))
+            .backgroundColor($r('app.color.bg_subtle'))
+            .accessibilityText($r('app.string.peers_recent_clear'))
+            .onClick(() => {
+              this.confirmClearRecent();
+            })
         }
-      })
-        .width('100%')
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
 
       if (this.subTab === 0) {
-        if (this.recentDevices.length === 0) {
+        if (!this.peersLoaded) {
+          this.buildLoadingRow()
+        } else if (this.recentDevices.length === 0) {
           this.buildEmptyState($r('sys.symbol.clock'), $r('app.string.peers_recent_empty'),
             $r('app.string.peers_recent_empty_hint'))
         } else {
@@ -1057,6 +1116,53 @@ export struct RemoteTab {
         this.onConnect(peer.id);
       }
     })
+  }
+
+  /**
+   * Empty the recent list, after asking.
+   *
+   * Only this device's list: the address book is the account's, and a row here is a record of what
+   * this device connected to. The dialog says so, because "清空" on a list of devices reads like it
+   * might reach further than it does.
+   */
+  private confirmClearRecent(): void {
+    AlertDialog.show({
+      title: $r('app.string.peers_recent_clear'),
+      message: $r('app.string.peers_recent_clear_confirm'),
+      primaryButton: {
+        value: $r('app.string.common_cancel'),
+        action: () => {}
+      },
+      secondaryButton: {
+        value: $r('app.string.common_confirm'),
+        action: () => {
+          ConfigManager.getInstance().clearRecentPeers().then(() => {
+            this.recentDevices = [];
+            promptAction.showToast({ message: $r('app.string.peers_recent_cleared') });
+          }).catch((e: Object) => {
+            hilog.warn(DOMAIN, TAG, 'could not clear the recent list: %{public}s', messageOf(e));
+          });
+        }
+      },
+      cancel: () => {}
+    });
+  }
+
+  /** One row saying the list is being read, in the place the empty state would take. */
+  @Builder
+  private buildLoadingRow() {
+    Row({ space: $r('app.float.space_sm') }) {
+      LoadingProgress()
+        .width($r('app.float.icon_md'))
+        .height($r('app.float.icon_md'))
+        .color($r('app.color.text_secondary'))
+      Text($r('app.string.peers_loading'))
+        .fontSize($r('app.float.font_caption'))
+        .fontColor($r('app.color.text_secondary'))
+    }
+    .width('100%')
+    .justifyContent(FlexAlign.Center)
+    .padding({ top: $r('app.float.space_xl'), bottom: $r('app.float.space_xl') })
   }
 
   @Builder

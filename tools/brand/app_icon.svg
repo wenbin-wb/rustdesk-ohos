@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!--
+    App icon: the RustDesk mark on the RustDesk gradient.
+
+    The mark is the project's own artwork (the two arcs from core/res/logo.svg, unchanged) drawn in
+    white on the brand gradient that artwork itself uses (#0071FF to #00BFE1). Reproducing the
+    official geometry rather than drawing something similar is what makes the tile recognisable as
+    RustDesk at a glance; the white-on-gradient treatment is what makes it work as a launcher icon,
+    where the artwork's own white background would leave a pale tile.
+
+    Full bleed square: HarmonyOS applies its own corner mask, and an icon that bakes in its own
+    rounded corners gets a second, smaller corner inside the system's.
+  -->
+  <defs>
+    <linearGradient id="brand" x1="0.05" y1="0" x2="0.95" y2="1">
+      <stop offset="0" stop-color="#0071FF"/>
+      <stop offset="0.55" stop-color="#0A96F5"/>
+      <stop offset="1" stop-color="#00BFE1"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1024" height="1024" fill="url(#brand)"/>
+
+  <g transform="translate(512 516) scale(24.4) translate(-79.993 -910.484)" fill="#FFFFFF">
+    <path d="m89.318 903.552-2.135 2.122c-.376.337-.558.879-.347 1.337 1.422 2.976.882 6.524-1.452 8.856-2.335 2.331-5.887 2.87-8.866 1.449-.439-.197-.954-.03-1.292.312l-2.17 2.167a1.154 1.154 0 0 0 .208 1.81 13.005 13.005 0 0 0 15.91-1.912 12.97 12.97 0 0 0 1.956-15.887 1.154 1.154 0 0 0-1.812-.254zm-18.467-2.305a12.969 12.969 0 0 0-2.02 15.885 1.154 1.154 0 0 0 1.812.254l2.124-2.11c.385-.336.572-.884.359-1.348-1.423-2.976-.884-6.524 1.451-8.856 2.334-2.332 5.887-2.871 8.866-1.45.434.194.942.033 1.281-.3l2.182-2.18a1.152 1.152 0 0 0-.208-1.81 13.009 13.009 0 0 0-15.893 1.973z"/>
+  </g>
+</svg>

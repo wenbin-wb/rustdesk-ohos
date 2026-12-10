@@ -168,8 +168,16 @@ const BAR_INTERACT = 2;
 const BAR_SCREEN = 3;
 const BAR_KEYBOARD = 4;
 
-/** Width of the 结束远控 control, in vp. Wide enough for four CJK characters at caption size. */
-const END_CONTROL_VP = 104;
+/** Diameter of the round 结束 control, in vp. One touch target, sized to two characters. */
+const END_CONTROL_VP = 56;
+
+/**
+ * How far the capsule's bottom sits above the bar's, in vp.
+ *
+ * The bar is 56vp tall and 16vp above the gesture inset; the capsule is 44vp. 16 + (56 - 44) / 2
+ * puts the two on one line, which is what makes them read as the same row of controls.
+ */
+const BAR_LEVEL_OFFSET_VP = 22;
 
 /**
  * The focus key of the keyboard panel's typing field.
@@ -499,6 +507,15 @@ interface PanelRow {
   opens?: () => void;
   /** Marks the row as the current choice. */
   chosen?: boolean;
+  /**
+   * The row is an on/off setting, and this is its state.
+   *
+   * A switch instead of a tick because the two say different things: a tick answers "which one is
+   * chosen" for a list of alternatives, a switch says "this setting is on". The platform's own
+   * settings use both, and using a tick for a setting made the panels look like one long list of
+   * choices where some were not choices at all.
+   */
+  on?: boolean;
 }
 
 /** A titled group of rows: what the settings tab calls a section. */
@@ -2619,17 +2636,22 @@ export struct RemoteSessionPage {
   @Builder
   private buildEndControl() {
     Row() {
-      Button($r('app.string.session_end_control'))
-        .width(END_CONTROL_VP)
-        .height($r('app.float.touch_target_min'))
-        .fontSize($r('app.float.font_caption'))
-        .fontWeight(FontWeight.Medium)
-        .fontColor($r('app.color.on_brand'))
-        .backgroundColor($r('app.color.danger'))
-        .borderRadius($r('app.float.radius_pill'))
-        .onClick(() => {
-          this.confirmDisconnect();
-        })
+      // Round, not a pill. A wide bar in this corner stretched across the picture and read as a
+      // banner permanently announcing that one could leave; a circle is a button, and the label says
+      // what it does in one word.
+      Button({ type: ButtonType.Circle, stateEffect: true }) {
+        Text($r('app.string.session_end_control'))
+          .fontSize($r('app.float.font_caption'))
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.on_brand'))
+          .maxLines(1)
+      }
+      .width(END_CONTROL_VP)
+      .height(END_CONTROL_VP)
+      .backgroundColor($r('app.color.danger'))
+      .onClick(() => {
+        this.confirmDisconnect();
+      })
     }
     .width('100%')
     .height('100%')
@@ -2721,7 +2743,17 @@ export struct RemoteSessionPage {
     .width('100%')
     .height('100%')
     .justifyContent(FlexAlign.End)
-    .alignItems(VerticalAlign.Center)
+    // Level with the bar, not floating at the middle of the edge.
+    //
+    // The bar sits at the bottom (its own 16vp margin plus the gesture inset) and is 56vp tall; this
+    // capsule is 44vp, so its centre lines up with the bar's when its bottom is that far up plus half
+    // the difference. Both are then one row of chrome along the bottom instead of one control in the
+    // middle of the edge and another at the foot of it.
+    .alignItems(VerticalAlign.Bottom)
+    .padding({
+      right: $r('app.float.space_sm'),
+      bottom: this.bottomInset() + BAR_LEVEL_OFFSET_VP
+    })
     .hitTestBehavior(HitTestMode.Transparent)
     // Over the bar, which is the last child of the stack and reaches this corner.
     .zIndex(2)
@@ -4119,7 +4151,18 @@ export struct RemoteSessionPage {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .constraintSize({ maxWidth: '50%' })
       }
-      if (row.chosen) {
+      if (row.on !== undefined) {
+        // A switch shows its own state and reports the change; the row's handler is what acts on it.
+        // Guarded against the value the row already has, because assigning state from onChange and
+        // letting that re-render would otherwise call the handler a second time.
+        Toggle({ type: ToggleType.Switch, isOn: row.on })
+          .selectedColor($r('app.color.brand'))
+          .onChange((isOn: boolean) => {
+            if (isOn !== row.on && row.action !== undefined) {
+              row.action();
+            }
+          })
+      } else if (row.chosen) {
         SymbolGlyph($r('sys.symbol.checkmark'))
           .fontSize($r('app.float.font_body'))
           .fontColor([$r('app.color.brand_text')])
@@ -4491,7 +4534,7 @@ export struct RemoteSessionPage {
           {
             key: 'trackpad', icon: $r('sys.symbol.mouse'),
             label: $r('app.string.action_trackpad'),
-            chosen: this.trackpad,
+            on: this.trackpad,
             action: () => {
               this.setPointerMode(!this.trackpad);
             }
@@ -4499,7 +4542,7 @@ export struct RemoteSessionPage {
           {
             key: 'keyboard', icon: $r('sys.symbol.keyboard'),
             label: $r('app.string.session_keyboard_show'),
-            chosen: this.keyboardOpen,
+            on: this.keyboardOpen,
             action: () => {
               this.closeSheet();
               this.toggleKeyboard();
@@ -4647,7 +4690,7 @@ export struct RemoteSessionPage {
             {
               key: 'landscape', icon: $r('sys.symbol.repeat'),
               label: $r('app.string.display_landscape'),
-              chosen: this.landspace,
+              on: this.landspace,
               action: () => {
                 this.landspace = !this.landspace;
                 this.applyOrientation();
@@ -4656,7 +4699,7 @@ export struct RemoteSessionPage {
             {
               key: 'fullscreen', icon: $r('sys.symbol.arrow_clockwise'),
               label: $r('app.string.display_fullscreen'),
-              chosen: this.fullscreen,
+              on: this.fullscreen,
               action: () => {
                 this.fullscreen = !this.fullscreen;
                 this.applyFullscreen();

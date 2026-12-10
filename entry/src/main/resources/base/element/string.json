@@ -323,7 +323,7 @@
     { "name": "session_bar_input", "value": "键鼠" },
     { "name": "session_bar_interact", "value": "互动" },
     { "name": "session_bar_screen", "value": "屏幕" },
-    { "name": "session_end_control", "value": "结束远控" },
+    { "name": "session_end_control", "value": "结束" },
     { "name": "session_keys_title", "value": "按键" },
 
     { "name": "a11y_session_surface", "value": "远程桌面画面" },
@@ -347,7 +347,11 @@
     { "name": "settings_default_cursor_hint", "value": "新会话显示对方的鼠标指针" },
     { "name": "settings_default_zoom_cursor_hint", "value": "新会话把对方的指针放大显示" },
     { "name": "settings_default_mute", "value": "静音远端声音" },
-    { "name": "settings_default_mute_hint", "value": "新会话不接收对方的声音" }
+    { "name": "settings_default_mute_hint", "value": "新会话不接收对方的声音" },
+    { "name": "peers_loading", "value": "正在读取…" },
+    { "name": "peers_recent_clear", "value": "清空" },
+    { "name": "peers_recent_clear_confirm", "value": "清空这台设备的最近连接记录？地址簿不受影响。" },
+    { "name": "peers_recent_cleared", "value": "已清空最近记录" }
   ]
 }
 
