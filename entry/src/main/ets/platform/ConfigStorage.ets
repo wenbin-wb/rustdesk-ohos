@@ -3,9 +3,9 @@
  * Copyright (C) 2026 wenbin
  * SPDX-License-Identifier: AGPL-3.0
  */
+import { AppLog } from '../common/AppLog';
 import { preferences } from '@kit.ArkData';
 import { common, contextConstant } from '@kit.AbilityKit';
-import { hilog } from '@kit.PerformanceAnalysisKit';
 import { getOption, setOption } from './RustDeskBridge';
 import { messageOf } from '../common/errors';
 
@@ -120,7 +120,7 @@ export class ConfigManager {
   public async markHomeHintShown(): Promise<void> {
     await this.ensureInit();
     if (this.pref === null) {
-      hilog.error(DOMAIN, TAG, 'settings store unavailable: the hint will be shown again');
+      AppLog.e(TAG, 'settings store unavailable: the hint will be shown again');
       return;
     }
     await this.pref.put('home_hint_shown', true);
@@ -163,7 +163,7 @@ export class ConfigManager {
     if (this.pref === null) {
       // Said out loud: the row would otherwise keep showing the new choice while every session went
       // on starting from the old one.
-      hilog.error(DOMAIN, TAG, 'settings store unavailable: the session default was not saved');
+      AppLog.e(TAG, 'settings store unavailable: the session default was not saved');
       return;
     }
     await this.pref.put('session_default_' + key, value);
@@ -216,7 +216,7 @@ export class ConfigManager {
         // wedged -- every read empty and every write dropped, with no retry.
         this.initPromise = null;
         if (!ok) {
-          hilog.warn(DOMAIN, TAG, 'settings store not open; a later access will retry');
+          AppLog.w(TAG, 'settings store not open; a later access will retry');
         }
       });
       this.initPromise = attempt;
@@ -232,7 +232,7 @@ export class ConfigManager {
       this.isInitialized = true;
       return true;
     } catch (e) {
-      hilog.error(DOMAIN, TAG, 'could not open the settings store: %{public}s', messageOf(e));
+      AppLog.e(TAG, 'could not open the settings store: %{public}s', messageOf(e));
       this.pref = null;
       this.isInitialized = false;
       return false;
@@ -259,7 +259,7 @@ export class ConfigManager {
       coreApi = getOption('api-server').trim();
       coreKey = getOption('key').trim();
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'core options unavailable: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'core options unavailable: %{public}s', messageOf(e));
     }
 
     if (!this.pref) {
@@ -457,7 +457,7 @@ export class ConfigManager {
       // Said out loud rather than dropped: with no store, a device the user just connected to never
       // reaches the recent list, and nothing anywhere says why. The init path logs its own failure;
       // this one names the consequence.
-      hilog.error(DOMAIN, TAG, 'settings store unavailable: the peer just connected to will not be kept');
+      AppLog.e(TAG, 'settings store unavailable: the peer just connected to will not be kept');
       return;
     }
     const peers = await this.getRecentPeers();
@@ -521,7 +521,7 @@ export class ConfigManager {
     try {
       legacy = (await this.pref.get(key, '')) as string;
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not read the old password: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not read the old password: %{public}s', messageOf(e));
       return '';
     }
     if (legacy.length === 0) {
@@ -539,9 +539,9 @@ export class ConfigManager {
       // where it was, which is a duplicate rather than a loss.
       await this.pref.delete(key);
       await this.pref.flush();
-      hilog.info(DOMAIN, TAG, 'moved a saved password into the encrypted store');
+      AppLog.i(TAG, 'moved a saved password into the encrypted store');
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not move the saved password: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not move the saved password: %{public}s', messageOf(e));
     }
     return legacy;
   }
@@ -575,7 +575,7 @@ export class ConfigManager {
         await this.pref.flush();
       }
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not clear the old password copy: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not clear the old password copy: %{public}s', messageOf(e));
     }
   }
 
@@ -621,7 +621,7 @@ export class ConfigManager {
       } catch (e) {
         // Once, not on every read: the failure is a property of the device, and retrying it on
         // each keystroke-length call would turn one broken open() into a storm of them.
-        hilog.error(DOMAIN, TAG, 'encrypted password store unavailable, using the regular one: %{public}s',
+        AppLog.e(TAG, 'encrypted password store unavailable, using the regular one: %{public}s',
           messageOf(e));
         this.pwdStoreFailed = true;
       }

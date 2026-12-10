@@ -3,8 +3,8 @@
  * Copyright (C) 2026 wenbin
  * SPDX-License-Identifier: AGPL-3.0
  */
+import { AppLog } from '../common/AppLog';
 import { http } from '@kit.NetworkKit';
-import { hilog } from '@kit.PerformanceAnalysisKit';
 import { ConfigManager, UserProfile } from './ConfigStorage';
 import {
   getApiServer, setLocalOption, getLocalOption, LOCAL_OPTION_ACCESS_TOKEN,
@@ -271,7 +271,7 @@ export async function login(
     // a generated value would look like a new device on every launch.
     uuid = getUuid();
   } catch (e) {
-    hilog.warn(DOMAIN, TAG, 'device identity unavailable: %{public}s', messageOf(e));
+    AppLog.w(TAG, 'device identity unavailable: %{public}s', messageOf(e));
   }
 
   // The two-step fields travel with the same credentials on the second call.
@@ -369,7 +369,7 @@ export async function login(
     // signing in again.
     const sync = await syncAddressBook();
     if (!sync.success) {
-      hilog.warn(DOMAIN, TAG, 'signed in but the address book did not load: %{public}s',
+      AppLog.w(TAG, 'signed in but the address book did not load: %{public}s',
         sync.message);
     }
 
@@ -379,7 +379,7 @@ export async function login(
     // only one: this block also catches a failed profile write, a preferences store that will not
     // open, and anything else after the request has already succeeded. Without a log line those
     // read identically to a network failure, and the reader goes looking at the wrong thing.
-    hilog.warn(DOMAIN, TAG, 'login failed for %{public}s: %{public}s', base, messageOf(e));
+    AppLog.w(TAG, 'login failed for %{public}s: %{public}s', base, messageOf(e));
     return {
       success: false,
       message: $r('app.string.account_cannot_connect', base)
@@ -399,7 +399,7 @@ export async function logout(): Promise<void> {
   try {
     setLocalOption(LOCAL_OPTION_ACCESS_TOKEN, '');
   } catch (e) {
-    hilog.warn(DOMAIN, TAG, 'could not clear the token: %{public}s', messageOf(e));
+    AppLog.w(TAG, 'could not clear the token: %{public}s', messageOf(e));
   }
   await ConfigManager.getInstance().clearUserProfile();
 }
@@ -446,12 +446,12 @@ export async function refreshCurrentUser(): Promise<UserProfile> {
     const reply = await post(`${base}/api/currentUser`, stored.token,
       await deviceIdentityPayload());
     if (!reply.ok) {
-      hilog.warn(DOMAIN, TAG, 'current user unavailable: %{public}s', errorOf(reply));
+      AppLog.w(TAG, 'current user unavailable: %{public}s', errorOf(reply));
       return stored;
     }
     const parsed = JSON.parse(reply.text) as CurrentUserReply;
     if (parsed.error) {
-      hilog.warn(DOMAIN, TAG, 'current user refused: %{public}s', String(parsed.error));
+      AppLog.w(TAG, 'current user refused: %{public}s', String(parsed.error));
       return stored;
     }
     // Fields the reply omits keep what is stored: an older server sends fewer of them, and
@@ -469,7 +469,7 @@ export async function refreshCurrentUser(): Promise<UserProfile> {
     await ConfigManager.getInstance().saveUserProfile(updated);
     return updated;
   } catch (e) {
-    hilog.warn(DOMAIN, TAG, 'current user refresh failed: %{public}s', messageOf(e));
+    AppLog.w(TAG, 'current user refresh failed: %{public}s', messageOf(e));
     return stored;
   }
 }
@@ -482,7 +482,7 @@ async function deviceIdentityPayload(): Promise<Record<string, string>> {
     id = await ConfigManager.getInstance().getMyId();
     uuid = getUuid();
   } catch (e) {
-    hilog.warn(DOMAIN, TAG, 'device identity unavailable: %{public}s', messageOf(e));
+    AppLog.w(TAG, 'device identity unavailable: %{public}s', messageOf(e));
   }
   const payload: Record<string, string> = {};
   payload['id'] = id;
@@ -524,7 +524,7 @@ export async function testApiServer(server: string): Promise<TestResult> {
     return { ok: false, message: $r('app.string.dialog_server_test_failed') };
   } catch (e) {
     // A refused connection, an unknown host, a TLS failure -- all the same answer to this question.
-    hilog.warn(DOMAIN, TAG, 'server test failed for %{public}s: %{public}s', base, messageOf(e));
+    AppLog.w(TAG, 'server test failed for %{public}s: %{public}s', base, messageOf(e));
     return { ok: false, message: $r('app.string.dialog_server_test_failed') };
   } finally {
     request.destroy();
@@ -595,12 +595,12 @@ export async function syncAddressBook(): Promise<SyncResult> {
     }
     // Counted before saving, so the log describes what was fetched even though the stored copy
     // omits empty fields on the way back out.
-    hilog.info(DOMAIN, TAG, 'address book synced: %{public}d books, %{public}d peers',
+    AppLog.i(TAG, 'address book synced: %{public}d books, %{public}d peers',
       entries.length, count);
     return { success: true, message: $r('app.string.account_book_synced'), peers: count };
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
-    hilog.warn(DOMAIN, TAG, 'address book sync failed: %{public}s', message);
+    AppLog.w(TAG, 'address book sync failed: %{public}s', message);
     return { success: false, message: message, peers: 0 };
   }
 }
@@ -632,7 +632,7 @@ async function fetchPaged<T>(url: string, token: string, ab?: string): Promise<T
       // so far -- which is right, a partial book beats none. But silently, a book that stops
       // halfway and one that is genuinely that small look the same, and that is the difference
       // between "the server returned junk" and "you have three devices".
-      hilog.warn(DOMAIN, TAG, 'page %{public}d of %{public}s is not JSON: %{public}s',
+      AppLog.w(TAG, 'page %{public}d of %{public}s is not JSON: %{public}s',
         page, url, messageOf(e));
       break;
     }
@@ -802,7 +802,7 @@ export async function deleteAddressBookPeers(guid: string, ids: string[]): Promi
   try {
     const reply = await send('/api/ab/peer/' + encodeURIComponent(guid), token, ids);
     if (!reply.ok) {
-      hilog.warn(DOMAIN, TAG, 'remove peers refused: %{public}s', errorOf(reply));
+      AppLog.w(TAG, 'remove peers refused: %{public}s', errorOf(reply));
       return { success: false, message: errorOf(reply) };
     }
     return { success: true, message: $r('app.string.ab_remove_done') };
@@ -810,7 +810,7 @@ export async function deleteAddressBookPeers(guid: string, ids: string[]): Promi
     // A thrown request is a network failure, which is ordinary here and must reach the user as a
     // failure rather than as a silent success.
     const message = e instanceof Error ? e.message : String(e);
-    hilog.warn(DOMAIN, TAG, 'remove peers failed: %{public}s', message);
+    AppLog.w(TAG, 'remove peers failed: %{public}s', message);
     return { success: false, message: message };
   }
 }

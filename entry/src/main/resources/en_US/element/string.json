@@ -369,7 +369,10 @@
     { "name": "settings_copy_diagnostics_done", "value": "Diagnostics copied" },
     { "name": "settings_report_issue", "value": "Report a problem" },
     { "name": "settings_report_issue_hint", "value": "Open the issue tracker in a browser" },
-    { "name": "settings_report_issue_failed", "value": "Could not open a browser" }
+    { "name": "settings_report_issue_failed", "value": "Could not open a browser" },
+    { "name": "settings_store_review", "value": "Rate in AppGallery" },
+    { "name": "settings_store_review_hint", "value": "Rate and comment in the store" },
+    { "name": "settings_store_review_failed", "value": "Could not open AppGallery" }
   ]
 }
 

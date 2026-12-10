@@ -3,7 +3,7 @@
  * Copyright (C) 2026 wenbin
  * SPDX-License-Identifier: AGPL-3.0
  */
-import { hilog } from '@kit.PerformanceAnalysisKit';
+import { AppLog } from '../common/AppLog';
 import { window, KeyboardAvoidMode } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { image } from '@kit.ImageKit';
@@ -1001,7 +1001,7 @@ export struct RemoteSessionPage {
     try {
       this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.OFFSET);
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not set the keyboard avoid mode: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not set the keyboard avoid mode: %{public}s', messageOf(e));
     }
     // A subscriber that drives the queue itself.
     //
@@ -1110,7 +1110,7 @@ export struct RemoteSessionPage {
       // The old session's events must not be mistaken for this attempt's.
       this.pollEvents();
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not reset the session: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not reset the session: %{public}s', messageOf(e));
     }
     this.firstFrame = false;
     this.statusReported = false;
@@ -1162,13 +1162,13 @@ export struct RemoteSessionPage {
       if (addErr.length > 0) {
         // The bridge's own text goes to the log rather than the control: it names internal
         // identifiers, and the log is where it can actually be read back.
-        hilog.error(DOMAIN, TAG, 'could not create the session: %{public}s', addErr);
+        AppLog.e(TAG, 'could not create the session: %{public}s', addErr);
         this.fail($r('app.string.session_error_create'));
         return;
       }
       const startErr = sessionStart(this.sessionId, this.rawTarget());
       if (startErr.length > 0) {
-        hilog.error(DOMAIN, TAG, 'could not start the connection: %{public}s', startErr);
+        AppLog.e(TAG, 'could not start the connection: %{public}s', startErr);
         this.fail($r('app.string.session_error_start'));
         return;
       }
@@ -1183,9 +1183,9 @@ export struct RemoteSessionPage {
       // and the option in the session's own settings still turns it off.
       ClipboardSync.getInstance().start();
       this.requestClipboardPermission();
-      hilog.info(DOMAIN, TAG, 'session %{public}s started', this.sessionId);
+      AppLog.i(TAG, 'session %{public}s started', this.sessionId);
     } catch (e) {
-      hilog.error(DOMAIN, TAG, 'could not begin the session: %{public}s', messageOf(e));
+      AppLog.e(TAG, 'could not begin the session: %{public}s', messageOf(e));
       this.fail($r('app.string.session_error_connect'));
     }
   }
@@ -1223,7 +1223,7 @@ export struct RemoteSessionPage {
       }
       this.chooseDisplayMode(mode);
     }).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not read the default fit: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not read the default fit: %{public}s', messageOf(e));
     });
 
     config.getSessionDefault(DEFAULT_POINTER_KEY).then((stored: string) => {
@@ -1232,7 +1232,7 @@ export struct RemoteSessionPage {
       }
       this.setPointerMode(stored === 'trackpad');
     }).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not read the default pointer mode: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not read the default pointer mode: %{public}s', messageOf(e));
     });
 
     for (const name of DEFAULT_TOGGLE_KEYS) {
@@ -1250,7 +1250,7 @@ export struct RemoteSessionPage {
           this.showQualityMonitor = true;
         }
       }).catch((e: Object) => {
-        hilog.warn(DOMAIN, TAG, 'could not read a session default: %{public}s', messageOf(e));
+        AppLog.w(TAG, 'could not read a session default: %{public}s', messageOf(e));
       });
     }
   }
@@ -1295,7 +1295,7 @@ export struct RemoteSessionPage {
         toggleOption(this.sessionId, OPTION_SHOW_REMOTE_CURSOR);
       }
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not switch the remote cursor: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not switch the remote cursor: %{public}s', messageOf(e));
     }
   }
 
@@ -1489,7 +1489,7 @@ export struct RemoteSessionPage {
       return;
     }
     ConfigManager.getInstance().savePeerPassword(id, password).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not store the peer password: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not store the peer password: %{public}s', messageOf(e));
     });
   }
 
@@ -1559,7 +1559,7 @@ export struct RemoteSessionPage {
       try {
         sessionSend2fa(this.sessionId, answer, this.promptTrustDevice);
       } catch (e) {
-        hilog.error(DOMAIN, TAG, 'could not send the second factor: %{public}s', messageOf(e));
+        AppLog.e(TAG, 'could not send the second factor: %{public}s', messageOf(e));
         this.fail($r('app.string.session_error_password'));
       }
       return;
@@ -1573,7 +1573,7 @@ export struct RemoteSessionPage {
     try {
       sessionLogin(this.sessionId, answer, true);
     } catch (e) {
-      hilog.error(DOMAIN, TAG, 'could not send the password: %{public}s', messageOf(e));
+      AppLog.e(TAG, 'could not send the password: %{public}s', messageOf(e));
       this.fail($r('app.string.session_error_password'));
     }
   }
@@ -1637,7 +1637,7 @@ export struct RemoteSessionPage {
     try {
       EventBus.getInstance().drainAs(EVENT_OWNER);
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'core events unavailable: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'core events unavailable: %{public}s', messageOf(e));
     }
   }
 
@@ -1734,7 +1734,7 @@ export struct RemoteSessionPage {
       this.tickChrome();
       this.remoteId = getLastRemoteId();
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'core state unavailable: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'core state unavailable: %{public}s', messageOf(e));
       this.fail($r('app.string.session_error_state'));
     }
   }
@@ -1969,7 +1969,7 @@ export struct RemoteSessionPage {
       input.text(text);
       this.showChrome();
     }).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not read the clipboard: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not read the clipboard: %{public}s', messageOf(e));
     });
   }
 
@@ -2050,7 +2050,7 @@ export struct RemoteSessionPage {
     try {
       colors = JSON.parse(evt.colors) as number[];
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'cursor colours were not readable');
+      AppLog.w(TAG, 'cursor colours were not readable');
       return;
     }
     if (colors.length < width * height * 4) {
@@ -2073,7 +2073,7 @@ export struct RemoteSessionPage {
         }
       }
       if (opaque === 0) {
-        hilog.warn(DOMAIN, TAG, 'cursor %{public}s has no opaque pixels', id);
+        AppLog.w(TAG, 'cursor %{public}s has no opaque pixels', id);
       }
       // The alpha is stated rather than left to a default: the peer sends straight (not
       // premultiplied) RGBA, and a bitmap read as premultiplied renders as a dark smear.
@@ -3306,7 +3306,7 @@ export struct RemoteSessionPage {
       try {
         this.getUIContext().getFocusController().requestFocus(KEYBOARD_FIELD_KEY);
       } catch (e) {
-        hilog.warn(DOMAIN, TAG, 'could not focus the keyboard field: %{public}s', messageOf(e));
+        AppLog.w(TAG, 'could not focus the keyboard field: %{public}s', messageOf(e));
       }
     }, KEYBOARD_FOCUS_DELAY_MS);
   }
@@ -3886,10 +3886,10 @@ export struct RemoteSessionPage {
     try {
       const context = getContext(this) as common.UIAbilityContext;
       ClipboardBridge.getInstance().requestPermission(context).catch((e: Object) => {
-        hilog.warn(DOMAIN, TAG, 'clipboard permission request failed: %{public}s', messageOf(e));
+        AppLog.w(TAG, 'clipboard permission request failed: %{public}s', messageOf(e));
       });
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'no context for the clipboard permission: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'no context for the clipboard permission: %{public}s', messageOf(e));
     }
   }
 
@@ -3902,10 +3902,10 @@ export struct RemoteSessionPage {
       window.getLastWindow(context).then((w: window.Window) => {
         w.setPreferredOrientation(window.Orientation.UNSPECIFIED);
       }).catch((e: Object) => {
-        hilog.warn(DOMAIN, TAG, 'could not release the orientation: %{public}s', messageOf(e));
+        AppLog.w(TAG, 'could not release the orientation: %{public}s', messageOf(e));
       });
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not reach the window: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not reach the window: %{public}s', messageOf(e));
     }
   }
 
@@ -3921,13 +3921,13 @@ export struct RemoteSessionPage {
       const context = getContext(this) as Context;
       window.getLastWindow(context).then((w: window.Window) => {
         w.setWindowKeepScreenOn(keep).catch((e: Object) => {
-          hilog.warn(DOMAIN, TAG, 'could not set keep-screen-on: %{public}s', messageOf(e));
+          AppLog.w(TAG, 'could not set keep-screen-on: %{public}s', messageOf(e));
         });
       }).catch((e: Object) => {
-        hilog.warn(DOMAIN, TAG, 'could not reach the window: %{public}s', messageOf(e));
+        AppLog.w(TAG, 'could not reach the window: %{public}s', messageOf(e));
       });
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not reach the window: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not reach the window: %{public}s', messageOf(e));
     }
   }
 
@@ -3939,10 +3939,10 @@ export struct RemoteSessionPage {
           ? window.Orientation.LANDSCAPE
           : window.Orientation.PORTRAIT);
       }).catch((e: Object) => {
-        hilog.warn(DOMAIN, TAG, 'could not set the orientation: %{public}s', messageOf(e));
+        AppLog.w(TAG, 'could not set the orientation: %{public}s', messageOf(e));
       });
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not reach the window: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not reach the window: %{public}s', messageOf(e));
     }
   }
 
@@ -3959,10 +3959,10 @@ export struct RemoteSessionPage {
         w.setSpecificSystemBarEnabled('status', !this.fullscreen);
         w.setSpecificSystemBarEnabled('navigationIndicator', !this.fullscreen);
       }).catch((e: Object) => {
-        hilog.warn(DOMAIN, TAG, 'could not change the system bars: %{public}s', messageOf(e));
+        AppLog.w(TAG, 'could not change the system bars: %{public}s', messageOf(e));
       });
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not reach the window: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not reach the window: %{public}s', messageOf(e));
     }
   }
 
@@ -4434,7 +4434,7 @@ export struct RemoteSessionPage {
             action: () => {
               ClipboardBridge.getInstance().setText(this.fingerprint).then((ok: boolean) => {
                 if (!ok) {
-                  hilog.warn(DOMAIN, TAG, 'could not copy the fingerprint');
+                  AppLog.w(TAG, 'could not copy the fingerprint');
                 }
               });
               this.closeSheet();

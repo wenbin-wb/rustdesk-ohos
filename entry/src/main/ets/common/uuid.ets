@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: AGPL-3.0
  */
 
+import { AppLog } from './AppLog';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
-import { hilog } from '@kit.PerformanceAnalysisKit';
 import { messageOf } from './errors';
 
 const DOMAIN = 0x0000;
@@ -37,7 +37,7 @@ export function newUuid(): string {
     filled = true;
   } catch (e) {
     // A device without the crypto framework still has to be able to start a session.
-    hilog.warn(DOMAIN, TAG, 'secure random unavailable, falling back: %{public}s', messageOf(e));
+    AppLog.w(TAG, 'secure random unavailable, falling back: %{public}s', messageOf(e));
   }
   if (!filled) {
     for (let i = 0; i < 16; i++) {

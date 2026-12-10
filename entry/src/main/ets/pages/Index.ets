@@ -15,6 +15,7 @@
  * See common/Breakpoint.ets for the thresholds and why they are width-based.
  */
 
+import { AppLog } from '../common/AppLog';
 import {
   HdsTabs, HdsTabsController, hdsMaterial, HdsListItemCard,
   HdsNavigation, HdsNavigationTitleMode, HdsNavigationMenuItemOptions,
@@ -23,7 +24,6 @@ import {
 } from '@kit.UIDesignKit';
 import { curves, CustomContentDialog, SymbolGlyphModifier } from '@kit.ArkUI';
 import { WindowInsets, windowInsets } from '../common/WindowInsets';
-import { hilog } from '@kit.PerformanceAnalysisKit';
 import { Breakpoint, observeBreakpoint, usesSideNavigation, pagePadding, maxContentWidth } from '../common/Breakpoint';
 import { RemoteTab } from '../components/RemoteTab';
 import { idKey, isConnectableId } from '../common/PeerId';
@@ -542,13 +542,13 @@ struct Index {
     // precisely the failure this app has hit before. Every other startup read is guarded the
     // same way.
     this.loadServerConfig().catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'server config unavailable: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'server config unavailable: %{public}s', messageOf(e));
     });
     this.loadUserProfile().catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'user profile unavailable: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'user profile unavailable: %{public}s', messageOf(e));
     });
     this.refreshAccount().catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'account refresh failed: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'account refresh failed: %{public}s', messageOf(e));
     });
   }
 
@@ -573,17 +573,17 @@ struct Index {
     try {
       this.userProfile = await refreshCurrentUser();
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'account refresh: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'account refresh: %{public}s', messageOf(e));
     }
     const result = await syncAddressBook();
     if (!result.success) {
-      hilog.warn(DOMAIN, TAG, 'address book refresh: %{public}s', result.message);
+      AppLog.w(TAG, 'address book refresh: %{public}s', result.message);
       if (result.unauthorized === true) {
         await this.handleExpiredSession();
       }
       return;
     }
-    hilog.info(DOMAIN, TAG, 'address book refreshed: %{public}d peers', result.peers);
+    AppLog.i(TAG, 'address book refreshed: %{public}d peers', result.peers);
     // The tabs read the stored book in their own aboutToAppear, which has already run by now, so
     // they are told to read it again.
     this.peersRevision += 1;
@@ -604,7 +604,7 @@ struct Index {
       // Already dealt with by an earlier call in this session.
       return;
     }
-    hilog.info(DOMAIN, TAG, 'the stored token was refused; signing out');
+    AppLog.i(TAG, 'the stored token was refused; signing out');
     await this.handleLogout();
     try {
       this.getUIContext().getPromptAction().showToast({
@@ -612,7 +612,7 @@ struct Index {
       });
     } catch (e) {
       // A toast that cannot be shown must not undo the sign-out.
-      hilog.warn(DOMAIN, TAG, 'could not report the expired session: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not report the expired session: %{public}s', messageOf(e));
     }
   }
 
@@ -708,7 +708,7 @@ struct Index {
         return fromCore;
       }
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'core option %{public}s unavailable: %{public}s', key,
+      AppLog.w(TAG, 'core option %{public}s unavailable: %{public}s', key,
         messageOf(e));
     }
     return (stored || '').trim();
@@ -726,7 +726,7 @@ struct Index {
     try {
       await this.loadServerConfig();
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not load the server configuration: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not load the server configuration: %{public}s', messageOf(e));
     }
     // Cleared per open: the previous visit's failure line and test result are about a configuration
     // the user may since have changed.
@@ -774,7 +774,7 @@ struct Index {
       this.serverTestMsg = result.message;
       this.serverHasTest = true;
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'server test threw: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'server test threw: %{public}s', messageOf(e));
       this.serverTestOk = false;
       this.serverTestMsg = $r('app.string.dialog_server_test_failed');
       this.serverHasTest = true;
@@ -825,7 +825,7 @@ struct Index {
       // The settings tab's own rows read the core once; see serverRevision.
       this.serverRevision += 1;
       this.loadServerConfig().catch((e: Object) => {
-        hilog.warn(DOMAIN, TAG, 'could not reload the server configuration: %{public}s', messageOf(e));
+        AppLog.w(TAG, 'could not reload the server configuration: %{public}s', messageOf(e));
       });
       this.serverSettingsDialogController.close();
       // Said out loud: the dialog closes on the save, and the only other trace is the subtitle under
@@ -834,7 +834,7 @@ struct Index {
         message: $r('app.string.settings_saved')
       });
     } catch (e) {
-      hilog.error(DOMAIN, TAG, 'could not save the server configuration: %{public}s', messageOf(e));
+      AppLog.e(TAG, 'could not save the server configuration: %{public}s', messageOf(e));
       this.serverStatusMsg = $r('app.string.settings_save_failed');
       this.serverHasStatus = true;
       // As above: the dialog is already closing, so the toast is what the user can still see.
@@ -1080,7 +1080,7 @@ struct Index {
         // profile, so the stored book stayed whatever it had been, and a user who signed out and
         // back in was shown an empty device list until the next launch fetched it.
         this.refreshAccount().catch((e: Object) => {
-          hilog.warn(DOMAIN, TAG, 'account refresh after sign-in failed: %{public}s', messageOf(e));
+          AppLog.w(TAG, 'account refresh after sign-in failed: %{public}s', messageOf(e));
         });
         this.loginDialogController.close();
         this.getUIContext().getPromptAction().showToast({
@@ -1101,7 +1101,7 @@ struct Index {
       }
       this.loginFail(res.message);
     } catch (e) {
-      hilog.error(DOMAIN, TAG, 'login failed: %{public}s', messageOf(e));
+      AppLog.e(TAG, 'login failed: %{public}s', messageOf(e));
       this.loginFail($r('app.string.account_sign_in_failed'));
     } finally {
       this.loginLoading = false;
@@ -1264,7 +1264,7 @@ struct Index {
     try {
       mine = getMyId();
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not read this device id: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not read this device id: %{public}s', messageOf(e));
       return true;
     }
     if (mine.length === 0 || idKey(mine) !== idKey(targetId)) {
@@ -1316,7 +1316,7 @@ struct Index {
         // Started from a tap handler, so nothing above catches it: an unhandled rejection here
         // would surface as a crash rather than as a failed action. Bookkeeping the peer is not
         // worth that, so report and carry on to the password step.
-        hilog.error(DOMAIN, TAG, 'could not record the peer: %{public}s', messageOf(e));
+        AppLog.e(TAG, 'could not record the peer: %{public}s', messageOf(e));
         this.openPasswordDialog(targetId);
       });
   }
@@ -1366,7 +1366,7 @@ struct Index {
     try {
       this.passwordDialogController.open();
     } catch (e) {
-      hilog.error(DOMAIN, TAG, 'could not open the password dialog: %{public}s', messageOf(e));
+      AppLog.e(TAG, 'could not open the password dialog: %{public}s', messageOf(e));
     }
   }
 
@@ -1520,7 +1520,7 @@ struct Index {
       }
       this.openPasswordDialog(targetId);
     }).catch((e: Object) => {
-      hilog.error(DOMAIN, TAG, 'could not read the saved password: %{public}s', messageOf(e));
+      AppLog.e(TAG, 'could not read the saved password: %{public}s', messageOf(e));
       this.openPasswordDialog(targetId);
     });
   }
@@ -1575,7 +1575,7 @@ struct Index {
     if (!remember) {
       const rawId = this.connectedTargetId.replace(/\s+/g, '');
       ConfigManager.getInstance().removePeerPassword(rawId).catch((e: Object) => {
-        hilog.warn(DOMAIN, TAG, 'could not forget the peer password: %{public}s', messageOf(e));
+        AppLog.w(TAG, 'could not forget the peer password: %{public}s', messageOf(e));
       });
     }
     if (this.pendingAction === ACTION_FILE_TRANSFER) {
@@ -1600,7 +1600,7 @@ struct Index {
     try {
       await accountLogout();
     } catch (e) {
-      hilog.error(DOMAIN, TAG, 'logout failed: %{public}s', messageOf(e));
+      AppLog.e(TAG, 'logout failed: %{public}s', messageOf(e));
     }
     // Clear the UI state regardless: leaving the profile on screen after the user asked to sign
     // out would contradict the action they took.
@@ -1643,7 +1643,7 @@ struct Index {
             // The session that just ended is the strongest evidence of a recent device, and by
             // now the settings store is open; see noteRecentPeer.
             this.noteRecentPeer(idKey(this.connectedTargetId)).catch((e: Object) => {
-              hilog.warn(DOMAIN, TAG, 'could not record the recent device: %{public}s', messageOf(e));
+              AppLog.w(TAG, 'could not record the recent device: %{public}s', messageOf(e));
             });
           },
           onFileTransfer: () => {

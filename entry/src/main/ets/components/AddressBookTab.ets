@@ -3,10 +3,10 @@
  * Copyright (C) 2026 wenbin
  * SPDX-License-Identifier: AGPL-3.0
  */
+import { AppLog } from '../common/AppLog';
 import { AccessibilitySelectedType, Chip, ChipGroup, ChipSize,
   CustomContentDialog, SymbolGlyphModifier, promptAction } from '@kit.ArkUI';
 import { HdsListItem, HdsSwipeActionOptions, SwipeIconConfigurations } from '@kit.UIDesignKit';
-import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
   loadAddressBook, loadFavouritePeerIds, loadStoredPeers, queryOnlines,
   removePeer, storeFavouritePeerIds, forgetPeerPassword,
@@ -354,17 +354,17 @@ export struct AddressBookTab {
         this.tagFilter = [];
       }
     } catch (e) {
-      hilog.error(DOMAIN, TAG, 'address book unreadable: %{public}s', messageOf(e));
+      AppLog.e(TAG, 'address book unreadable: %{public}s', messageOf(e));
     }
     try {
       this.favourites = favouritesOf(book);
     } catch (e) {
-      hilog.error(DOMAIN, TAG, 'favourites unreadable: %{public}s', messageOf(e));
+      AppLog.e(TAG, 'favourites unreadable: %{public}s', messageOf(e));
     }
     try {
       this.recent = recentOf(book);
     } catch (e) {
-      hilog.error(DOMAIN, TAG, 'recent peers unreadable: %{public}s', messageOf(e));
+      AppLog.e(TAG, 'recent peers unreadable: %{public}s', messageOf(e));
     }
     this.askWhoIsOnline();
   }
@@ -385,7 +385,7 @@ export struct AddressBookTab {
     } catch (e) {
       // Presence is best effort: the list is usable without it, and an error here would be noise
       // on a device that is simply offline.
-      hilog.debug(DOMAIN, TAG, 'online query skipped: %{public}s', messageOf(e));
+      AppLog.d(TAG, 'online query skipped: %{public}s', messageOf(e));
     }
   }
 
@@ -430,7 +430,7 @@ export struct AddressBookTab {
       // an answer names only the ids that were asked about, so it must never clear the rest.
       presence().apply(splitIds(parsed.onlines), splitIds(parsed.offlines));
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not read presence: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not read presence: %{public}s', messageOf(e));
     }
     return false;
   }
@@ -528,7 +528,7 @@ export struct AddressBookTab {
     try {
       this.editValue = readNote(peer.id);
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not read the note: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not read the note: %{public}s', messageOf(e));
     }
     this.showEditDialog();
   }
@@ -607,7 +607,7 @@ export struct AddressBookTab {
       promptAction.showToast({ message: $r('app.string.address_book_saved') });
       this.reload();
     } catch (e) {
-      hilog.error(DOMAIN, TAG, 'could not save: %{public}s', messageOf(e));
+      AppLog.e(TAG, 'could not save: %{public}s', messageOf(e));
       promptAction.showToast({ message: $r('app.string.address_book_save_failed') });
     }
   }
@@ -1319,13 +1319,13 @@ export struct AddressBookTab {
     try {
       removePeer(id);
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not clear the local peer record: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not clear the local peer record: %{public}s', messageOf(e));
     }
     // And the password, which lives in a second place: the app's own preferences key, the one a
     // session sends. Removing only the core's record left that behind, so reconnecting to the same
     // id skipped the password prompt for a device the user had just deleted.
     ConfigManager.getInstance().removePeerPassword(id).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not clear the saved password: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not clear the saved password: %{public}s', messageOf(e));
     });
     try {
       const favourites = loadFavouritePeerIds().map((fav: string) => idKey(fav));
@@ -1333,7 +1333,7 @@ export struct AddressBookTab {
         storeFavouritePeerIds(favourites.filter((fav: string) => fav !== id));
       }
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not clear the favourite mark: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not clear the favourite mark: %{public}s', messageOf(e));
     }
 
     const entry = this.bookEntryOf(id);
@@ -1372,13 +1372,13 @@ export struct AddressBookTab {
     try {
       forgetPeerPassword(id);
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not clear the core password: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not clear the core password: %{public}s', messageOf(e));
     }
     ConfigManager.getInstance().removePeerPassword(id).then(() => {
       promptAction.showToast({ message: $r('app.string.peer_password_forgotten') });
       this.reload();
     }).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not clear the saved password: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not clear the saved password: %{public}s', messageOf(e));
     });
   }
 

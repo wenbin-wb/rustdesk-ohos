@@ -3,8 +3,8 @@
  * Copyright (C) 2026 wenbin
  * SPDX-License-Identifier: AGPL-3.0
  */
+import { AppLog } from '../common/AppLog';
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
-import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
 import { resourceManager } from '@kit.LocalizationKit';
 import { ConfigManager, ThemeChoice } from './ConfigStorage';
@@ -31,7 +31,7 @@ export function applyTheme(context: common.Context, choice: number): void {
   try {
     const application = context.getApplicationContext();
     if (application === undefined) {
-      hilog.warn(DOMAIN, TAG, 'no application context; the theme is unchanged');
+      AppLog.w(TAG, 'no application context; the theme is unchanged');
       return;
     }
     let mode: ConfigurationConstant.ColorMode = ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET;
@@ -48,7 +48,7 @@ export function applyTheme(context: common.Context, choice: number): void {
   } catch (e) {
     // Presentation only. A launch must not fail because the theme could not be set, and the app
     // still draws correctly in whatever the system chose.
-    hilog.error(DOMAIN, TAG, 'could not set the colour mode: %{public}s', messageOf(e));
+    AppLog.e(TAG, 'could not set the colour mode: %{public}s', messageOf(e));
   }
 }
 
@@ -72,10 +72,10 @@ export function applySystemBarIcons(context: common.Context): void {
         navigationBarContentColor: icons
       });
     }).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not set the bar icons: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not set the bar icons: %{public}s', messageOf(e));
     });
   } catch (e) {
-    hilog.warn(DOMAIN, TAG, 'could not read the colour mode: %{public}s', messageOf(e));
+    AppLog.w(TAG, 'could not read the colour mode: %{public}s', messageOf(e));
   }
 }
 

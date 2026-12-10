@@ -369,7 +369,10 @@
     { "name": "settings_copy_diagnostics_done", "value": "诊断信息已复制" },
     { "name": "settings_report_issue", "value": "反馈问题" },
     { "name": "settings_report_issue_hint", "value": "在浏览器打开问题跟踪" },
-    { "name": "settings_report_issue_failed", "value": "无法打开浏览器" }
+    { "name": "settings_report_issue_failed", "value": "无法打开浏览器" },
+    { "name": "settings_store_review", "value": "应用市场评价" },
+    { "name": "settings_store_review_hint", "value": "去应用市场打分与评论" },
+    { "name": "settings_store_review_failed", "value": "无法打开应用市场" }
   ]
 }
 

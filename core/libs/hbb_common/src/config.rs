@@ -841,6 +841,9 @@ impl Config {
             std::fs::create_dir_all(&path).ok();
             return path;
         }
+        // No HarmonyOS branch here: a HarmonyOS build has target_os = "linux" as well, so the arm
+        // above already answers with <home>/.local/share/logs/<app>, which is inside the sandbox and
+        // therefore readable by the diagnostics export. Adding one below would be unreachable code.
         if let Some(path) = Self::path("").parent() {
             let mut path: PathBuf = path.into();
             path.push("log");

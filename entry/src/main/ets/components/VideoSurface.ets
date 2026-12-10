@@ -3,7 +3,7 @@
  * Copyright (C) 2026 wenbin
  * SPDX-License-Identifier: AGPL-3.0
  */
-import { hilog } from '@kit.PerformanceAnalysisKit';
+import { AppLog } from '../common/AppLog';
 import { videoAttachAndStart, videoDetach, DisplaySize, debugLog,
   DISPLAY_FIT } from '../platform/RustDeskBridge';
 import { RemoteInput, RemoteButton, Modifiers, noModifiers, DesktopRect, desktopRect, desktopScale,
@@ -469,7 +469,7 @@ export struct VideoSurface {
     }
     const err = videoAttachAndStart(surfaceId, this.sessionId, this.display);
     if (err.length > 0) {
-      hilog.warn(DOMAIN, TAG, 'could not start video: %{public}s', err);
+      AppLog.w(TAG, 'could not start video: %{public}s', err);
       this.onError(err);
       return;
     }
@@ -483,7 +483,7 @@ export struct VideoSurface {
       this.peerDisplay = size;
       this.onDisplaySize(size.width, size.height);
     }
-    hilog.info(DOMAIN, TAG, 'video attached for session %{public}s', this.sessionId);
+    AppLog.i(TAG, 'video attached for session %{public}s', this.sessionId);
   }
 
   /** Called by the page once the session exists, so the surface can be bound then. */

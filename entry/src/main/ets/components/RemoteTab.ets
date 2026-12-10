@@ -12,11 +12,11 @@
  */
 
 
+import { AppLog } from '../common/AppLog';
 import { PeerCard } from './PeerCard';
 import { ChipGroup, ChipGroupItemOptions, CustomContentDialog, promptAction } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { scanBarcode, scanCore } from '@kit.ScanKit';
-import { hilog } from '@kit.PerformanceAnalysisKit';
 import { getMyId, LanPeer, getLanPeerList } from '../platform/RustDeskBridge';
 import { ConfigManager, StoredPeer } from '../platform/ConfigStorage';
 import {
@@ -265,7 +265,7 @@ export struct RemoteTab {
     } catch (e) {
       // Presence is an addition to the list, not a requirement: a failure here leaves the rows
       // without a dot rather than breaking the page.
-      hilog.warn(DOMAIN, TAG, 'presence query failed: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'presence query failed: %{public}s', messageOf(e));
     }
   }
 
@@ -296,7 +296,7 @@ export struct RemoteTab {
       // state was never written. See common/Presence.ets.
       presence().apply(splitIds(parsed.onlines), splitIds(parsed.offlines));
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not read presence: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not read presence: %{public}s', messageOf(e));
     }
     return false;
   }
@@ -305,7 +305,7 @@ export struct RemoteTab {
     try {
       this.lanPeers = getLanPeerList();
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not read LAN peers: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not read LAN peers: %{public}s', messageOf(e));
     }
   }
 
@@ -351,7 +351,7 @@ export struct RemoteTab {
     try {
       this.myId = getMyId();
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'device identity unavailable: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'device identity unavailable: %{public}s', messageOf(e));
       this.myId = '';
     }
     // The core answers this correctly only once it has finished starting, and it is read from
@@ -399,7 +399,7 @@ export struct RemoteTab {
     } catch (e) {
       // Reached from build(), so a missing resource must leave a nameless choice rather than take
       // the tab down with it.
-      hilog.warn(DOMAIN, TAG, 'could not read a resource label: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not read a resource label: %{public}s', messageOf(e));
       return '';
     }
   }
@@ -505,7 +505,7 @@ export struct RemoteTab {
     ConfigManager.getInstance().homeHintShown().then((seen: boolean) => {
       this.hintVisible = !seen;
     }).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not read the hint flag: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not read the hint flag: %{public}s', messageOf(e));
     });
   }
 
@@ -513,7 +513,7 @@ export struct RemoteTab {
   private dismissHint(): void {
     this.hintVisible = false;
     ConfigManager.getInstance().markHomeHintShown().catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not store the hint flag: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not store the hint flag: %{public}s', messageOf(e));
     });
   }
 
@@ -529,7 +529,7 @@ export struct RemoteTab {
       this.askWhoIsOnline();
       this.peersLoaded = true;
     }).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not load recent peers: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not load recent peers: %{public}s', messageOf(e));
       // Marked loaded anyway: a store that will not open leaves a list that will not fill, and a
       // spinner that never stops is worse than the empty state it replaced.
       this.peersLoaded = true;
@@ -541,7 +541,7 @@ export struct RemoteTab {
     try {
       return loadAddressBook();
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'address book unreadable: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'address book unreadable: %{public}s', messageOf(e));
       return {};
     }
   }
@@ -634,11 +634,11 @@ export struct RemoteTab {
       }).catch((e: Object) => {
         this.scanning = false;
         // A cancelled scan lands here too, which is not an error worth reporting.
-        hilog.info(DOMAIN, TAG, 'scan finished without a result: %{public}s', messageOf(e));
+        AppLog.i(TAG, 'scan finished without a result: %{public}s', messageOf(e));
       });
     } catch (e) {
       this.scanning = false;
-      hilog.warn(DOMAIN, TAG, 'no scanner on this device: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'no scanner on this device: %{public}s', messageOf(e));
     }
   }
 
@@ -1066,12 +1066,12 @@ export struct RemoteTab {
             // the password prompt -- for a device the user just removed.
             removePeer(id);
             ConfigManager.getInstance().removePeerPassword(id).catch((e: Object) => {
-              hilog.warn(DOMAIN, TAG, 'could not clear the saved password: %{public}s', messageOf(e));
+              AppLog.w(TAG, 'could not clear the saved password: %{public}s', messageOf(e));
             });
             this.recentDevices = this.recentDevices.filter(
               (d: StoredPeer): boolean => idKey(d.id) !== id);
           } catch (e) {
-            hilog.warn(DOMAIN, TAG, 'could not remove the peer: %{public}s', messageOf(e));
+            AppLog.w(TAG, 'could not remove the peer: %{public}s', messageOf(e));
             return;
           }
           this.onPeerRemoved();
@@ -1089,7 +1089,7 @@ export struct RemoteTab {
     try {
       forgetPeerPassword(id);
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not clear the core password: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not clear the core password: %{public}s', messageOf(e));
     }
     ConfigManager.getInstance().removePeerPassword(id).then(() => {
       this.recentDevices = this.withCoreDetails(this.recentDevices);
@@ -1097,7 +1097,7 @@ export struct RemoteTab {
       // miss on a list, and a "nothing happened" reading invites a second tap.
       promptAction.showToast({ message: $r('app.string.peer_password_forgotten') });
     }).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not forget the password: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not forget the password: %{public}s', messageOf(e));
     });
   }
 
@@ -1129,7 +1129,7 @@ export struct RemoteTab {
     try {
       initial = readNote(id);
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not read the note: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not read the note: %{public}s', messageOf(e));
     }
     this.openTextDialog($r('app.string.peer_note'), initial,
       $r('app.string.peer_note_hint'), true, id);
@@ -1206,7 +1206,7 @@ export struct RemoteTab {
       }
       this.loadPeers();
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not save: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not save: %{public}s', messageOf(e));
     }
   }
 
@@ -1304,7 +1304,7 @@ export struct RemoteTab {
             this.recentDevices = [];
             promptAction.showToast({ message: $r('app.string.peers_recent_cleared') });
           }).catch((e: Object) => {
-            hilog.warn(DOMAIN, TAG, 'could not clear the recent list: %{public}s', messageOf(e));
+            AppLog.w(TAG, 'could not clear the recent list: %{public}s', messageOf(e));
           });
         }
       },

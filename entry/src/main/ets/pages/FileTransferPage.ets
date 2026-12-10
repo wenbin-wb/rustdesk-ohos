@@ -3,7 +3,7 @@
  * Copyright (C) 2026 wenbin
  * SPDX-License-Identifier: AGPL-3.0
  */
-import { hilog } from '@kit.PerformanceAnalysisKit';
+import { AppLog } from '../common/AppLog';
 import { CapsuleSegmentButtonV2, SegmentButtonV2Items } from '@kit.ArkUI';
 import { ColorMetrics, LengthMetrics } from '@kit.ArkUI';
 import { ActionBarButton, ActionBarStyle, HdsActionBar } from '@kit.UIDesignKit';
@@ -238,7 +238,7 @@ export struct FileTransferPage {
     try {
       const err = addFileTransferSession(this.sessionId, this.targetId, this.password);
       if (err.length > 0) {
-        hilog.error(DOMAIN, TAG, 'could not open the transfer: %{public}s', err);
+        AppLog.e(TAG, 'could not open the transfer: %{public}s', err);
         this.fail($r('app.string.files_error_open'));
         return;
       }
@@ -246,7 +246,7 @@ export struct FileTransferPage {
       // the page waited for a peer that had never been dialled -- it could never come up.
       const startErr = sessionStart(this.sessionId, this.targetId);
       if (startErr.length > 0) {
-        hilog.error(DOMAIN, TAG, 'could not start the transfer: %{public}s', startErr);
+        AppLog.e(TAG, 'could not start the transfer: %{public}s', startErr);
         this.fail($r('app.string.files_error_open'));
         return;
       }
@@ -261,7 +261,7 @@ export struct FileTransferPage {
       // would either fail or open the wrong place.
       this.status = $r('app.string.files_status_loading');
     } catch (e) {
-      hilog.error(DOMAIN, TAG, 'could not open the transfer: %{public}s', messageOf(e));
+      AppLog.e(TAG, 'could not open the transfer: %{public}s', messageOf(e));
       this.fail($r('app.string.files_error_open'));
     }
   }
@@ -314,7 +314,7 @@ export struct FileTransferPage {
       return;
     }
     ConfigManager.getInstance().savePeerPassword(id, password).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not store the peer password: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not store the peer password: %{public}s', messageOf(e));
     });
   }
 
@@ -508,7 +508,7 @@ export struct FileTransferPage {
       }
       return parsed;
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'a listing could not be read');
+      AppLog.w(TAG, 'a listing could not be read');
       return null;
     }
   }
@@ -790,7 +790,7 @@ export struct FileTransferPage {
       const context = getContext(this) as common.UIAbilityContext;
       uris = await new FilePickerBridge(context).pickFiles();
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'file picker unavailable: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'file picker unavailable: %{public}s', messageOf(e));
       this.fail($r('app.string.files_pick_failed'));
       return;
     }

@@ -3,9 +3,9 @@
  * Copyright (C) 2026 wenbin
  * SPDX-License-Identifier: AGPL-3.0
  */
+import { AppLog } from '../common/AppLog';
 import { UIAbility, AbilityConstant, Want } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
-import { hilog } from '@kit.PerformanceAnalysisKit';
 import { ClipboardBridge } from '../platform/ClipboardBridge';
 import { FilePickerBridge } from '../platform/FilePickerBridge';
 import { ScreenCaptureBridge } from '../platform/ScreenCaptureBridge';
@@ -13,6 +13,8 @@ import { ConfigManager } from '../platform/ConfigStorage';
 import { initCore, getLastError } from '../platform/RustDeskBridge';
 import { applyStoredTheme, applySystemBarIcons } from '../platform/ThemeService';
 import { messageOf } from '../common/errors';
+import { installLog } from '../common/AppLog';
+import { writeReportSnapshot } from '../platform/DiagnosticsReport';
 import {
   KEYBOARD_INSET_KEY, NAV_INDICATOR_INSET_KEY, STATUS_BAR_INSET_KEY, windowInsets
 } from '../common/WindowInsets';
@@ -35,10 +37,18 @@ export default class EntryAbility extends UIAbility {
   private screenCaptureBridge: ScreenCaptureBridge | null = null;
 
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    // Before the core starts, so that the first line it logs is already going to a file a user can
+    // send. Everything this app logs goes through AppLog, which writes hilog and this file.
+    installLog(this.context);
     // Start the core first. Until it has a data directory it cannot persist anything, which
     // is why the device id used to change on every launch and why saved options were not
     // found on the next run. Everything below depends on a started core.
     this.startCore();
+    // A diagnostics snapshot, once the core has had time to answer for its versions. Written to the
+    // log directory, so support can be given one file; failures here are logged, never shown.
+    setTimeout(() => {
+      writeReportSnapshot();
+    }, 4000);
 
     // Nothing ever opened the preferences store, so every read came back empty and every
     // save returned early -- which is why a self-hosted server appeared to save and then
@@ -64,10 +74,10 @@ export default class EntryAbility extends UIAbility {
       initCore(dir, name);
       const err = getLastError();
       if (err.length > 0) {
-        hilog.warn(DOMAIN, TAG, 'core reported an error after init: %{public}s', err);
+        AppLog.w(TAG, 'core reported an error after init: %{public}s', err);
       }
     } catch (e) {
-      hilog.error(DOMAIN, TAG, 'core init failed: %{public}s', messageOf(e));
+      AppLog.e(TAG, 'core init failed: %{public}s', messageOf(e));
     }
   }
 
@@ -81,7 +91,7 @@ export default class EntryAbility extends UIAbility {
     // theme is still an app, and one that shows nothing is not.
     applyStoredTheme(this.context)
       .catch((e: Object) => {
-        hilog.warn(DOMAIN, TAG, 'could not restore the theme: %{public}s', messageOf(e));
+        AppLog.w(TAG, 'could not restore the theme: %{public}s', messageOf(e));
       })
       .then(() => {
         windowStage.loadContent('pages/Index', (err) => {
@@ -96,7 +106,7 @@ export default class EntryAbility extends UIAbility {
           // and idempotent, so it is made on both sides of the UI being created rather than
           // guessing which side the framework honours.
           applyStoredTheme(this.context).catch((e: Object) => {
-            hilog.warn(DOMAIN, TAG, 'could not reapply the theme: %{public}s', messageOf(e));
+            AppLog.w(TAG, 'could not reapply the theme: %{public}s', messageOf(e));
           });
         });
       });
@@ -152,7 +162,7 @@ export default class EntryAbility extends UIAbility {
         this.writeInset(KEYBOARD_INSET_KEY, height);
       });
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'immersive window setup skipped: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'immersive window setup skipped: %{public}s', messageOf(e));
     }
   }
 
@@ -176,7 +186,7 @@ export default class EntryAbility extends UIAbility {
         : area.bottomRect.height;
       this.writeInset(key, height);
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'avoid area unavailable: %{public}s', key);
+      AppLog.w(TAG, 'avoid area unavailable: %{public}s', key);
       // Explicit 0 rather than leaving the previous value: "no inset" is self-consistent.
       this.writeInset(key, 0);
     }

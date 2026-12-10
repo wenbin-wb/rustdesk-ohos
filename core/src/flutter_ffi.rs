@@ -95,6 +95,9 @@ fn initialize(app_dir: &str, custom_client_config: &str) {
         // the RUST_LOG environment variable when a device needs a detailed trace.
         hbb_common::init_log_with_filter(
             false,
+            // Not empty: flexi_logger names the file after the program, which is empty here, and an
+            // empty directory with an empty name fails to start -- the core then logs nothing at all.
+            // The diagnostics export finds this subdirectory by searching for the newest .log.
             "flutter_ffi",
             "info,reqwest=warn,rustls=warn,webrtc-sctp=warn,webrtc=warn,webrtc_ice::agent::agent_internal=error,webrtc::peer_connection=error",
         );

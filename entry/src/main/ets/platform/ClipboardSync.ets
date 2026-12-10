@@ -3,7 +3,7 @@
  * Copyright (C) 2026 wenbin
  * SPDX-License-Identifier: AGPL-3.0
  */
-import { hilog } from '@kit.PerformanceAnalysisKit';
+import { AppLog } from '../common/AppLog';
 import { ClipboardBridge } from './ClipboardBridge';
 import { clipboardTakePending, clipboardSend } from './RustDeskBridge';
 import { messageOf } from '../common/errors';
@@ -87,7 +87,7 @@ export class ClipboardSync {
       this.lastLocal = text;
       this.seeded = true;
     }).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not read the pasteboard: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not read the pasteboard: %{public}s', messageOf(e));
       // Treat whatever is there as already known, so sync proceeds without pushing it.
       this.lastLocal = '';
       this.seeded = true;
@@ -95,7 +95,7 @@ export class ClipboardSync {
     this.timerId = setInterval(() => {
       this.tick();
     }, POLL_INTERVAL_MS);
-    hilog.info(DOMAIN, TAG, 'clipboard sync started');
+    AppLog.i(TAG, 'clipboard sync started');
   }
 
   /** Stop syncing. Safe to call when not running. */
@@ -108,7 +108,7 @@ export class ClipboardSync {
     this.seeded = false;
     this.lastLocal = '';
     this.lastRemote = '';
-    hilog.info(DOMAIN, TAG, 'clipboard sync stopped');
+    AppLog.i(TAG, 'clipboard sync stopped');
   }
 
   public isRunning(): boolean {
@@ -134,7 +134,7 @@ export class ClipboardSync {
     try {
       pulled = this.pullFromPeer();
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'clipboard pull failed: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'clipboard pull failed: %{public}s', messageOf(e));
     }
     if (pulled) {
       return;
@@ -142,7 +142,7 @@ export class ClipboardSync {
     try {
       this.pushToPeer();
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'clipboard push failed: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'clipboard push failed: %{public}s', messageOf(e));
     }
   }
 
@@ -166,7 +166,7 @@ export class ClipboardSync {
         return;
       }
       if (!ok) {
-        hilog.warn(DOMAIN, TAG, 'could not write the peer clipboard to the pasteboard');
+        AppLog.w(TAG, 'could not write the peer clipboard to the pasteboard');
       }
     });
     return true;
@@ -212,7 +212,7 @@ export class ClipboardSync {
       const err = clipboardSend(text);
       if (err.length > 0) {
         // No session is the ordinary case while connecting, so this is not reported as a fault.
-        hilog.debug(DOMAIN, TAG, 'clipboard not sent: %{public}s', err);
+        AppLog.d(TAG, 'clipboard not sent: %{public}s', err);
       }
     });
   }

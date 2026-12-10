@@ -20,6 +20,7 @@
  * a row that opens nothing, or a switch that changes nothing, is worse than an absent one.
  */
 
+import { AppLog } from '../common/AppLog';
 import { ConfigManager, ServerConfig, ThemeChoice, UserProfile } from '../platform/ConfigStorage';
 import { buildDiagnosticReport, saveDiagnosticReport } from '../platform/DiagnosticsReport';
 import { ClipboardBridge } from '../platform/ClipboardBridge';
@@ -28,10 +29,9 @@ import {
   getUserDefaultOption, setUserDefaultOption,
   QUALITY_BEST, QUALITY_BALANCED, QUALITY_LOW, QUALITY_CUSTOM
 } from '../platform/RustDeskBridge';
-import { common } from '@kit.AbilityKit';
+import { common, Want } from '@kit.AbilityKit';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { promptAction } from '@kit.ArkUI';
-import { hilog } from '@kit.PerformanceAnalysisKit';
 import { applyTheme } from '../platform/ThemeService';
 import { messageOf } from '../common/errors';
 import { formatId } from '../common/PeerId';
@@ -221,7 +221,7 @@ export struct SettingsTab {
       this.apiServer = getApiServer();
       this.myId = getMyId();
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'core versions unavailable: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'core versions unavailable: %{public}s', messageOf(e));
     }
 
     // Read from the core's own option store, not from a preference of this page: these are the
@@ -232,7 +232,7 @@ export struct SettingsTab {
       this.clipboardOff = isOptionOn(getUserDefaultOption(OPTION_DISABLE_CLIPBOARD));
       this.lockAfterEnd = isOptionOn(getUserDefaultOption(OPTION_LOCK_AFTER_SESSION_END));
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'session preferences unavailable: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'session preferences unavailable: %{public}s', messageOf(e));
     }
   }
 
@@ -245,7 +245,7 @@ export struct SettingsTab {
       this.themeChoice = stored;
       this.valuesRevision++;
     }).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not read the theme choice: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not read the theme choice: %{public}s', messageOf(e));
     });
 
     try {
@@ -254,7 +254,7 @@ export struct SettingsTab {
         this.imageQuality = quality;
       }
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'quality preference unavailable: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'quality preference unavailable: %{public}s', messageOf(e));
     }
 
     const config = ConfigManager.getInstance();
@@ -262,38 +262,38 @@ export struct SettingsTab {
       this.defaultDisplay = stored;
       this.valuesRevision++;
     }).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not read the default display mode: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not read the default display mode: %{public}s', messageOf(e));
     });
     config.getSessionDefault(DEFAULT_POINTER_KEY).then((stored: string) => {
       this.defaultPointer = stored;
       this.valuesRevision++;
     }).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not read the default pointer mode: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not read the default pointer mode: %{public}s', messageOf(e));
     });
     config.getSessionDefault(DEFAULT_MONITOR_KEY).then((stored: string) => {
       this.defaultMonitor = stored === '1';
       this.valuesRevision++;
     }).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not read the default monitor setting: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not read the default monitor setting: %{public}s', messageOf(e));
     });
     config.getSessionDefault(DEFAULT_TOGGLE_CURSOR).then((stored: string) => {
       this.defaultRemoteCursor = stored === '1';
       this.valuesRevision++;
     }).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not read the default cursor setting: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not read the default cursor setting: %{public}s', messageOf(e));
     });
     config.getSessionDefault(DEFAULT_TOGGLE_ZOOM_CURSOR).then((stored: string) => {
       this.defaultZoomCursor = stored === '1';
       this.valuesRevision++;
     }).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not read the default zoom-cursor setting: %{public}s',
+      AppLog.w(TAG, 'could not read the default zoom-cursor setting: %{public}s',
         messageOf(e));
     });
     config.getSessionDefault(DEFAULT_TOGGLE_MUTE).then((stored: string) => {
       this.defaultMute = stored === '1';
       this.valuesRevision++;
     }).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not read the default audio setting: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not read the default audio setting: %{public}s', messageOf(e));
     });
   }
 
@@ -466,6 +466,11 @@ export struct SettingsTab {
           this.infoRow($r('app.string.settings_copy_diagnostics'),
             $r('app.string.settings_copy_diagnostics_hint'),
             () => { this.copyDiagnostics(); })
+        }
+        ListItem() {
+          this.infoRow($r('app.string.settings_store_review'),
+            $r('app.string.settings_store_review_hint'),
+            () => { this.openStoreReview(); })
         }
         ListItem() {
           this.infoRow($r('app.string.settings_report_issue'),
@@ -726,7 +731,7 @@ export struct SettingsTab {
       setUserDefaultOption(OPTION_IMAGE_QUALITY, value);
       this.imageQuality = getUserDefaultOption(OPTION_IMAGE_QUALITY);
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not store the quality: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not store the quality: %{public}s', messageOf(e));
       promptAction.showToast({ message: $r('app.string.settings_save_failed') });
     }
     this.sheetOpen = false;
@@ -875,7 +880,7 @@ export struct SettingsTab {
   /** Store one session-toggle default, and say so if the store refuses it. */
   private saveDefaultToggle(key: string, on: boolean): void {
     ConfigManager.getInstance().setSessionDefault(key, on ? '1' : '0').catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not store the default %{public}s: %{public}s', key,
+      AppLog.w(TAG, 'could not store the default %{public}s: %{public}s', key,
         messageOf(e));
     });
   }
@@ -885,7 +890,7 @@ export struct SettingsTab {
     this.valuesRevision++;
     this.sheetOpen = false;
     ConfigManager.getInstance().setSessionDefault(DEFAULT_DISPLAY_KEY, value).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not store the default display mode: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not store the default display mode: %{public}s', messageOf(e));
     });
   }
 
@@ -894,7 +899,7 @@ export struct SettingsTab {
     this.valuesRevision++;
     this.sheetOpen = false;
     ConfigManager.getInstance().setSessionDefault(DEFAULT_POINTER_KEY, value).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not store the default pointer mode: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not store the default pointer mode: %{public}s', messageOf(e));
     });
   }
 
@@ -1002,7 +1007,7 @@ export struct SettingsTab {
     // costs the choice at the next launch, which is worth less than a tap that appears to do
     // nothing -- but it is not silent.
     ConfigManager.getInstance().saveThemeChoice(choice).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not store the theme choice: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not store the theme choice: %{public}s', messageOf(e));
     });
   }
 
@@ -1049,11 +1054,11 @@ export struct SettingsTab {
         }
         promptAction.showToast({ message: $r('app.string.settings_export_logs_done') });
       }).catch((e: Object) => {
-        hilog.warn(DOMAIN, TAG, 'could not export the diagnostics: %{public}s', messageOf(e));
+        AppLog.w(TAG, 'could not export the diagnostics: %{public}s', messageOf(e));
         promptAction.showToast({ message: $r('app.string.settings_export_logs_failed') });
       });
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'diagnostics unavailable: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'diagnostics unavailable: %{public}s', messageOf(e));
       promptAction.showToast({ message: $r('app.string.settings_export_logs_failed') });
     }
   }
@@ -1069,12 +1074,38 @@ export struct SettingsTab {
             : $r('app.string.home_copy_id_failed')
         });
       }).catch((e: Object) => {
-        hilog.warn(DOMAIN, TAG, 'could not copy the diagnostics: %{public}s', messageOf(e));
+        AppLog.w(TAG, 'could not copy the diagnostics: %{public}s', messageOf(e));
         promptAction.showToast({ message: $r('app.string.home_copy_id_failed') });
       });
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'diagnostics unavailable: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'diagnostics unavailable: %{public}s', messageOf(e));
       promptAction.showToast({ message: $r('app.string.home_copy_id_failed') });
+    }
+  }
+
+  /**
+   * AppGallery's write-review page for this app.
+   *
+   * The system has no in-app review API in this SDK, so this is the documented Deep Linking route:
+   * an implicit want whose uri names the bundle and asks the store to open the comment page. It
+   * needs AppGallery installed and the app published there; when neither is true the store cannot
+   * answer, and the toast says so rather than leaving a row that appears to do nothing.
+   */
+  private openStoreReview(): void {
+    try {
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      const bundle = context.applicationInfo?.name ?? 'com.wenbin.rdremote';
+      const want: Want = {
+        action: 'ohos.want.action.appdetail',
+        uri: 'store://appgallery.huawei.com/app/detail?id=' + bundle + '&action=write-review'
+      };
+      context.startAbility(want).catch((e: Object) => {
+        AppLog.w(TAG, 'could not open the store review page: %{public}s', messageOf(e));
+        promptAction.showToast({ message: $r('app.string.settings_store_review_failed') });
+      });
+    } catch (e) {
+      AppLog.w(TAG, 'no ability context for the store: %{public}s', messageOf(e));
+      promptAction.showToast({ message: $r('app.string.settings_store_review_failed') });
     }
   }
 
@@ -1083,11 +1114,11 @@ export struct SettingsTab {
     try {
       const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
       context.openLink(ISSUE_TRACKER_URL).catch((e: Object) => {
-        hilog.warn(DOMAIN, TAG, 'could not open the issue tracker: %{public}s', messageOf(e));
+        AppLog.w(TAG, 'could not open the issue tracker: %{public}s', messageOf(e));
         promptAction.showToast({ message: $r('app.string.settings_report_issue_failed') });
       });
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'no ability context for the issue tracker: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'no ability context for the issue tracker: %{public}s', messageOf(e));
       promptAction.showToast({ message: $r('app.string.settings_report_issue_failed') });
     }
   }
@@ -1136,7 +1167,7 @@ export struct SettingsTab {
         message: ok ? $r('app.string.home_copy_id_done') : $r('app.string.home_copy_id_failed')
       });
     }).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not copy the device id: %{public}s', messageOf(e));
+      AppLog.w(TAG, 'could not copy the device id: %{public}s', messageOf(e));
       promptAction.showToast({ message: $r('app.string.home_copy_id_failed') });
     });
   }
@@ -1240,7 +1271,7 @@ export struct SettingsTab {
         promptAction.showToast({ message: $r('app.string.settings_save_failed') });
       }
     } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'could not write %{public}s: %{public}s', key, messageOf(e));
+      AppLog.w(TAG, 'could not write %{public}s: %{public}s', key, messageOf(e));
       promptAction.showToast({ message: $r('app.string.settings_save_failed') });
     }
   }

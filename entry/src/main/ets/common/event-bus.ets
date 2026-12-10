@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: AGPL-3.0
  */
 
+import { AppLog } from './AppLog';
 import { pollUiEvents, pushEventOwner, popEventOwner } from '../platform/RustDeskBridge';
-import { hilog } from '@kit.PerformanceAnalysisKit';
 import { messageOf } from './errors';
 
 const DOMAIN = 0x0000;
@@ -129,7 +129,7 @@ export class EventBus {
     } catch (e) {
       // The queue is a bridge call; a failure here is a core that is not up yet, not a fault in
       // any subscriber. Skipping the tick loses nothing -- the events stay queued.
-      hilog.debug(DOMAIN, TAG, 'queue unavailable: %{public}s', messageOf(e));
+      AppLog.d(TAG, 'queue unavailable: %{public}s', messageOf(e));
       return;
     }
     for (const event of events) {
@@ -156,7 +156,7 @@ export class EventBus {
           return;
         }
       } catch (e) {
-        hilog.warn(DOMAIN, TAG, 'subscriber %{public}s threw on an event: %{public}s',
+        AppLog.w(TAG, 'subscriber %{public}s threw on an event: %{public}s',
           s.id, messageOf(e));
       }
     }
@@ -171,7 +171,7 @@ export class EventBus {
       try {
         popEventOwner(this.pushedOwner);
       } catch (e) {
-        hilog.debug(DOMAIN, TAG, 'could not release %{public}s: %{public}s',
+        AppLog.d(TAG, 'could not release %{public}s: %{public}s',
           this.pushedOwner, messageOf(e));
       }
     }
@@ -180,7 +180,7 @@ export class EventBus {
       this.pushedOwner = owner;
     } catch (e) {
       this.pushedOwner = '';
-      hilog.debug(DOMAIN, TAG, 'could not claim the queue for %{public}s: %{public}s',
+      AppLog.d(TAG, 'could not claim the queue for %{public}s: %{public}s',
         owner, messageOf(e));
     }
   }
@@ -227,7 +227,7 @@ export class EventBus {
       try {
         popEventOwner(this.pushedOwner);
       } catch (e) {
-        hilog.debug(DOMAIN, TAG, 'could not release the queue: %{public}s', messageOf(e));
+        AppLog.d(TAG, 'could not release the queue: %{public}s', messageOf(e));
       }
       this.pushedOwner = '';
     }
