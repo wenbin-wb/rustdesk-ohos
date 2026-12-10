@@ -420,6 +420,11 @@
       "name": "common_back",
       "value": "Back"
     }
+  ,
+    {
+      "name": "picker_close",
+      "value": "Close"
+    }
   ]
 }
 

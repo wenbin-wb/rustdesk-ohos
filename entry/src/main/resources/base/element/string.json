@@ -420,6 +420,11 @@
       "name": "common_back",
       "value": "返回"
     }
+  ,
+    {
+      "name": "picker_close",
+      "value": "关闭"
+    }
   ]
 }
 

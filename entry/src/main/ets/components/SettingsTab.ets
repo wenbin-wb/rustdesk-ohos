@@ -343,11 +343,14 @@ export struct SettingsTab {
    * leads somewhere.
    */
   build() {
-    if (this.pagePicker !== '') {
-      this.buildPickerPage()
-    } else {
+    Stack() {
       this.buildSettingsList()
+      if (this.pagePicker !== '') {
+        this.buildPickerDialog()
+      }
     }
+    .width('100%')
+    .height('100%')
   }
 
   @Builder
@@ -657,37 +660,60 @@ export struct SettingsTab {
     this.sheetOpen = true;
   }
 
-  /** A picker as a page: a back row, then the body the sheet would have shown. */
+  /**
+   * A picker as a centred card over the list.
+   *
+   * Width is ours to choose here -- which is the whole reason this is hand-drawn rather than a
+   * system sheet. Tapping the scrim closes it; the card stops the tap from reaching the scrim.
+   */
   @Builder
-  private buildPickerPage() {
+  private buildPickerDialog() {
     Column() {
-      Row({ space: $r('app.float.space_sm') }) {
-        SymbolGlyph($r('sys.symbol.chevron_left'))
-          .fontSize($r('app.float.font_title'))
-          .fontColor([$r('app.color.brand_text')])
-        Text(this.pickerTitle())
-          .fontSize($r('app.float.font_title'))
-          .fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.text_title'))
-      }
-      .width('100%')
-      .padding({
-        top: $r('app.float.space_md'), bottom: $r('app.float.space_md')
-      })
-      .accessibilityGroup(true)
-      .accessibilityText($r('app.string.common_back'))
-      .onClick(() => {
-        this.pagePicker = '';
-      })
+      Column({ space: $r('app.float.space_md') }) {
+        Row({ space: $r('app.float.space_sm') }) {
+          Blank()
+            .layoutWeight(1)
+          Button({ type: ButtonType.Circle }) {
+            SymbolGlyph($r('sys.symbol.xmark'))
+              .fontSize($r('app.float.font_body'))
+              .fontColor([$r('app.color.text_secondary')])
+          }
+          .width($r('app.float.control_height'))
+          .height($r('app.float.control_height'))
+          .backgroundColor(Color.Transparent)
+          .accessibilityText($r('app.string.picker_close'))
+          .onClick(() => {
+            this.pagePicker = '';
+          })
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
 
-      this.buildSheet()
+        this.buildSheet()
+      }
+      .width(this.dialogWidth())
+      .padding($r('app.float.space_lg'))
+      .backgroundColor($r('app.color.bg_card'))
+      .borderRadius($r('app.float.radius_sheet'))
+      // The card swallows its own taps so they do not reach the scrim behind it.
+      .onClick(() => {
+      })
     }
     .width('100%')
     .height('100%')
-    .alignItems(HorizontalAlign.Start)
-    .padding({
-      left: $r('app.float.space_lg'), right: $r('app.float.space_lg')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor($r('app.color.overlay_scrim'))
+    .onClick(() => {
+      this.pagePicker = '';
     })
+  }
+
+  /** How wide the card may be: a phone never gets here, a wide window does not want a stamp. */
+  private dialogWidth(): number {
+    if (this.breakpoint === Breakpoint.Xl) {
+      return 640;
+    }
+    return this.breakpoint === Breakpoint.Lg ? 560 : 420;
   }
 
   /** The page's heading, so the user can tell which picker they are in. */
