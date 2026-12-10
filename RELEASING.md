@@ -73,6 +73,30 @@ RDRemote-…-<…>.hap.sha256
 | 崩溃与日志 | 应用日志落盘 + 诊断报告（应用内可看、可导出） | `common/AppLog.ets`、`platform/DiagnosticsReport.ets` |
 | 加密传输提示 | 自建服务器填 http:// 时，服务器设置里显式提示明文风险 | `Index.serverApiIsCleartext` |
 
+### 3.2.1 申请发布证书与 Profile（只有所有者能做，约半天 + 审批）
+
+> 这一步必须由开发者账号所有者操作：证书与 Profile 绑定 AGC 账号，私钥（.p12）必须留在自己手里。
+> 任何在仓库里出现的密钥都有泄露风险，因此签名材料不入库（.gitignore 已覆盖 *.p12 / *.p7b / *.cer / *.csr）。
+
+1. **生成密钥与证书请求文件**（DevEco Studio）：主菜单 **Build → Generate Key and CSR**。
+   - 新建密钥库（.p12），记下密码与别名（后续签名字段要用）；
+   - 有效期建议 ≥ 25 年（官方建议，覆盖应用完整生命周期）；
+   - 继续生成 .csr，输出目录会得到 .p12 + .csr。
+2. **申请发布证书**：AGC → 我的项目 → 证书、APP ID 和 Profile → 证书 → 新增**发布证书**，
+   上传上一步的 .csr，下载 .cer。
+3. **注册应用**（若尚未注册）：AGC → 创建 HarmonyOS 应用，包名保持 com.wenbin.rdremote。
+4. **申请发布 Profile**：AGC → Profile → 新增**发布** Profile，选择刚注册的应用与刚申请的证书，
+   下载 .p7b（Release 类型 Profile 不含设备列表，只能用于打包上架，不能跑调试）。
+5. **在工程里配置签名**：DevEco Studio → **File → Project Structure → Project → Signing Configs**
+   → 取消勾选 "Automatically generate signature"，依次填入：
+   Store file（.p12）、Store password、Key alias、Key password；
+   Profile file（.p7b）、Certpath file（.cer）；点击 Apply。签名算法固定 SHA256withECDSA。
+6. **打包**：assembleHap 产出的 entry-default-signed.hap 即可上传商店。
+
+**凭据存放**（所有者本人）：.p12 / .p7b / .cer 与三个密码放在仓库外的固定目录
+（例如 `%USERPROFILE%\.rdremote-signing\`）。仓库里的 signingConfigs 只写相对路径、不写密码，
+密码在签名时手工输入。
+
 ### 3.2 只有账号所有者能提供的
 
 1. **release 证书与 profile**：在 AppGallery Connect 申请发布证书，并在 DevEco 里生成 `release` 签名配置

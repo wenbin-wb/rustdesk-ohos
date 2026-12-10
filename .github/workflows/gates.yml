@@ -1,0 +1,57 @@
+name: gates
+
+# The checks that need no device, no emulator and no DevEco SDK: the three PowerShell gates plus a
+# version consistency check. They run on every push and pull request so a change that breaks the
+# bridge surface, hardcodes a colour or lets the two locale files drift is caught here instead of on
+# a phone.
+#
+# The HAP build itself is deliberately not here: it needs the HarmonyOS SDK and a signing
+# configuration, neither of which belongs in a public repository. A release build is a local, signed
+# step -- see RELEASING.md.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  static-gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Bridge surface (three-layer parity)
+        shell: pwsh
+        run: ./check_bridge_surface.ps1
+
+      - name: UI consistency (no style literals, resource parity)
+        shell: pwsh
+        run: ./check_ui_consistency.ps1
+
+      - name: Pure helpers
+        shell: pwsh
+        run: ./check_pure_helpers.ps1
+
+      - name: Version consistency
+        shell: pwsh
+        run: |
+          $app = Select-String -Path AppScope/app.json5 -Pattern '"versionName": "([^"]+)"'
+          $name = $app.Matches[0].Groups[1].Value
+          $core = Select-String -Path core/src/version.rs -Pattern 'pub const VERSION: &str = "([^"]+)"'
+          $coreVersion = $core.Matches[0].Groups[1].Value
+          Write-Host "app=$name core=$coreVersion"
+          if ($name -ne $coreVersion) {
+            Write-Error "app.json5 versionName ($name) and core VERSION ($coreVersion) disagree"
+            exit 1
+          }
+          $tag = "v$name"
+          $changelog = Select-String -Path CHANGELOG.md -Pattern "^## \[$([regex]::Escape($name))\]"
+          if (-not $changelog) {
+            Write-Error "CHANGELOG.md has no [$name] section"
+            exit 1
+          }
+          Write-Host "CHANGELOG has the $name section; expected tag $tag"
