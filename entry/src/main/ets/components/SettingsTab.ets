@@ -174,6 +174,9 @@ export struct SettingsTab {
    */
   @Local private pagePicker: string = '';
 
+  /** Id of the open picker dialog, or -1; needed to close it. */
+  private pickerDialogId: number = -1;
+
   /** Bumped by every choice that a row displays; see RefreshableRows. */
   @Local private valuesRevision: number = 0;
   /** The quality a new session starts at, as the core stores it. */
@@ -343,14 +346,7 @@ export struct SettingsTab {
    * leads somewhere.
    */
   build() {
-    Stack() {
-      this.buildSettingsList()
-      if (this.pagePicker !== '') {
-        this.buildPickerDialog()
-      }
-    }
-    .width('100%')
-    .height('100%')
+    this.buildSettingsList()
   }
 
   @Builder
@@ -650,10 +646,11 @@ export struct SettingsTab {
   /** Open a picker in the shape the window calls for. */
   private openPicker(kind: string): void {
     if (usesSideNavigation(this.breakpoint)) {
-      // openSheet carries the body as well: buildSheet dispatches on it, and the page reuses that
+      // openSheet carries the body as well: buildSheet dispatches on it, and the dialog reuses that
       // body so the two shapes cannot drift apart.
       this.openSheet = kind;
       this.pagePicker = kind;
+      this.openPickerDialog();
       return;
     }
     this.openSheet = kind;
@@ -661,54 +658,88 @@ export struct SettingsTab {
   }
 
   /**
-   * A picker as a centred card over the list.
+   * A picker as a centred dialog, opened with the official custom-dialog API.
    *
-   * Width is ours to choose here -- which is the whole reason this is hand-drawn rather than a
-   * system sheet. Tapping the scrim closes it; the card stops the tap from reaching the scrim.
+   * BaseDialogOptions carries a width, which is exactly what the system sheet would not give us:
+   * SheetOptions offers height and preferType only, so a POPUP sheet shrink-wrapped to phone size on
+   * a tablet. The content is a plain builder -- the dialog draws the surface, the shadow and the
+   * scrim itself.
    */
-  @Builder
-  private buildPickerDialog() {
-    Column() {
-      Column({ space: $r('app.float.space_md') }) {
-        Row({ space: $r('app.float.space_sm') }) {
-          Blank()
-            .layoutWeight(1)
-          Button({ type: ButtonType.Circle }) {
-            SymbolGlyph($r('sys.symbol.xmark'))
-              .fontSize($r('app.float.font_body'))
-              .fontColor([$r('app.color.text_secondary')])
-          }
-          .width($r('app.float.control_height'))
-          .height($r('app.float.control_height'))
-          .backgroundColor(Color.Transparent)
-          .accessibilityText($r('app.string.picker_close'))
-          .onClick(() => {
-            this.pagePicker = '';
-          })
-        }
-        .width('100%')
-        .alignItems(VerticalAlign.Center)
-
-        this.buildSheet()
+  private openPickerDialog(): void {
+    const prompt = this.getUIContext().getPromptAction();
+    prompt.openCustomDialog({
+      builder: () => {
+        this.buildPickerDialogContent()
+      },
+      width: this.dialogWidth(),
+      alignment: DialogAlignment.Center,
+      autoCancel: true,
+      // No fixed height: the dialog wraps the picker's rows.
+      cornerRadius: $r('app.float.radius_sheet'),
+      backgroundColor: $r('app.color.bg_card'),
+      onWillDismiss: () => {
+        this.pickerDialogId = -1;
+        this.pagePicker = '';
       }
-      .width(this.dialogWidth())
-      .padding($r('app.float.space_lg'))
-      .backgroundColor($r('app.color.bg_card'))
-      .borderRadius($r('app.float.radius_sheet'))
-      // The card swallows its own taps so they do not reach the scrim behind it.
-      .onClick(() => {
-      })
-    }
-    .width('100%')
-    .height('100%')
-    .justifyContent(FlexAlign.Center)
-    .backgroundColor($r('app.color.overlay_scrim'))
-    .onClick(() => {
+    }).then((id: number) => {
+      this.pickerDialogId = id;
+    }).catch((e: Object) => {
+      AppLog.w(TAG, 'could not open the picker dialog: %{public}s', messageOf(e));
       this.pagePicker = '';
-    })
+    });
   }
 
-  /** How wide the card may be: a phone never gets here, a wide window does not want a stamp. */
+  /** Close whichever picker dialog is open, if any. */
+  private closePickerDialog(): void {
+    if (this.pickerDialogId < 0) {
+      return;
+    }
+    const id = this.pickerDialogId;
+    this.pickerDialogId = -1;
+    try {
+      this.getUIContext().getPromptAction().closeCustomDialog(id);
+    } catch (e) {
+      AppLog.w(TAG, 'could not close the picker dialog: %{public}s', messageOf(e));
+    }
+  }
+
+  /**
+   * The dialog's content: a heading, a close control, and the picker body the sheet also uses.
+   *
+   * The body draws its own title on a phone sheet; here that title is dropped so the dialog shows one
+   * heading rather than two.
+   */
+  @Builder
+  private buildPickerDialogContent() {
+    Column({ space: $r('app.float.space_md') }) {
+      Row({ space: $r('app.float.space_sm') }) {
+        Blank()
+          .layoutWeight(1)
+        Button({ type: ButtonType.Circle }) {
+          SymbolGlyph($r('sys.symbol.xmark'))
+            .fontSize($r('app.float.font_body'))
+            .fontColor([$r('app.color.text_secondary')])
+        }
+        .width($r('app.float.control_height'))
+        .height($r('app.float.control_height'))
+        .backgroundColor(Color.Transparent)
+        .accessibilityText($r('app.string.picker_close'))
+        .onClick(() => {
+          this.pagePicker = '';
+          this.closePickerDialog();
+        })
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      this.buildSheet()
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+    .padding($r('app.float.space_lg'))
+  }
+
+  /** How wide the dialog may be: a wide window does not want a stamp, a phone never gets here. */
   private dialogWidth(): number {
     if (this.breakpoint === Breakpoint.Xl) {
       return 640;
