@@ -820,8 +820,11 @@ export struct AddressBookTab {
             }, (label: string) => label)
           }
           .padding({ left: 0, right: 0 })
+            .padding({ right: $r('app.float.space_md') })
         }
         .width('100%')
+        .scrollBar(BarState.Off)
+        .fadingEdge(true)
         .scrollable(ScrollDirection.Horizontal)
         .scrollBar(BarState.Off)
         .align(Alignment.Start)
@@ -1026,6 +1029,9 @@ export struct AddressBookTab {
     .scrollBar(BarState.Off)
     .width('100%')
     .align(Alignment.Start)
+    // Same reason as the tag row: a horizontal row of chips ends at the screen edge, and a fade is
+    // what says the row continues.
+    .fadingEdge(true)
   }
 
   /**
