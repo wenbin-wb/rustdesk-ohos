@@ -689,8 +689,12 @@ export struct RemoteTab {
           .height($r('app.float.control_height'))
           .fontSize($r('app.float.font_body'))
           .fontWeight(FontWeight.Medium)
-          .backgroundColor($r('app.color.brand'))
-          .fontColor($r('app.color.on_brand'))
+          // Grey while there is nothing to connect to, brand when there is. The framework's own
+          // disabled treatment only faded the blue, which still read as a live primary button.
+          .backgroundColor(this.remoteIdInput.length > 0
+            ? $r('app.color.brand') : $r('app.color.bg_subtle'))
+          .fontColor(this.remoteIdInput.length > 0
+            ? $r('app.color.on_brand') : $r('app.color.text_hint'))
           .borderRadius($r('app.float.radius_control'))
           .enabled(this.remoteIdInput.length > 0)
           .onClick(() => {
@@ -765,7 +769,7 @@ export struct RemoteTab {
           this.buildLoadingRow()
         } else if (this.recentDevices.length === 0) {
           this.buildEmptyState($r('sys.symbol.clock'), $r('app.string.peers_recent_empty'),
-            $r('app.string.peers_recent_empty_hint'))
+            $r('app.string.peers_recent_empty_hint'), $r('app.media.ill_empty_connect'))
         } else {
           // The key carries the presence.
           //
@@ -1166,10 +1170,12 @@ export struct RemoteTab {
   }
 
   @Builder
-  private buildEmptyState(icon: Resource, primary: ResourceStr, hint: ResourceStr) {
+  private buildEmptyState(icon: Resource, primary: ResourceStr, hint: ResourceStr,
+                          illustration?: Resource) {
     // Compact: this list already sits inside a section card, so a second card around the empty
     // state would be a card in a card. It used to be two bare lines with no symbol and no way out.
-    EmptyState({ icon: icon, title: primary, hint: hint, compact: true })
+    EmptyState({ icon: icon, title: primary, hint: hint, compact: true,
+      illustration: illustration })
   }
 
   /**

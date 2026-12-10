@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="168" viewBox="0 0 240 168">
+  <!--
+    Empty-state illustration: two screens that are not connected yet.
+
+    Drawn here rather than generated, and as vector rather than as a bitmap, for three reasons: it
+    has to be legible over both the light and the dark card surface (a mid-blue stroke is), it has to
+    stay sharp at any density (a path does), and its colours have to be the brand's own (they are the
+    same #0A84FF the rest of the app uses).
+
+    Strokes only, no fills heavier than 8%: an empty state is an aside, and a solid illustration
+    competes with the heading that explains it.
+  -->
+  <g fill="none" stroke="#0A84FF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Left screen -->
+    <rect x="18" y="34" width="82" height="58" rx="10" opacity="0.85"/>
+    <path d="M46 106h26" opacity="0.85"/>
+    <path d="M59 92v14" opacity="0.85"/>
+
+    <!-- Right screen, drawn smaller: the device that is not there yet -->
+    <rect x="140" y="46" width="82" height="58" rx="10" opacity="0.45"/>
+    <path d="M168 118h26" opacity="0.45"/>
+    <path d="M181 104v14" opacity="0.45"/>
+
+    <!-- The connection that has not been made -->
+    <path d="M104 62h10" stroke-dasharray="2 10" opacity="0.7"/>
+    <path d="M126 62h6" stroke-dasharray="2 10" opacity="0.7"/>
+    <circle cx="118" cy="62" r="3.5" opacity="0.7"/>
+
+    <!-- A little signal over the missing device -->
+    <path d="M169 28c4-5 10-5 14 0" opacity="0.45"/>
+    <path d="M176 20c1.5-2 4-2 5.5 0" opacity="0.45"/>
+  </g>
+</svg>

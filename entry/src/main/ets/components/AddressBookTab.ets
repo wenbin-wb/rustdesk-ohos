@@ -646,7 +646,10 @@ export struct AddressBookTab {
               : $r('app.string.ab_empty'),
             this.searchText.length > 0 || this.activeFilters().length > 0
               ? $r('app.string.ab_no_match_hint')
-              : $r('app.string.ab_empty_hint')
+              : $r('app.string.ab_empty_hint'),
+            this.searchText.length > 0 || this.activeFilters().length > 0
+              ? undefined
+              : $r('app.media.ill_empty_connect')
           )
         }
       } else {
@@ -1363,10 +1366,11 @@ export struct AddressBookTab {
   }
 
   @Builder
-  private buildEmptyState(icon: Resource, title: ResourceStr, hint: ResourceStr) {
+  private buildEmptyState(icon: Resource, title: ResourceStr, hint: ResourceStr,
+                          illustration?: Resource) {
     // The shared state, not this page's own: it used to be a card drawn here with its own padding,
     // type sizes and no symbol, which is why the same absence looked different from the remote tab's.
-    EmptyState({ icon: icon, title: title, hint: hint })
+    EmptyState({ icon: icon, title: title, hint: hint, illustration: illustration })
   }
 }
 
