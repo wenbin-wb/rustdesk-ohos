@@ -372,7 +372,9 @@
     { "name": "settings_report_issue_failed", "value": "无法打开浏览器" },
     { "name": "settings_store_review", "value": "应用市场评价" },
     { "name": "settings_store_review_hint", "value": "去应用市场打分与评论" },
-    { "name": "settings_store_review_failed", "value": "无法打开应用市场" }
+    { "name": "settings_store_review_failed", "value": "无法打开应用市场" },
+    { "name": "settings_view_diagnostics", "value": "查看诊断信息" },
+    { "name": "settings_view_diagnostics_hint", "value": "在应用内直接查看" }
   ]
 }
 

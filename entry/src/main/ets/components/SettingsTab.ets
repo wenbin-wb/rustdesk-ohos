@@ -65,6 +65,7 @@ const OPTION_IMAGE_QUALITY = 'image_quality';
 const SHEET_LICENCE = 'licence';
 const SHEET_THEME = 'theme';
 const SHEET_QUALITY = 'quality';
+const SHEET_DIAGNOSTICS = 'diagnostics';
 
 /** Where a bug report goes. One place, so the row and any doc cannot disagree. */
 const ISSUE_TRACKER_URL = 'https://github.com/wenbin-wb/rustdesk-ohos/issues';
@@ -142,6 +143,9 @@ export struct SettingsTab {
    * a single boolean plus a kind.
    */
   @Local private openSheet: string = '';
+
+  /** The report as last built, for the view sheet. Filled when the sheet opens, not before. */
+  @Local private diagnosticsText: string = '';
 
   /**
    * Whether a sheet is on screen, kept apart from which one it is.
@@ -458,6 +462,15 @@ export struct SettingsTab {
         // the issue tracker. The first two were impossible before -- the app logged through hilog,
         // which needs a debug connection, so a user reporting a fault had nothing to send.
         ListItem() {
+          this.infoRow($r('app.string.settings_view_diagnostics'),
+            $r('app.string.settings_view_diagnostics_hint'),
+            () => {
+              this.diagnosticsText = buildDiagnosticReport().text;
+              this.openSheet = SHEET_DIAGNOSTICS;
+              this.sheetOpen = true;
+            })
+        }
+        ListItem() {
           this.infoRow($r('app.string.settings_export_logs'),
             $r('app.string.settings_export_logs_hint'),
             () => { this.exportDiagnostics(); })
@@ -554,7 +567,8 @@ export struct SettingsTab {
     // natural and silently cost two of the three: the framework binds a single one per component,
     // so the licence and the quality picker opened nothing at all.
     .bindSheet(this.sheetOpen, this.buildSheet(), {
-      height: this.openSheet === SHEET_LICENCE ? SheetSize.LARGE : SheetSize.MEDIUM,
+      height: this.openSheet === SHEET_LICENCE || this.openSheet === SHEET_DIAGNOSTICS
+        ? SheetSize.LARGE : SheetSize.MEDIUM,
       dragBar: false,
       showClose: true,
       onDisappear: () => {
@@ -581,6 +595,8 @@ export struct SettingsTab {
       this.buildDefaultPointerPicker()
     } else if (this.openSheet === SHEET_DEFAULT_DISPLAY) {
       this.buildDefaultDisplayPicker()
+    } else if (this.openSheet === SHEET_DIAGNOSTICS) {
+      this.buildDiagnosticsView()
     }
   }
 
@@ -735,6 +751,64 @@ export struct SettingsTab {
       promptAction.showToast({ message: $r('app.string.settings_save_failed') });
     }
     this.sheetOpen = false;
+  }
+
+  /**
+   * The report itself, in the app, before any file is involved.
+   *
+   * The export asks the user to save a file and then find an app to send it with; this shows the
+   * same text so the one line that matters can be read out, photographed or copied without leaving
+   * the page. Monospaced and scrollable, because a log is read in columns.
+   */
+  @Builder
+  private buildDiagnosticsView() {
+    Column({ space: $r('app.float.space_md') }) {
+      Row({ space: $r('app.float.space_sm') }) {
+        Text($r('app.string.settings_view_diagnostics'))
+          .fontSize($r('app.float.font_title'))
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.text_title'))
+          .layoutWeight(1)
+
+        Button($r('app.string.settings_copy_diagnostics'))
+          .height($r('app.float.control_height_compact'))
+          .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
+          .fontSize($r('app.float.font_caption'))
+          .fontColor($r('app.color.brand_text'))
+          .backgroundColor($r('app.color.bg_subtle'))
+          .borderRadius($r('app.float.radius_control'))
+          .onClick(() => {
+            this.copyDiagnostics();
+          })
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+      .padding({ top: $r('app.float.sheet_top_inset') })
+
+      List() {
+        ListItem() {
+          Text(this.diagnosticsText)
+            .fontSize($r('app.float.font_caption'))
+            .fontColor($r('app.color.text_body'))
+            .fontFamily('HarmonyOS Sans Mono')
+            .width('100%')
+            .textAlign(TextAlign.Start)
+            .copyOption(CopyOptions.LocalDevice)
+        }
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .scrollBar(BarState.Auto)
+      .padding($r('app.float.space_md'))
+      .backgroundColor($r('app.color.bg_card'))
+      .borderRadius($r('app.float.radius_card'))
+    }
+    .width('100%')
+    .height('100%')
+    .padding({
+      left: $r('app.float.space_lg'), right: $r('app.float.space_lg'),
+      bottom: $r('app.float.space_lg')
+    })
   }
 
   /** The pointer mode a new session starts in. */
@@ -1046,6 +1120,7 @@ export struct SettingsTab {
    */
   private exportDiagnostics(): void {
     try {
+      this.diagnosticsText = buildDiagnosticReport().text;
       const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
       const report = buildDiagnosticReport();
       saveDiagnosticReport(context, report).then((name: string) => {

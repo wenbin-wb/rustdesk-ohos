@@ -372,7 +372,9 @@
     { "name": "settings_report_issue_failed", "value": "Could not open a browser" },
     { "name": "settings_store_review", "value": "Rate in AppGallery" },
     { "name": "settings_store_review_hint", "value": "Rate and comment in the store" },
-    { "name": "settings_store_review_failed", "value": "Could not open AppGallery" }
+    { "name": "settings_store_review_failed", "value": "Could not open AppGallery" },
+    { "name": "settings_view_diagnostics", "value": "View diagnostics" },
+    { "name": "settings_view_diagnostics_hint", "value": "Read it without leaving the app" }
   ]
 }
 

@@ -1692,20 +1692,20 @@ struct Index {
     .mode(NavigationMode.Stack)
     .titleMode(HdsNavigationTitleMode.FULL)
     .bindToScrollable([this.shellScroller, this.bookScroller, this.settingsScroller, this.remoteScroller])
-    // The collapse the platform provides, and the reason the title bar is worth having: the panel
-    // under the title -- here the search field -- goes first, and the large title follows. Both
-    // come back on a downward scroll.
+    // The collapse the platform provides: the title area hides while the content is scrolled up and
+    // returns when the list is back at the top.
     //
-    // SCROLL_UP_TO_BLEND_SCROLL_UP is exactly that pair: "bottom builder hide mode is SCROLL_UP_TO,
-    // title hide mode is SCROLL_UP". hideRatio is how much faster than the content they retreat --
-    // 2.0 means the bar gives up 1vp for every 2vp scrolled, so it is out of the way in half a
-    // screen rather than either lagging or snapping.
+    // SCROLL_UP_TO, not the blend mode. Blend interpolates the title against the scroll offset on
+    // every frame, so a hand that wobbles by a few vp -- which a thumb on a phone does constantly --
+    // drags the title back in and out; that is what was read as the title "bouncing open". With
+    // SCROLL_UP_TO the state changes once per gesture direction, and hideOffset keeps the first
+    // few vp of movement from counting at all.
     .dynamicHideTitleBar({
       hideTitleArea: true,
       hideBottomBuilder: true,
-      mode: HideMode.SCROLL_UP_TO_BLEND_SCROLL_UP,
-      hideOffset: 0,
-      hideRatio: 2.0
+      hideStatusBar: false,
+      mode: HideMode.SCROLL_UP_TO,
+      hideOffset: 12
     })
     .titleBar({
       content: {
