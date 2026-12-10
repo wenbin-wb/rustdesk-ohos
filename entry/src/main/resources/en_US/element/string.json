@@ -344,7 +344,6 @@
     { "name": "settings_default_monitor_hint", "value": "Show frame rate and bitrate in a new session" },
     { "name": "pointer_trackpad", "value": "Trackpad" },
     { "name": "pointer_touch", "value": "Touchscreen" },
-    { "name": "session_panel_back", "value": "Back" },
     { "name": "settings_default_cursor_hint", "value": "Show the peer pointer in a new session" },
     { "name": "settings_default_zoom_cursor_hint", "value": "Draw the peer pointer larger in a new session" },
     { "name": "settings_default_mute", "value": "Mute remote audio" },

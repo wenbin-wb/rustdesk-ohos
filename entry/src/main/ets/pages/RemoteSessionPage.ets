@@ -206,16 +206,6 @@ const DEFAULT_TOGGLE_KEYS: string[] = [
 ];
 
 /**
- * How tall a panel's scrolling area may grow, as a fraction of the picture's height.
- *
- * The panels size themselves to their contents, which is what keeps a three-row panel from opening
- * half empty. A sheet sized to its contents cannot scroll, though: when the rows are taller than the
- * screen the sheet is simply clipped, and the rows past the edge are unreachable. Capping the
- * scrolling area is what gives the sheet a definite height to scroll inside of.
- */
-const PANEL_MAX_RATIO = 0.80;
-
-/**
  * How long after a sheet is opened its predecessor's onDisappear still counts as a hand-over.
  *
  * The dismissal animation is shorter than this; a sheet opened within it is the one that owns the
@@ -231,9 +221,6 @@ const SHEET_TAKEOVER_MS = 600;
  * the request is remembered for a while.
  */
 const KEYBOARD_RAISE_GRACE_MS = 900;
-
-/** The smallest a capped panel may become, in vp, so a short window still shows a few rows. */
-const PANEL_MIN_VP = 240;
 
 /**
  * The key combinations worth one tap.
@@ -862,13 +849,14 @@ export struct RemoteSessionPage {
   @Local private sheetOpen: boolean = false;
 
   /**
-   * The panels this one was opened from, innermost last.
+   * The panel hierarchy: the root panel is the Navigation's own page, every deeper panel is a
+   * NavDestination pushed here.
    *
-   * A sheet is one surface, so opening 画质 from 屏幕 replaces the content: without a stack there was
-   * no way back to the panel it came from, and closing it lost that panel entirely. The bar's entry
-   * opens a panel at the root; a row that opens another panel pushes onto this instead.
+   * The platform's Navigation is what draws the back arrow in the title bar and handles the back
+   * gesture one level at a time; a hand-rolled stack had neither, and its back control lived inside
+   * the scrolling content, so it could only be used after scrolling to the top.
    */
-  @Local private sheetStack: string[] = [];
+  private panelPath: NavPathStack = new NavPathStack();
 
   /**
    * When the current sheet was opened, in milliseconds.
@@ -3086,7 +3074,7 @@ export struct RemoteSessionPage {
       // prompt keeps the plain card colour: it is a form, not a list.
       backgroundColor: this.activeSheet === 'password'
         ? $r('app.color.bg_card') : $r('app.color.bg_page'),
-      dragBar: this.activeSheet !== 'password',
+      dragBar: this.activeSheet !== 'password' && !this.isNavSheet(),
       showClose: true,
       // Any dismissal the page did not ask for arrives here first: the scrim, a drag down, the close
       // control. Teaching the page that the sheet is gone is what keeps the bar's entry from staying
@@ -3108,7 +3096,8 @@ export struct RemoteSessionPage {
         // did not cover). Both leave a page that believes a panel is up, so both end here.
         this.sheetOpen = false;
         this.activeSheet = 'none';
-        this.sheetStack = [];
+        // The hierarchy goes with it: the next open must start at a root panel.
+        this.panelPath.clear(false);
         // The password prompt is the core waiting for an answer, so dismissing it is not the same
         // as closing a panel: it leaves a session that looks connected and can never proceed.
         //
@@ -3292,6 +3281,7 @@ export struct RemoteSessionPage {
    * core's is a toggle and asking for something already set turns it off.
    */
   private openOptionsSheet(): void {
+    const options = this.options;
     const list: SessionOption[] = [];
     for (const name of SESSION_OPTIONS) {
       list.push({ name: name, label: this.optionLabel(name) });
@@ -3300,7 +3290,7 @@ export struct RemoteSessionPage {
     // Kept apart from the list: it is a property of the session rather than an option the core
     // toggles, and turning it on has to reach every input path at once.
     this.viewOnly = getToggleOption(this.sessionId, 'view-only');
-    this.openSheet('options');
+    this.pushPanel('options');
     this.showChrome();
   }
 
@@ -3359,76 +3349,50 @@ export struct RemoteSessionPage {
    * on `sheetOpen` for why they are two values rather than one.
    */
   private openSheet(kind: string): void {
-    // A panel opened from the bar starts a new series: there is nothing above it to go back to.
-    this.sheetStack = [];
+    // A panel opened from the bar is the root of its own hierarchy.
+    this.panelPath.clear(false);
     this.activeSheet = kind;
     this.sheetOpen = true;
     this.sheetOpenedAtMs = Date.now();
   }
 
   /**
-   * Open a panel on top of the current one, keeping the way back.
+   * Open a panel on top of the current one.
    *
-   * Used by the rows that lead deeper (画质, 分辨率, 会话选项). The stack is what the back row and the
-   * sheet's own title read.
+   * The hierarchy is the platform's Navigation, not a stack of this page's own: the sheet hosts a
+   * Navigation whose path stack holds the deeper panels as NavDestinations. That is what gives the
+   * title bar its back arrow -- fixed at the top, where a control inside the content had to be
+   * scrolled back to before it could be used -- and what makes the system back gesture pop exactly
+   * one level instead of closing the whole sheet.
    */
-  private openSubSheet(kind: string): void {
-    const parent = this.activeSheet;
-    if (parent !== 'none') {
-      this.sheetStack = this.sheetStack.concat([parent]);
-    }
-    this.activeSheet = kind;
-    this.sheetOpen = true;
-    this.sheetOpenedAtMs = Date.now();
-  }
-
-  /** Return to the panel this one was opened from. */
-  private goBackSheet(): void {
-    if (this.sheetStack.length === 0) {
-      return;
-    }
-    const parent = this.sheetStack[this.sheetStack.length - 1];
-    this.sheetStack = this.sheetStack.slice(0, this.sheetStack.length - 1);
-    this.activeSheet = parent;
-    this.sheetOpen = true;
-    this.sheetOpenedAtMs = Date.now();
-  }
-
-  /** The title of the panel the back row returns to. */
-  private sheetParentTitle(): ResourceStr {
-    if (this.sheetStack.length === 0) {
-      return '';
-    }
-    return this.sheetTitleFor(this.sheetStack[this.sheetStack.length - 1]);
+  private pushPanel(kind: string): void {
+    this.panelPath.pushPathByName(kind, null);
   }
 
   /**
    * Dismiss the sheet.
    *
-   * `activeSheet` is deliberately left alone: the content stays mounted for the length of the
-   * dismiss animation and is cleared in the sheet's own onDisappear. Clearing it here is what made
-   * a closed sheet flash an empty white card.
+   * activeSheet is deliberately left alone: the content stays mounted for the length of the dismiss
+   * animation and is cleared in the sheet's own onDisappear. Clearing it here is what made a closed
+   * sheet flash an empty white card.
    */
   private closeSheet(): void {
     this.sheetOpen = false;
   }
 
   private sheetHeight(): SheetSize {
-    // The command panels are a handful of rows: sized to their contents, so the sheet is exactly as
-    // tall as what it holds.
+    // A panel is a page with a title bar now, not a strip sized to its rows.
     //
-    // A medium sheet left most of itself empty under three rows -- reported as the panel looking
-    // half filled -- and, worse, it is draggable between two heights, so pulling it up re-laid the
-    // content out on every frame of the drag and the rows were caught at intermediate sizes.
-    if (this.activeSheet === 'scale' || this.activeSheet === 'note'
-      || this.activeSheet === 'ops'
-      || this.activeSheet === 'input' || this.activeSheet === 'interact'
-      || this.activeSheet === 'screen' || this.activeSheet === 'quality') {
-      return SheetSize.FIT_CONTENT;
+    // The panels host a Navigation, and a Navigation has to be given its height: fitted to content
+    // it reported the height of the title bar alone. Large is the sheet that reads as a page -- which
+    // is what the platform's own settings-style drill-downs use -- and the panel body scrolls inside
+    // it, so a short panel simply leaves the rest of the page empty instead of clipping its rows.
+    if (this.isNavSheet()) {
+      return SheetSize.LARGE;
     }
-    // Lists long enough to need scrolling keep the two-position sheet: it is the drag that makes
-    // their contents reachable without scrolling inside the sheet.
-    return SheetSize.MEDIUM;
+    // The forms are still sized to what they hold: the scale slider and the password prompt are a
+    // couple of rows, and a large sheet of empty space above them is worse than a small one.
+    return SheetSize.FIT_CONTENT;
   }
 
   /**
@@ -3560,7 +3524,10 @@ export struct RemoteSessionPage {
    * and a second heading above it would say the same thing twice.
    */
   private sheetTitleOptions(): SheetTitleOptions | undefined {
-    if (this.activeSheet === 'password') {
+    // The panels carry their title in the Navigation's own title bar, which is also where the back
+    // arrow lives; a sheet title above that would draw the same words twice and leave two rows of
+    // chrome stacked on each other.
+    if (this.activeSheet === 'password' || this.isNavSheet()) {
       return undefined;
     }
     return { title: this.sheetTitleText() };
@@ -3617,52 +3584,53 @@ export struct RemoteSessionPage {
   }
 
   /**
-   * Whether this sheet is one of the panels rather than a form.
+   * Whether this sheet is a panel hierarchy rather than a form.
    *
-   * The panels share one shape: a scrolling body of grouped rows, sized to its contents up to a cap,
-   * with a way back when it was opened from another panel. The forms -- the password prompt, the note
-   * editor, the scale slider -- keep their own layout and are not wrapped.
+   * The panels share one shape: a Navigation whose root is the panel and whose deeper panels are
+   * NavDestinations. The forms -- the password prompt, the note editor, the scale slider -- keep
+   * their own layout.
    */
-  private isPanelledSheet(): boolean {
+  private isNavSheet(): boolean {
     return this.activeSheet === 'ops' || this.activeSheet === 'input'
       || this.activeSheet === 'interact' || this.activeSheet === 'screen'
-      || this.activeSheet === 'quality' || this.activeSheet === 'resolution'
-      || this.activeSheet === 'options';
+      || this.activeSheet === 'keys';
   }
 
   /**
    * The contents of whichever sheet is up.
    *
-   * The panels get ONE scroll container, around all of their content. Every panel used to carry its
-   * own: the 屏幕 panel was a column holding a chooser and a second, separately scrolling list, so
-   * with a multi-monitor peer the lower half was simply cut off -- reported as "the menu is not all
-   * there". One scroll around the whole body is what makes the panel's own height the only limit.
+   * Every panel is one scrolling body inside a Navigation. The single scroll container is what fixed
+   * the panel that used to be a column of two separately scrolling halves and was cut off with it;
+   * the Navigation is what gives the deeper panels a title bar with a back arrow.
    */
   @Builder
   private buildActiveSheet() {
-    if (this.isPanelledSheet()) {
-      Scroll() {
-        Column({ space: $r('app.float.space_sm') }) {
-          if (this.sheetStack.length > 0) {
-            this.buildSheetBackRow()
+    if (this.isNavSheet()) {
+      Navigation(this.panelPath) {
+        Scroll() {
+          Column({ space: $r('app.float.space_sm') }) {
+            this.buildRootPanelBody()
           }
-          this.buildPanelBody()
+          .width('100%')
         }
         .width('100%')
+        .height('100%')
+        .scrollBar(BarState.Off)
+        .align(Alignment.Top)
+        .padding({
+          left: $r('app.float.space_md'), right: $r('app.float.space_md'),
+          top: $r('app.float.space_sm'), bottom: $r('app.float.space_lg')
+        })
       }
+      .title(this.sheetTitleFor(this.activeSheet))
+      .titleMode(NavigationTitleMode.Mini)
+      .mode(NavigationMode.Stack)
+      .hideTitleBar(false)
+      .hideBackButton(true)
+      .navDestination(this.panelDestination)
+      .backgroundColor($r('app.color.bg_page'))
       .width('100%')
-      // Capped rather than fitted: a sheet sized to its contents cannot scroll, and a panel taller
-      // than the screen would be clipped with its last rows unreachable. See panelMaxHeight.
-      .constraintSize({ maxHeight: this.panelMaxHeight() })
-      .fadingEdge(true)
-      .scrollBar(BarState.Off)
-      .align(Alignment.Top)
-      .padding({
-        left: $r('app.float.space_md'), right: $r('app.float.space_md'),
-        top: $r('app.float.space_sm'), bottom: $r('app.float.space_sm')
-      })
-    } else if (this.activeSheet === 'keys') {
-      this.buildKeysSheet()
+      .height('100%')
     } else if (this.activeSheet === 'scale') {
       this.buildScaleSheet()
     } else if (this.activeSheet === 'note') {
@@ -3672,9 +3640,38 @@ export struct RemoteSessionPage {
     }
   }
 
-  /** The body of a panel: the panel itself, with no scrolling of its own. */
+  /**
+   * One deeper panel, as a page of the sheet's Navigation.
+   *
+   * NavDestination is the platform's own "a level down" container: it carries the back arrow the
+   * Navigation draws, and the frame is what pops it on the back gesture. Everything the sheet opens
+   * from a panel row lands here, so no panel has to remember to provide a way back.
+   */
   @Builder
-  private buildPanelBody() {
+  private panelDestination(name: string, param: object) {
+    NavDestination() {
+      Scroll() {
+        Column({ space: $r('app.float.space_sm') }) {
+          this.buildSubPanelBody(name)
+        }
+        .width('100%')
+      }
+      .width('100%')
+      .height('100%')
+      .scrollBar(BarState.Off)
+      .align(Alignment.Top)
+      .padding({
+        left: $r('app.float.space_md'), right: $r('app.float.space_md'),
+        top: $r('app.float.space_sm'), bottom: $r('app.float.space_lg')
+      })
+    }
+    .title(this.sheetTitleFor(name))
+    .backgroundColor($r('app.color.bg_page'))
+  }
+
+  /** The root panel of the hierarchy. */
+  @Builder
+  private buildRootPanelBody() {
     if (this.activeSheet === 'ops') {
       this.buildOpsSheet()
     } else if (this.activeSheet === 'input') {
@@ -3683,41 +3680,25 @@ export struct RemoteSessionPage {
       this.buildInteractSheet()
     } else if (this.activeSheet === 'screen') {
       this.buildScreenSheet()
-    } else if (this.activeSheet === 'quality') {
-      this.buildQualitySheet()
-    } else if (this.activeSheet === 'resolution') {
-      this.buildResolutionSheet()
-    } else if (this.activeSheet === 'options') {
-      this.buildOptionsSheet()
+    } else if (this.activeSheet === 'keys') {
+      this.buildKeysSheet()
     }
   }
 
-  /**
-   * The way back from a panel opened on top of another.
-   *
-   * A sheet is a single surface here, so opening 画质 from 屏幕 replaces the content with no system
-   * back affordance of its own -- and closing it lost the panel it came from entirely. This row is
-   * that affordance: it names the panel it returns to, so the way back is a label and not a puzzle.
-   */
+  /** A panel opened from a row of another panel. */
   @Builder
-  private buildSheetBackRow() {
-    Row({ space: $r('app.float.space_xs') }) {
-      SymbolGlyph($r('sys.symbol.chevron_left'))
-        .fontSize($r('app.float.font_body'))
-        .fontColor([$r('app.color.brand')])
-      Text(this.sheetParentTitle())
-        .fontSize($r('app.float.font_body'))
-        .fontColor($r('app.color.brand'))
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
+  private buildSubPanelBody(name: string) {
+    if (name === 'quality') {
+      this.buildQualitySheet()
+    } else if (name === 'resolution') {
+      this.buildResolutionSheet()
+    } else if (name === 'options') {
+      this.buildOptionsSheet()
+    } else if (name === 'note') {
+      this.buildNoteSheet()
+    } else if (name === 'scale') {
+      this.buildScaleSheet()
     }
-    .width('100%')
-    .height($r('app.float.control_height'))
-    .padding({ left: $r('app.float.space_xs') })
-    .accessibilityText($r('app.string.session_panel_back'))
-    .onClick(() => {
-      this.goBackSheet();
-    })
   }
 
   /**
@@ -4062,11 +4043,6 @@ export struct RemoteSessionPage {
         }, (row: ChoiceRow) => row.key)
     }
     .width('100%')
-  }
-
-  /** The scroll area's cap; see PANEL_MAX_RATIO. */
-  private panelMaxHeight(): number {
-    return Math.max(PANEL_MIN_VP, Math.round(this.surfaceH * PANEL_MAX_RATIO));
   }
 
   /**
@@ -4440,7 +4416,7 @@ export struct RemoteSessionPage {
             label: $r('app.string.session_quality'),
             value: this.qualityLabel(),
             opens: () => {
-              this.openSubSheet('quality');
+              this.pushPanel('quality');
             }
           },
           {
@@ -4448,7 +4424,7 @@ export struct RemoteSessionPage {
             label: $r('app.string.session_resolution'),
             value: this.resolutionValue(),
             opens: () => {
-              this.openSubSheet('resolution');
+              this.pushPanel('resolution');
             }
           }
         ]
@@ -4639,7 +4615,7 @@ export struct RemoteSessionPage {
               chosen: this.displayMode === DISPLAY_CUSTOM,
               action: () => {
                 this.chooseDisplayMode(DISPLAY_CUSTOM);
-                this.openSubSheet('scale');
+                this.pushPanel('scale');
               }
             }
           ]
@@ -4652,7 +4628,7 @@ export struct RemoteSessionPage {
               label: $r('app.string.session_quality'),
               value: this.qualityLabel(),
               opens: () => {
-                this.openSubSheet('quality');
+                this.pushPanel('quality');
               }
             },
             {
@@ -4660,7 +4636,7 @@ export struct RemoteSessionPage {
               label: $r('app.string.session_resolution'),
               value: this.resolutionValue(),
               opens: () => {
-                this.openSubSheet('resolution');
+                this.pushPanel('resolution');
               }
             }
           ]
