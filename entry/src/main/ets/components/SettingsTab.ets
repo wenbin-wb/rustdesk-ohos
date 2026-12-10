@@ -25,6 +25,9 @@ import { ConfigManager, ServerConfig, ThemeChoice, UserProfile } from '../platfo
 import { buildDiagnosticReport, saveDiagnosticReport } from '../platform/DiagnosticsReport';
 import { ClipboardBridge } from '../platform/ClipboardBridge';
 import {
+  privacyAvailable, privacyState, privacyStateLabel, privacyStatementUrl, userAgreementUrl
+} from '../platform/PrivacyService';
+import {
   getCoreVersion, getBridgeVersion, getCoreBuildDate, getApiServer, getMyId,
   getUserDefaultOption, setUserDefaultOption,
   QUALITY_BEST, QUALITY_BALANCED, QUALITY_LOW, QUALITY_CUSTOM
@@ -498,6 +501,17 @@ export struct SettingsTab {
         this.sectionHeader($r('app.string.settings_about'))
       }
       ListItemGroup({ style: ListItemGroupStyle.CARD }) {
+        // The statement and the agreement live on AppGallery's side (see PrivacyService): the app
+        // shows their addresses and opens them, rather than shipping a copy of the text that would
+        // go stale against the hosted version.
+        ListItem() {
+          this.infoRow($r('app.string.settings_privacy_policy'), this.privacyPolicyValue(),
+            () => { this.openPrivacyStatement(); })
+        }
+        ListItem() {
+          this.infoRow($r('app.string.settings_user_agreement'), this.userAgreementValue(),
+            () => { this.openUserAgreement(); })
+        }
         ListItem() {
           // A short label and the detail in the value. The label used to be the full
           // "开源许可与第三方声明", which cannot fit the half a row gives it beside a value and was
@@ -1181,6 +1195,53 @@ export struct SettingsTab {
     } catch (e) {
       AppLog.w(TAG, 'no ability context for the store: %{public}s', messageOf(e));
       promptAction.showToast({ message: $r('app.string.settings_store_review_failed') });
+    }
+  }
+
+  /**
+   * The statement's address, or what the service says about it.
+   *
+   * With AppGallery's hosted statement the app holds no copy of the text: the value shown is the
+   * store's own URL, or the consent state when there is no URL to show yet (a development build, or
+   * the emulator, where the service is not supported).
+   */
+  private privacyPolicyValue(): ResourceStr {
+    const url = privacyStatementUrl();
+    if (url.length > 0) {
+      return url;
+    }
+    return privacyAvailable() ? privacyStateLabel(privacyState())
+      : $r('app.string.privacy_state_unavailable');
+  }
+
+  private userAgreementValue(): ResourceStr {
+    const url = userAgreementUrl();
+    return url.length > 0 ? url : $r('app.string.privacy_state_unavailable');
+  }
+
+  private openPrivacyStatement(): void {
+    this.openPrivacyLink(privacyStatementUrl());
+  }
+
+  private openUserAgreement(): void {
+    this.openPrivacyLink(userAgreementUrl());
+  }
+
+  /** One way to open either link, so the failure message is written once. */
+  private openPrivacyLink(url: string): void {
+    if (url.length === 0) {
+      promptAction.showToast({ message: $r('app.string.privacy_state_unavailable') });
+      return;
+    }
+    try {
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      context.openLink(url).catch((e: Object) => {
+        AppLog.w(TAG, 'could not open the privacy link: %{public}s', messageOf(e));
+        promptAction.showToast({ message: $r('app.string.privacy_open_failed') });
+      });
+    } catch (e) {
+      AppLog.w(TAG, 'no ability context for the privacy link: %{public}s', messageOf(e));
+      promptAction.showToast({ message: $r('app.string.privacy_open_failed') });
     }
   }
 

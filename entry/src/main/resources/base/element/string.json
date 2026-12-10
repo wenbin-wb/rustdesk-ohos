@@ -375,6 +375,41 @@
     { "name": "settings_store_review_failed", "value": "无法打开应用市场" },
     { "name": "settings_view_diagnostics", "value": "查看诊断信息" },
     { "name": "settings_view_diagnostics_hint", "value": "在应用内直接查看" }
+  ,
+    {
+      "name": "settings_privacy_policy",
+      "value": "隐私政策"
+    }
+  ,
+    {
+      "name": "settings_user_agreement",
+      "value": "用户协议"
+    }
+  ,
+    {
+      "name": "privacy_state_agreed",
+      "value": "已同意"
+    }
+  ,
+    {
+      "name": "privacy_state_disagreed",
+      "value": "未同意"
+    }
+  ,
+    {
+      "name": "privacy_state_needs_resign",
+      "value": "协议已更新，需重新同意"
+    }
+  ,
+    {
+      "name": "privacy_state_unavailable",
+      "value": "暂未接入"
+    }
+  ,
+    {
+      "name": "privacy_open_failed",
+      "value": "无法打开链接"
+    }
   ]
 }
 

@@ -375,6 +375,41 @@
     { "name": "settings_store_review_failed", "value": "Could not open AppGallery" },
     { "name": "settings_view_diagnostics", "value": "View diagnostics" },
     { "name": "settings_view_diagnostics_hint", "value": "Read it without leaving the app" }
+  ,
+    {
+      "name": "settings_privacy_policy",
+      "value": "Privacy policy"
+    }
+  ,
+    {
+      "name": "settings_user_agreement",
+      "value": "Terms of use"
+    }
+  ,
+    {
+      "name": "privacy_state_agreed",
+      "value": "Agreed"
+    }
+  ,
+    {
+      "name": "privacy_state_disagreed",
+      "value": "Not agreed"
+    }
+  ,
+    {
+      "name": "privacy_state_needs_resign",
+      "value": "Updated, please agree again"
+    }
+  ,
+    {
+      "name": "privacy_state_unavailable",
+      "value": "Not connected yet"
+    }
+  ,
+    {
+      "name": "privacy_open_failed",
+      "value": "Could not open the link"
+    }
   ]
 }
 
