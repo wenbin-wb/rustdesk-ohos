@@ -94,15 +94,16 @@ mobile/pages/remote_page.dart 的 _getMobileActionMenus()。
 | Show displays as individual windows | 不适用 |
 | Use all my displays | 不适用 |
 
-## 另开会话的能力（见 AUDIO_AND_FILE_TRANSFER.md）
+## 另开会话的能力
 
-| 原版 | 鸿蒙端 | 阻塞点 |
+| 原版 | 鸿蒙端 | 说明 |
 |---|---|---|
-| Mute（音频播放） | 未开始 | 核心缺 ohos 分支 |
-| Transfer file | 未开始 | **签名证书 APL normal 给不了所需权限** |
-| Terminal (beta) | 未开始 | 独立会话类型 |
-| TCP tunneling | 未开始 | 独立会话类型 |
+| Transfer file | **已实现** | 「互动 → 文件」，双栏浏览器 + 上传下载；权限走 FilePicker，不需要高等级权限 |
+| Mute（音频播放） | 未开始 | **核心缺 ohos 分支**：client.rs 的 start_audio 只有 PulseAudio 与 cpal 两支，真阻塞 |
+| Terminal (beta) | 未开始 | 独立会话类型 ConnType::TERMINAL，另需一套 UI |
+| TCP tunneling | 未开始 | 独立会话类型 ConnType::PORT_FORWARD |
 | View camera | 不适用 | |
+| 文件传输「受证书限制」的旧判断 | — | **错的**：查错位置了，APL normal 足够，已实现 |
 
 ## 只有对端是安卓时才有的
 

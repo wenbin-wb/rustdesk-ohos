@@ -29,7 +29,7 @@ UI 是**原生 ArkTS**（不是 Flutter），核心是 Rust 实现，经 N-API �
 完成标准是**功能对得上、用上了官方组件**，不要求和任何一版旧 UI 长得一样。
 
 找答案的顺序：已装的 skill（`.claude/skills/`，随仓库携带）→ `devecocli docs`（本地官方
-文档）→ `devecocli skills`（61 个可装）→ 自己写。详见 [HANDOFF-VERIFY.md](HANDOFF-VERIFY.md)。
+文档）→ `devecocli skills`（61 个可装）→ 自己写。检索顺序见 [DEV_STANDARD.md](DEV_STANDARD.md)。
 
 ---
 
@@ -44,7 +44,7 @@ UI 是**原生 ArkTS**（不是 Flutter），核心是 Rust 实现，经 N-API �
 | `patches/hbb_common/` | 上游 `hbb_common` 的四个鸿蒙改动，以 patch 形式留档（核心树里已应用） |
 | `tools/` | 开发辅助：系统符号名清单、UI 探针（见「调试」一节） |
 | `*.ps1` | 构建脚本，见下 |
-| `HANDOFF.md` | 交接文档：做过什么、为什么、踩过哪些坑（**第一次读这个**） |
+| `DEV_STANDARD.md` | **动手前必读**：查证来源、ArkTS/ArkUI 约束、提交门禁 |
 | `VERIFY.md` | 真机验收表（V1–V46），每条写明"不符合时说明什么" |
 | `CONTRIBUTING.md` | 提交前必须跑哪些检查、分支/提交/样式约定 |
 | `RELEASING.md` | 版本号、签名、产物命名、tag 与 Release 流程 |
@@ -52,8 +52,9 @@ UI 是**原生 ArkTS**（不是 Flutter），核心是 Rust 实现，经 N-API �
 | `CHANGELOG.md` | 用户可见的变更记录 |
 | `DEVICE_TESTS.md` | 真机验证清单与实测结论 |
 | `GESTURES.md` | 手势设计（触摸/鼠标两种模式） |
-| `DESIGN.md` / `PLAN.md` / `FEATURE_PARITY.md` | 架构、计划、与 RustDesk 客户端的差距表 |
+| `DESIGN.md` / `STRUCTURE.md` / `FEATURE_PARITY.md` | 视觉与交互设计、代码结构、与原客户端的差距表 |
 | `OHOS_DECODER_DESIGN.md` | 视频解码与渲染路径 |
+| `TESTING.md` / `BACKLOG.md` | 测试口径、尚未做的项 |
 
 `core/` 取自 RustDesk 的 Rust 树，其中 `core/libs/hbb_common`、`core/libs/scrap`、
 `core/src/flutter.rs` 等带有 `target_env = "ohos"` 的条件编译分支。**没有 submodule**，

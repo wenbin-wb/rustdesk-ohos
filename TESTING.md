@@ -113,7 +113,7 @@ $hdc = "D:\Program Files\Huawei\DevEco Studio\sdk\default\openharmony\toolchains
 
 ## 5. ⚠️ 尚未实现 —— 不要当 BUG 报
 
-本次交付的是**核心可编译且已启动 + 桥接可用 + UI 按鸿蒙规范重写（HDS）**，以下**有意未做**（计划见 `PLAN.md`）：
+本次交付的是**核心可编译且已启动 + 桥接可用 + UI 按鸿蒙规范重写（HDS）**，以下**有意未做**（清单见 `FEATURE_PARITY.md` 与 `BACKLOG.md`）：
 
 | 项 | 现状 |
 |---|---|

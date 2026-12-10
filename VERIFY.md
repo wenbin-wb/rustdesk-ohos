@@ -163,7 +163,7 @@ hdc install -r entry\build\default\outputs\default\entry-default-signed.hap
 
 ## 真机已验（2026-12-08，DevEco 模拟器 x86_64 + 自建服务器 39.108.142.143）
 
-这一轮验的是 HANDOFF-VERIFY.md 的 8 项（官方组件替换批次）。设备是模拟器而不是手机：它的
+这一轮验的是官方组件替换批次的 8 项（原 HANDOFF-VERIFY.md 清单，该文件已删除）。设备是模拟器而不是手机：它的
 `abilist` 是 x86_64，所以先补了 x86_64 的原生核心（`build_bridge_x86_64.ps1`），App 内核心/桥接
 版本均为 1.0.0 才开测。**完整结论、证据与修复清单见 [DEVICE_TESTS.md](DEVICE_TESTS.md) 第十二节。**
 

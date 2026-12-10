@@ -1,6 +1,6 @@
 # 鸿蒙视频解码器（ohos）设计方案
 
-> 本文件是 `HANDOFF.md` 第 1 项「最大阻塞」的实施设计。所有 API 签名均逐条读自
+> 本文是「视频上屏」这一项最大阻塞的实施设计。所有 API 签名均逐条读自
 > `C:\ohos-ndk\sysroot\usr\include\multimedia\player_framework\*`，非推测。
 
 ---

@@ -15,7 +15,7 @@
 # The .so is a build artifact and is gitignored, matching how the Android build treats
 # jniLibs: run this script after cloning, before building the HAP.
 #
-# Requires the environment described in PLAN.md: rustup with the
+# Requires the environment described in README.md and setup_ohos_toolchain.ps1: rustup with the
 # aarch64-unknown-linux-ohos target, the DevEco OHOS NDK reachable as C:\ohos-ndk (a
 # space-free junction), a mingw-w64 host toolchain, prebuilt OpenSSL for ohos, and a
 # cross-built libopus. rust_ohos_build.ps1 carries the rest of the wiring.

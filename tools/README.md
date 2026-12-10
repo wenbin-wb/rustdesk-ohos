@@ -34,3 +34,7 @@ rg -i '^(device|pc|laptop|computer)' tools/system-symbols.txt
 
 A name being listed means the compiler will accept it. It says nothing about what the glyph looks
 like — that still needs a device, or the HarmonyOS symbol gallery.
+
+## brand/
+
+应用图标的生成管线：app_icon.svg 是源，icon_gen.py 按 core/res/icon.png 量出的比例画多边形，4 倍超采样后输出前景/背景两张 PNG（鸿蒙分层图标）。用法见脚本头部的说明。

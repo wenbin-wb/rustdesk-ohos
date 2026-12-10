@@ -113,7 +113,7 @@ interface AppliedFilter {
 const FILTER_BOOK = 'book';
 const FILTER_TAG = 'tag';
 
-// Migrated from V1 state management to V2 (see V2-MIGRATION.md): @Component → @ComponentV2,
+// Migrated from V1 state management to V2 (see DEV_STANDARD.md 7.5): @Component → @ComponentV2,
 // @State → @Local, @Prop → @Param, @Watch → @Monitor, and the four @Link members → @Param plus an
 // @Event that hands the new value back to the page. The page above is still V1 and owns the state.
 @ComponentV2
