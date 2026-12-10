@@ -76,6 +76,12 @@ const ISSUE_TRACKER_URL = 'https://github.com/wenbin-wb/rustdesk-ohos/issues';
 const SHEET_DEFAULT_DISPLAY = 'default-display';
 const SHEET_DEFAULT_POINTER = 'default-pointer';
 
+/** Body height, in vp, of a picker dialog with three to four option rows. */
+const PICKER_DIALOG_SHORT_VP = 300;
+
+/** Body height, in vp, of the two pickers that are text to scroll (licences, diagnostics). */
+const PICKER_DIALOG_TALL_VP = 640;
+
 /**
  * Keys of the session defaults, shared with the session page.
  *
@@ -732,11 +738,33 @@ export struct SettingsTab {
       .width('100%')
       .alignItems(VerticalAlign.Center)
 
-      this.buildSheet()
+      // The dialog's height is its content's (BaseDialogOptions exposes no height), and the picker
+      // bodies are written for a sheet: their height('100%') has to be given a parent that decides.
+      Column() {
+        this.buildSheet()
+      }
+      .width('100%')
+      .height(this.pickerContentHeight())
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
     .padding($r('app.float.space_lg'))
+  }
+
+  /**
+   * Height of the dialog's body, in vp.
+   *
+   * Row count, not a fixed dialog size: the four short pickers have three to four options, while the
+   * licences and the diagnostics report are text to scroll and take most of the window.
+   */
+  private pickerContentHeight(): number {
+    switch (this.pagePicker) {
+      case SHEET_LICENCE:
+      case SHEET_DIAGNOSTICS:
+        return PICKER_DIALOG_TALL_VP;
+      default:
+        return PICKER_DIALOG_SHORT_VP;
+    }
   }
 
   /** How wide the dialog may be: a wide window does not want a stamp, a phone never gets here. */
