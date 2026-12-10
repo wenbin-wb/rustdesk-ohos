@@ -358,7 +358,18 @@
     { "name": "peers_group_earlier", "value": "Earlier" },
     { "name": "home_hint_title", "value": "First time?" },
     { "name": "home_hint_body", "value": "Enter the other device's ID above and tap Connect; that ID is on the home screen of their client. Devices you connect to appear under Recent below." },
-    { "name": "home_hint_dismiss", "value": "Do not show again" }
+    { "name": "home_hint_dismiss", "value": "Do not show again" },
+    { "name": "settings_feedback", "value": "Feedback" },
+    { "name": "settings_export_logs", "value": "Export diagnostics" },
+    { "name": "settings_export_logs_hint", "value": "Save a file to send" },
+    { "name": "settings_export_logs_done", "value": "Diagnostics saved" },
+    { "name": "settings_export_logs_failed", "value": "Export failed, please try again" },
+    { "name": "settings_copy_diagnostics", "value": "Copy diagnostics" },
+    { "name": "settings_copy_diagnostics_hint", "value": "Paste into a message" },
+    { "name": "settings_copy_diagnostics_done", "value": "Diagnostics copied" },
+    { "name": "settings_report_issue", "value": "Report a problem" },
+    { "name": "settings_report_issue_hint", "value": "Open the issue tracker in a browser" },
+    { "name": "settings_report_issue_failed", "value": "Could not open a browser" }
   ]
 }
 

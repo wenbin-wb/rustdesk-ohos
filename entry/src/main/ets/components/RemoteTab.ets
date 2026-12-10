@@ -27,6 +27,7 @@ import { applyAlias, readNote, writeNote } from '../common/PeerNotes';
 import { EmptyState } from './ui/EmptyState';
 import { formatId, idKey, isConnectableId } from '../common/PeerId';
 import { EventBus } from '../common/event-bus';
+import { record } from '../common/Diagnostics';
 import { presence } from '../common/Presence';
 import { messageOf } from '../common/errors';
 
@@ -649,6 +650,7 @@ export struct RemoteTab {
     if (!isConnectableId(this.remoteIdInput)) {
       this.connectionStatus = $r('app.string.error_invalid_id');
       this.statusShown = true;
+      record('connect', 'refused: not a usable id');
       this.connecting = false;
       return;
     }
@@ -660,6 +662,7 @@ export struct RemoteTab {
     }
     this.connectionStatus = $r('app.string.session_request_sent');
     this.statusShown = true;
+    record('connect', 'requesting a session');
     this.connecting = true;
     // The bare id, not the field's contents: the field is for typing, and every consumer below
     // keys on the canonical form.
@@ -1297,6 +1300,7 @@ export struct RemoteTab {
         value: $r('app.string.common_confirm'),
         action: () => {
           ConfigManager.getInstance().clearRecentPeers().then(() => {
+            record('connect', 'recent list cleared');
             this.recentDevices = [];
             promptAction.showToast({ message: $r('app.string.peers_recent_cleared') });
           }).catch((e: Object) => {

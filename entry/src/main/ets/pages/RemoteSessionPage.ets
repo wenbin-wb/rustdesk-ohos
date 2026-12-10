@@ -35,6 +35,8 @@ import {
   getReverseMouseWheel, setReverseMouseWheel
 } from '../platform/RustDeskBridge';
 import { messageOf } from '../common/errors';
+import { record } from '../common/Diagnostics';
+import { textOf } from '../common/ResourceText';
 import { newUuid } from '../common/uuid';
 import { EventBus } from '../common/event-bus';
 
@@ -1008,6 +1010,7 @@ export struct RemoteSessionPage {
     // delivery but asks the bus not to poll for it, and its timer calls drainAs instead.
     EventBus.getInstance().subscribe(EVENT_OWNER, (event: string) => this.handleBusEvent(event), true);
     this.sessionId = this.newSessionId();
+    record('session', 'opening ' + this.rawTarget());
     this.beginSession();
     this.applySessionDefaults();
     this.timerId = setInterval(() => {
@@ -1357,6 +1360,9 @@ export struct RemoteSessionPage {
   }
 
   private fail(message: ResourceStr): void {
+    // Every failure on this page also goes into the diagnostics ring, because a failed session is
+    // exactly what a bug report is about and hilog is not something a user can send.
+    record('session', 'failed: ' + textOf(message));
     this.report(message, true);
   }
 
@@ -1664,6 +1670,7 @@ export struct RemoteSessionPage {
       if (!this.statusReported || this.statusIsError) {
         this.report($r('app.string.session_status_connected'), false);
       }
+      record('session', 'picture arrived, session up');
       this.rememberAcceptedPassword();
       // The mode outlives the session, so the peer is told again on every connect.
       this.syncRemoteCursor(this.trackpad);

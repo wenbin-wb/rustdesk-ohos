@@ -20,7 +20,9 @@
  * a row that opens nothing, or a switch that changes nothing, is worse than an absent one.
  */
 
-import { ConfigManager, UserProfile, ThemeChoice } from '../platform/ConfigStorage';
+import { ConfigManager, ServerConfig, ThemeChoice, UserProfile } from '../platform/ConfigStorage';
+import { buildDiagnosticReport, saveDiagnosticReport } from '../platform/DiagnosticsReport';
+import { ClipboardBridge } from '../platform/ClipboardBridge';
 import {
   getCoreVersion, getBridgeVersion, getCoreBuildDate, getApiServer, getMyId,
   getUserDefaultOption, setUserDefaultOption,
@@ -33,7 +35,6 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { applyTheme } from '../platform/ThemeService';
 import { messageOf } from '../common/errors';
 import { formatId } from '../common/PeerId';
-import { ClipboardBridge } from '../platform/ClipboardBridge';
 
 const DOMAIN = 0x0000;
 const TAG = 'RustDeskSettings';
@@ -64,6 +65,9 @@ const OPTION_IMAGE_QUALITY = 'image_quality';
 const SHEET_LICENCE = 'licence';
 const SHEET_THEME = 'theme';
 const SHEET_QUALITY = 'quality';
+
+/** Where a bug report goes. One place, so the row and any doc cannot disagree. */
+const ISSUE_TRACKER_URL = 'https://github.com/wenbin-wb/rustdesk-ohos/issues';
 const SHEET_DEFAULT_DISPLAY = 'default-display';
 const SHEET_DEFAULT_POINTER = 'default-pointer';
 
@@ -442,6 +446,32 @@ export struct SettingsTab {
               })
           }
   }, (revision: number) => revision.toString())
+      }
+      .margin({ left: 0, right: 0 })
+      .divider(this.rowDivider())
+
+      ListItem() {
+        this.sectionHeader($r('app.string.settings_feedback'))
+      }
+      ListItemGroup({ style: ListItemGroupStyle.CARD }) {
+        // Three ways out of a problem, in the order they help: a file to attach, text to paste, and
+        // the issue tracker. The first two were impossible before -- the app logged through hilog,
+        // which needs a debug connection, so a user reporting a fault had nothing to send.
+        ListItem() {
+          this.infoRow($r('app.string.settings_export_logs'),
+            $r('app.string.settings_export_logs_hint'),
+            () => { this.exportDiagnostics(); })
+        }
+        ListItem() {
+          this.infoRow($r('app.string.settings_copy_diagnostics'),
+            $r('app.string.settings_copy_diagnostics_hint'),
+            () => { this.copyDiagnostics(); })
+        }
+        ListItem() {
+          this.infoRow($r('app.string.settings_report_issue'),
+            $r('app.string.settings_report_issue_hint'),
+            () => { this.openIssueTracker(); })
+        }
       }
       .margin({ left: 0, right: 0 })
       .divider(this.rowDivider())
@@ -1002,6 +1032,64 @@ export struct SettingsTab {
   private defaultDisplayRow() {
     this.infoRow($r('app.string.settings_default_display'), this.defaultDisplayLabel(),
       () => { this.sheetOpen = true; this.openSheet = SHEET_DEFAULT_DISPLAY; })
+  }
+
+  /**
+   * Write the diagnostics to a file the user chooses.
+   *
+   * The system save dialog, not a private directory: a report the user cannot attach is not an export.
+   */
+  private exportDiagnostics(): void {
+    try {
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      const report = buildDiagnosticReport();
+      saveDiagnosticReport(context, report).then((name: string) => {
+        if (name.length === 0) {
+          return;   // The user cancelled the save dialog; nothing happened, so nothing to say.
+        }
+        promptAction.showToast({ message: $r('app.string.settings_export_logs_done') });
+      }).catch((e: Object) => {
+        hilog.warn(DOMAIN, TAG, 'could not export the diagnostics: %{public}s', messageOf(e));
+        promptAction.showToast({ message: $r('app.string.settings_export_logs_failed') });
+      });
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'diagnostics unavailable: %{public}s', messageOf(e));
+      promptAction.showToast({ message: $r('app.string.settings_export_logs_failed') });
+    }
+  }
+
+  /** The same report, into the clipboard, for pasting into a chat. */
+  private copyDiagnostics(): void {
+    try {
+      const report = buildDiagnosticReport();
+      ClipboardBridge.getInstance().setText(report.text).then((ok: boolean) => {
+        promptAction.showToast({
+          message: ok
+            ? $r('app.string.settings_copy_diagnostics_done')
+            : $r('app.string.home_copy_id_failed')
+        });
+      }).catch((e: Object) => {
+        hilog.warn(DOMAIN, TAG, 'could not copy the diagnostics: %{public}s', messageOf(e));
+        promptAction.showToast({ message: $r('app.string.home_copy_id_failed') });
+      });
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'diagnostics unavailable: %{public}s', messageOf(e));
+      promptAction.showToast({ message: $r('app.string.home_copy_id_failed') });
+    }
+  }
+
+  /** Open the project's issue tracker in the browser. */
+  private openIssueTracker(): void {
+    try {
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      context.openLink(ISSUE_TRACKER_URL).catch((e: Object) => {
+        hilog.warn(DOMAIN, TAG, 'could not open the issue tracker: %{public}s', messageOf(e));
+        promptAction.showToast({ message: $r('app.string.settings_report_issue_failed') });
+      });
+    } catch (e) {
+      hilog.warn(DOMAIN, TAG, 'no ability context for the issue tracker: %{public}s', messageOf(e));
+      promptAction.showToast({ message: $r('app.string.settings_report_issue_failed') });
+    }
   }
 
   /** The heading above a card, in the system's own heading size and colour. */
