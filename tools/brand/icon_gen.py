@@ -22,7 +22,12 @@ Outputs (default out/icon/candidates/)
     layered/<id>_back.png     HarmonyOS background layer (opaque white)
     preview_board.png         all candidates on a launcher-style mockup
 
-Run: python tools/brand/icon_gen.py [--only c1,c2] [--no-board]
+With --splash it also writes the launch-page mark (no plate, 256px) that
+startWindowIcon / startWindowAppIcon point at.
+
+Run: python tools/brand/icon_gen.py [--only c1,c2] [--paint flat] [--no-board]
+     python tools/brand/icon_gen.py --paint flat --only c1 --no-board \
+         --splash entry/src/main/resources/base/media/start_window_logo.png
 """
 
 from __future__ import annotations
@@ -245,6 +250,17 @@ def paint_for(kind: str, size: int) -> Image.Image:
     raise ValueError(kind)
 
 
+def clean_alpha(img: Image.Image) -> Image.Image:
+    """Zero the colour of fully transparent pixels.
+
+    Downscaling bleeds colour into pixels that end up fully transparent; zeroing
+    them keeps a layer free of fringe artefacts on any backdrop.
+    """
+    arr = np.asarray(img).copy()
+    arr[arr[:, :, 3] == 0, :3] = 0
+    return Image.fromarray(arr, "RGBA")
+
+
 def render(shapes, plate: str | None = "white") -> Image.Image:
     """Rasterise shapes over an optional plate; ``plate=None`` keeps alpha."""
     if plate == "white":
@@ -260,13 +276,7 @@ def render(shapes, plate: str | None = "white") -> Image.Image:
         base.paste(paint_for(kind, S), (0, 0), mask)
 
     out = base.resize((W, W), Image.LANCZOS)
-    if plate is None:
-        # Downscaling bleeds colour into pixels that end up fully transparent;
-        # zeroing them keeps the layer free of fringe artefacts on any backdrop.
-        arr = np.asarray(out).copy()
-        arr[arr[:, :, 3] == 0, :3] = 0
-        out = Image.fromarray(arr, "RGBA")
-    return out
+    return clean_alpha(out) if plate is None else out
 
 
 # --------------------------------------------------------------------------- #
@@ -372,6 +382,18 @@ CANDIDATES = {
     "c5": ("c5_ring_dot", "环·节点", c5_ring_dot),
     "c6": ("c6_ring_devices", "环·双机", c6_ring_devices),
 }
+
+#: Splash mark drawn straight onto the launch-page background colour, so it
+#: carries no plate of its own: with the white plate it reads as a card floating
+#: on the page colour, which is the "not immersive" defect this fixes. 256x256
+#: is the ceiling set by the @performance/start-window-icon-check lint rule.
+SPLASH_SIZE = 256
+
+
+def export_splash(path: Path, size: int = SPLASH_SIZE) -> None:
+    img = render(c1_ring_screen(), plate=None).resize((size, size), Image.LANCZOS)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    clean_alpha(img).save(path)
 
 
 # --------------------------------------------------------------------------- #
@@ -518,6 +540,8 @@ def main() -> None:
     ap.add_argument("--only", default="")
     ap.add_argument("--paint", choices=("grad", "flat"), default="grad")
     ap.add_argument("--no-board", action="store_true")
+    ap.add_argument("--splash", default="",
+                    help="also write the plate-less launch-page mark here")
     args = ap.parse_args()
     PAINT_MODE = args.paint
 
@@ -546,6 +570,11 @@ def main() -> None:
         board = out / "preview_board.png"
         build_board(entries, board, ref_path=root / "core/res/icon.png")
         print(f"board -> {board}")
+
+    if args.splash:
+        splash = root / args.splash
+        export_splash(splash)
+        print(f"splash -> {splash}")
 
 
 if __name__ == "__main__":

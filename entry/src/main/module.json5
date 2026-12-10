@@ -33,7 +33,13 @@
         "icon": "$media:layered_image",
         "label": "$string:EntryAbility_label",
         // Splash icon is a single flat PNG on purpose: startWindowIcon is not a layered slot.
-        "startWindowIcon": "$media:icon",
+        // Enhanced launch page (API 19+). Its resource is scaled by the system to fit the window,
+        // while the simple startWindowIcon below is drawn at the asset's own pixel size -- a
+        // 1024x1024 icon filled the entire screen. The mark also ships without its white plate so
+        // it sits directly on start_window_background, which is the page colour, instead of
+        // splashing a white square onto it.
+        "startWindow": "$profile:start_window",
+        "startWindowIcon": "$media:start_window_logo",
         "startWindowBackground": "$color:start_window_background",
         "exported": true,
         "skills": [
