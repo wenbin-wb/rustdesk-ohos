@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
-    <linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="120" y1="904" x2="904" y2="120">
+    <linearGradient id="glyph" gradientUnits="userSpaceOnUse" x1="256" y1="830" x2="784" y2="336">
       <stop offset="0" stop-color="#0071FF"/>
       <stop offset="1" stop-color="#00BFE1"/>
     </linearGradient>
   </defs>
-  <rect width="1024" height="1024" fill="url(#bg)"/>
-<g fill="#FFFFFF" stroke="#FFFFFF">
+  <rect width="1024" height="1024" fill="#FFFFFF"/>
+  <g transform="translate(51 51) scale(0.9)" fill="url(#glyph)" stroke="url(#glyph)">
   <rect x="256" y="336" width="512" height="328" rx="56" fill="none" stroke-width="40"/>
   <path d="M470 470 L470 830 L560 740 L628 872 L724 824 L656 690 L784 690 Z"/></g>
 </svg>
