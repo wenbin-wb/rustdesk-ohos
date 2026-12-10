@@ -24,6 +24,7 @@ import { AppLog } from '../common/AppLog';
 import { ConfigManager, ServerConfig, ThemeChoice, UserProfile } from '../platform/ConfigStorage';
 import { buildDiagnosticReport, saveDiagnosticReport } from '../platform/DiagnosticsReport';
 import { ClipboardBridge } from '../platform/ClipboardBridge';
+import { Breakpoint, observeBreakpoint, usesSideNavigation } from '../common/Breakpoint';
 import {
   privacyAvailable, privacyState, privacyStateLabel, privacyStatementUrl, userAgreementUrl
 } from '../platform/PrivacyService';
@@ -161,6 +162,18 @@ export struct SettingsTab {
    */
   @Local private sheetOpen: boolean = false;
 
+  /** Width band of the window: decides sheet-versus-page for a picker. */
+  @Local private breakpoint: Breakpoint = Breakpoint.Sm;
+
+  /**
+   * Which picker is open as a page instead of a sheet, or empty.
+   *
+   * Wide windows get the page. SheetOptions exposes height and preferType but no width, so a popup
+   * sheet is whatever the platform shrink-wraps it to -- on a tablet a phone-sized column over a wide
+   * empty window, which is the wrong shape for the window it sits in.
+   */
+  @Local private pagePicker: string = '';
+
   /** Bumped by every choice that a row displays; see RefreshableRows. */
   @Local private valuesRevision: number = 0;
   /** The quality a new session starts at, as the core stores it. */
@@ -193,6 +206,14 @@ export struct SettingsTab {
   scroller: Scroller = new Scroller();
 
   aboutToAppear(): void {
+    observeBreakpoint(this.getUIContext(), (bp: Breakpoint) => {
+      this.breakpoint = bp;
+      // A band change while a sheet is open would leave it open in the wrong shape.
+      if (this.sheetOpen && usesSideNavigation(bp)) {
+        this.pagePicker = this.openSheet;
+        this.sheetOpen = false;
+      }
+    });
     this.loadCoreFacts();
     this.loadPreferences();
   }
@@ -322,6 +343,15 @@ export struct SettingsTab {
    * leads somewhere.
    */
   build() {
+    if (this.pagePicker !== '') {
+      this.buildPickerPage()
+    } else {
+      this.buildSettingsList()
+    }
+  }
+
+  @Builder
+  private buildSettingsList() {
     // Still a List: `ListItem` and `ListItemGroup` are only legal inside one, and they are what
     // give this page the platform's card sections. What was wrong was not the List but that the
     // shell never knew about it -- see Index.settingsScroller. With the scroller handed to
@@ -479,8 +509,7 @@ export struct SettingsTab {
             $r('app.string.settings_view_diagnostics_hint'),
             () => {
               this.diagnosticsText = buildDiagnosticReport().text;
-              this.openSheet = SHEET_DIAGNOSTICS;
-              this.sheetOpen = true;
+              this.openPicker(SHEET_DIAGNOSTICS);
             })
         }
         ListItem() {
@@ -530,7 +559,7 @@ export struct SettingsTab {
           // shown truncated to "开源许可与第三方..." -- a row that never says what it is.
           this.infoRow($r('app.string.settings_licence'),
             $r('app.string.settings_licence_hint'),
-            () => { this.sheetOpen = true; this.openSheet = SHEET_LICENCE; })
+            () => { this.openPicker(SHEET_LICENCE); })
         }
       }
       .margin({ left: 0, right: 0 })
@@ -615,6 +644,70 @@ export struct SettingsTab {
   }
 
   /** Whichever of this page's sheets is up. */
+  /** Open a picker in the shape the window calls for. */
+  private openPicker(kind: string): void {
+    if (usesSideNavigation(this.breakpoint)) {
+      // openSheet carries the body as well: buildSheet dispatches on it, and the page reuses that
+      // body so the two shapes cannot drift apart.
+      this.openSheet = kind;
+      this.pagePicker = kind;
+      return;
+    }
+    this.openSheet = kind;
+    this.sheetOpen = true;
+  }
+
+  /** A picker as a page: a back row, then the body the sheet would have shown. */
+  @Builder
+  private buildPickerPage() {
+    Column() {
+      Row({ space: $r('app.float.space_sm') }) {
+        SymbolGlyph($r('sys.symbol.chevron_left'))
+          .fontSize($r('app.float.font_title'))
+          .fontColor([$r('app.color.brand_text')])
+        Text(this.pickerTitle())
+          .fontSize($r('app.float.font_title'))
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.text_title'))
+      }
+      .width('100%')
+      .padding({
+        top: $r('app.float.space_md'), bottom: $r('app.float.space_md')
+      })
+      .accessibilityGroup(true)
+      .accessibilityText($r('app.string.common_back'))
+      .onClick(() => {
+        this.pagePicker = '';
+      })
+
+      this.buildSheet()
+    }
+    .width('100%')
+    .height('100%')
+    .alignItems(HorizontalAlign.Start)
+    .padding({
+      left: $r('app.float.space_lg'), right: $r('app.float.space_lg')
+    })
+  }
+
+  /** The page's heading, so the user can tell which picker they are in. */
+  private pickerTitle(): Resource {
+    switch (this.pagePicker) {
+      case SHEET_QUALITY:
+        return $r('app.string.settings_quality');
+      case SHEET_THEME:
+        return $r('app.string.settings_theme');
+      case SHEET_DEFAULT_POINTER:
+        return $r('app.string.settings_default_pointer');
+      case SHEET_DEFAULT_DISPLAY:
+        return $r('app.string.settings_default_display');
+      case SHEET_LICENCE:
+        return $r('app.string.settings_licence');
+      default:
+        return $r('app.string.settings_view_diagnostics');
+    }
+  }
+
   @Builder
   private buildSheet() {
     if (this.openSheet === SHEET_LICENCE) {
@@ -1129,28 +1222,28 @@ export struct SettingsTab {
   @Builder
   private themeRow() {
     this.infoRow($r('app.string.settings_theme'), this.themeLabel(),
-      () => { this.sheetOpen = true; this.openSheet = SHEET_THEME; })
+      () => { this.openPicker(SHEET_THEME); })
   }
 
   /** 默认画质, with the quality a new session starts at. */
   @Builder
   private qualityRow() {
     this.infoRow($r('app.string.settings_quality'), this.qualityLabel(),
-      () => { this.sheetOpen = true; this.openSheet = SHEET_QUALITY; })
+      () => { this.openPicker(SHEET_QUALITY); })
   }
 
   /** 指针模式, with the mode a new session starts in. */
   @Builder
   private defaultPointerRow() {
     this.infoRow($r('app.string.settings_default_pointer'), this.defaultPointerLabel(),
-      () => { this.sheetOpen = true; this.openSheet = SHEET_DEFAULT_POINTER; })
+      () => { this.openPicker(SHEET_DEFAULT_POINTER); })
   }
 
   /** 适配方式, with the fit a new session starts with. */
   @Builder
   private defaultDisplayRow() {
     this.infoRow($r('app.string.settings_default_display'), this.defaultDisplayLabel(),
-      () => { this.sheetOpen = true; this.openSheet = SHEET_DEFAULT_DISPLAY; })
+      () => { this.openPicker(SHEET_DEFAULT_DISPLAY); })
   }
 
   /**

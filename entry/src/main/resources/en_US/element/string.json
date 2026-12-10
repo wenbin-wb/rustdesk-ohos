@@ -415,6 +415,11 @@
       "name": "permission_reason_background",
       "value": "Keep the remote session alive when switching apps"
     }
+  ,
+    {
+      "name": "common_back",
+      "value": "Back"
+    }
   ]
 }
 

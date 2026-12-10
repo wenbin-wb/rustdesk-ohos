@@ -415,6 +415,11 @@
       "name": "permission_reason_background",
       "value": "保持远程会话连接，切到其他应用时不中断"
     }
+  ,
+    {
+      "name": "common_back",
+      "value": "返回"
+    }
   ]
 }
 
