@@ -425,6 +425,11 @@
       "name": "picker_close",
       "value": "Close"
     }
+  ,
+    {
+      "name": "server_custom_label",
+      "value": "Custom server"
+    }
   ]
 }
 

@@ -425,6 +425,11 @@
       "name": "picker_close",
       "value": "关闭"
     }
+  ,
+    {
+      "name": "server_custom_label",
+      "value": "自建服务器"
+    }
   ]
 }
 

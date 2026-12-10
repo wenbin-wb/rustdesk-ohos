@@ -706,7 +706,15 @@ struct Index {
    * empty case has one meaning: no custom server.
    */
   private serverLabelValue(): ResourceStr {
-    return this.serverLabelText.length > 0 ? this.serverLabelText : $r('app.string.home_public_relay');
+    if (this.serverLabelText.length === 0) {
+      return $r('app.string.home_public_relay');
+    }
+    if (!usesSideNavigation(this.breakpoint)) {
+      return this.serverLabelText;
+    }
+    // Beside a rail there is no room for a host:port, and a subtitle is a label rather than a value.
+    // The address itself is one tap away, on the server row in Settings.
+    return $r('app.string.server_custom_label');
   }
 
   /**
