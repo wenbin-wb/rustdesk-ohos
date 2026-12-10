@@ -91,7 +91,11 @@ RDRemote-…-<…>.hap.sha256
    → 取消勾选 "Automatically generate signature"，依次填入：
    Store file（.p12）、Store password、Key alias、Key password；
    Profile file（.p7b）、Certpath file（.cer）；点击 Apply。签名算法固定 SHA256withECDSA。
-6. **打包**：assembleHap 产出的 entry-default-signed.hap 即可上传商店。
+6. **受限权限**：`KEEP_BACKGROUND_RUNNING` 需要在 AGC 的 **ACL 权限申请**里勾选并说明用途
+   （远程会话保活：切到其他应用时不中断连接）。
+   未授予时，会话建立时申请连续任务会失败，日志为 `9800005 Continuous Task verification failed.`
+   （实测于平板模拟器；真机同样需要该 ACL）。提交审核的说明里也要写上这条用途。
+7. **打包**：assembleHap 产出的 entry-default-signed.hap 即可上传商店。
 
 **凭据存放**（所有者本人）：.p12 / .p7b / .cer 与三个密码放在仓库外的固定目录
 （例如 `%USERPROFILE%\.rdremote-signing\`）。仓库里的 signingConfigs 只写相对路径、不写密码，
@@ -107,7 +111,7 @@ RDRemote-…-<…>.hap.sha256
    拿不到链接时显示「暂未接入」。
    **重要**：走托管时首启隐私弹窗由系统统一弹，应用内**不得**自行实现隐私弹窗（官方明确说会驳回），
    所以本应用没有自己的同意弹窗。
-3. **首启同意**：隐私政策落地后，在首启时弹一次同意（不同意则不进入主界面）。这一步依赖 2。
+3. **首启同意**：走托管后由系统统一弹，应用内**不要**自己实现（见 3.2 第 2 条）。
 4. **应用信息**：包名（现为 `com.wenbin.rdremote`）、应用名称、分类、年龄分级、截图（至少 3 张，
    建议首页 / 会话画面 / 设置）、一句话简介与详细描述。
 5. **版权与商标决定**：图标沿用上游 RustDesk 的标识形状。对上架而言这是**需要所有者拍板**的风险项：

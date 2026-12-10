@@ -12,7 +12,7 @@ import { RemoteCursor, CursorFeed, CursorShape } from '../components/RemoteCurso
 import { WindowInsets, windowInsets } from '../common/WindowInsets';
 import { SessionBar } from '../components/SessionBar';
 import { SessionEffects } from '../components/SessionEffects';
-import { Breakpoint, observeBreakpoint, atLeast } from '../common/Breakpoint';
+import { Breakpoint, observeBreakpoint, atLeast, usesSideNavigation } from '../common/Breakpoint';
 import { ClipboardSync } from '../platform/ClipboardSync';
 import { ClipboardBridge } from '../platform/ClipboardBridge';
 import { ConfigManager } from '../platform/ConfigStorage';
@@ -989,6 +989,9 @@ export struct RemoteSessionPage {
   /** Guards against starting twice, which would leave a second connection behind. */
   private startAttempted: boolean = false;
   aboutToAppear(): void {
+    observeBreakpoint(this.getUIContext(), (bp: Breakpoint) => {
+      this.breakpoint = bp;
+    });
     // RESIZE rather than the default OFFSET.
     //
     // OFFSET moves the page up but leaves its height unchanged, so a stack filling the page keeps
@@ -3395,10 +3398,20 @@ export struct RemoteSessionPage {
    * setting only one is how a sheet opens with the wrong content, or with none at all. See the note
    * on `sheetOpen` for why they are two values rather than one.
    */
+  /** Id of the panel dialog on a wide window, or -1; needed to close it. */
+  private panelDialogId: number = -1;
+
   private openSheet(kind: string): void {
     // A panel opened from the bar is the root of its own hierarchy.
     this.panelPath.clear(false);
     this.activeSheet = kind;
+    if (usesSideNavigation(this.breakpoint)) {
+      // Beside a rail the system sheet is a phone-shaped drawer pinned to the bottom edge, and it
+      // covers the picture being controlled. The panels are therefore opened with the official
+      // dialog API, whose BaseDialogOptions carries a width -- the sheet options do not.
+      this.openPanelDialog();
+      return;
+    }
     this.sheetOpen = true;
     this.sheetOpenedAtMs = Date.now();
   }
@@ -3425,6 +3438,56 @@ export struct RemoteSessionPage {
    */
   private closeSheet(): void {
     this.sheetOpen = false;
+    this.closePanelDialog();
+  }
+
+  /** Open the active panel in the official dialog, sized for the window. */
+  private openPanelDialog(): void {
+    const prompt = this.getUIContext().getPromptAction();
+    prompt.openCustomDialog({
+      builder: () => {
+        this.buildActiveSheet()
+      },
+      width: this.panelDialogWidth(),
+      height: this.panelDialogHeight(),
+      alignment: DialogAlignment.Center,
+      autoCancel: true,
+      cornerRadius: $r('app.float.radius_sheet'),
+      backgroundColor: $r('app.color.bg_card'),
+      onWillDismiss: () => {
+        this.panelDialogId = -1;
+        this.sheetOpen = false;
+        this.activeSheet = 'none';
+        this.panelPath.clear(false);
+      }
+    }).then((id: number) => {
+      this.panelDialogId = id;
+    }).catch((e: Object) => {
+      AppLog.w(TAG, 'could not open the panel dialog: %{public}s', messageOf(e));
+      this.activeSheet = 'none';
+    });
+  }
+
+  private closePanelDialog(): void {
+    if (this.panelDialogId < 0) {
+      return;
+    }
+    const id = this.panelDialogId;
+    this.panelDialogId = -1;
+    try {
+      this.getUIContext().getPromptAction().closeCustomDialog(id);
+    } catch (e) {
+      AppLog.w(TAG, 'could not close the panel dialog: %{public}s', messageOf(e));
+    }
+  }
+
+  /** Wide enough to read a panel and narrow enough to leave the picture visible beside it. */
+  private panelDialogWidth(): number {
+    return this.breakpoint === Breakpoint.Xl ? 640 : 560;
+  }
+
+  private panelDialogHeight(): number {
+    return this.breakpoint === Breakpoint.Xl ? 720 : 640;
   }
 
   private sheetHeight(): SheetSize {
