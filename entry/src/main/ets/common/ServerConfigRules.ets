@@ -49,6 +49,23 @@ export function invalidServerField(cfg: ServerConfig): Resource | undefined {
   return undefined;
 }
 
+/**
+ * Whether the API server is addressed over plain HTTP.
+ *
+ * Signing in sends a password and the reply carries a bearer token, so this is the one field where
+ * a scheme is a security decision rather than a preference. Loopback is exempt: a server on the
+ * same machine never leaves the device, and refusing it would break local development.
+ */
+export function apiServerIsCleartext(api: string): boolean {
+  const value = api.trim().toLowerCase();
+  if (!value.startsWith('http://')) {
+    return false;
+  }
+  const rest = value.substring('http://'.length);
+  const host = rest.split('/')[0].split(':')[0];
+  return !(host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1');
+}
+
 /** `host`, `host:port` or `[v6]:port` -- the forms a rendezvous or relay address takes. */
 function isHost(value: string): boolean {
   if (/\s/.test(value)) {

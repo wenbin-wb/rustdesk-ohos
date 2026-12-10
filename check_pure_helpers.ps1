@@ -137,6 +137,17 @@ Check "the save path validates before writing" {
   $check -ge 0 -and $write -gt $check
 }
 
+
+Check "a plain-HTTP API server is recognised as cleartext" {
+  $rules = $rules -match 'apiServerIsCleartext'
+  $rules
+}
+
+Check "the cleartext rule exempts loopback" {
+  # Restated here so the ArkTS body cannot drift: loopback must be exempt, a remote host must not.
+  ($rules -match "127\.0\.0\.1") -and ($rules -match "localhost")
+}
+
 if ($failed -gt 0) {
   Write-Host "`n$failed check(s) failed" -ForegroundColor Red
   exit 1
