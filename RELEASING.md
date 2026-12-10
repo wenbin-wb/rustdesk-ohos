@@ -6,8 +6,10 @@
 `entry/oh-package.json5` 与 `entry/src/main/types/librustdesk_ohos/oh-package.json5` 里的
 `version` 是它的副本，发版前必须一致（未来由脚本校验）。
 
-- `versionCode`：整数，每次发版递增。当前 `1000000` / `1.0.0`（首版；之后每次发版递增）。
-- `versionName`：用户可见版本，与 tag 一致（`v1.0.0`）。
+- `versionCode`：整数，每次发版递增。当前 `1001000` / `1.1.0`。
+- `versionName`：用户可见版本，与 tag 一致（`v1.1.0`）。
+- `core/src/version.rs` 的 `VERSION` / `BUILD_DATE` 是**构建脚本生成的**：取自 `app.json5` 的
+  `versionName` 与当前时间。所以改版本号只需要改 `app.json5`，然后重编两个原生库（设置页「关于」显示的就是它）。
 
 ## 2. 发版前检查（一条都不能跳）
 
@@ -15,7 +17,7 @@
 pwsh -File build_bridge.ps1
 .\hvigorw.bat assembleHap --mode module -p product=default -p module=entry@default
 pwsh -File check_hap_native.ps1            # 包内必须有 .so 与 libc++_shared.so
-pwsh -File check_bridge_surface.ps1        # 三层导出数量一致（当前 93）
+pwsh -File check_bridge_surface.ps1        # 三层导出数量一致（当前 99）
 pwsh -File check_ui_consistency.ps1        # 样式字面量归零
 pwsh -File check_pure_helpers.ps1          # 纯函数断言
 ```
@@ -56,3 +58,43 @@ RDRemote-…-<…>.hap.sha256
 
 - 应用市场侧：用上一版 HAP 重新提交，`versionCode` 仍要递增。
 - 代码侧：`git revert` 对应提交，不要强推 `main`。
+
+## 3. 上架应用市场（AppGallery）
+
+### 3.1 代码侧已就绪
+
+| 项 | 状态 | 位置 |
+|---|---|---|
+| 权限最小化 | 只有 INTERNET / GET_NETWORK_INFO / READ_PASTEBOARD 等必需项，且每项带 reason | `entry/src/main/module.json5` |
+| 隐私政策入口 | 设置 → 关于 → 开源许可；**隐私政策本身待补**（见 3.2） | `SettingsTab` |
+| 非官方声明 | 关于页写明「非官方客户端」与 AGPL-3.0 | `settings_licence` |
+| 应用图标 | 鸿蒙分层图标（前景 / 背景 + layered_image），1024×1024 | `AppScope/resources/base/media/` |
+| 启动页 | 增强启动页配置（`$profile:start_window`），深浅色跟随应用 | `entry/src/main/module.json5` |
+| 崩溃与日志 | 应用日志落盘 + 诊断报告（应用内可看、可导出） | `common/AppLog.ets`、`platform/DiagnosticsReport.ets` |
+| 加密传输提示 | 自建服务器填 http:// 时，服务器设置里显式提示明文风险 | `Index.serverApiIsCleartext` |
+
+### 3.2 只有账号所有者能提供的
+
+1. **release 证书与 profile**：在 AppGallery Connect 申请发布证书，并在 DevEco 里生成 `release` 签名配置
+   （当前构建用的是 debug 证书，不能用于商店包）。
+2. **隐私政策**：一份可公开访问的 URL（政策文本需覆盖：收集哪些数据、目的、保存期限、第三方 SDK、
+   联系方式）。代码里已经有入口与页面位置，缺的是文本与 URL。
+3. **首启同意**：隐私政策落地后，在首启时弹一次同意（不同意则不进入主界面）。这一步依赖 2。
+4. **应用信息**：包名（现为 `com.wenbin.rdremote`）、应用名称、分类、年龄分级、截图（至少 3 张，
+   建议首页 / 会话画面 / 设置）、一句话简介与详细描述。
+5. **版权与商标决定**：图标沿用上游 RustDesk 的标识形状。对上架而言这是**需要所有者拍板**的风险项：
+   要么取得授权/确认可接受，要么换成自有标识。
+6. **资质**：远程控制类应用在国内商店通常需要填写类目资质（是否涉及「远程协助/办公」类目需按 AG 后台
+   当前表单填写）。
+
+### 3.3 打包与上传
+
+```powershell
+pwsh -File build_bridge.ps1            # arm64
+pwsh -File build_bridge_x86_64.ps1     # x86_64（模拟器与部分平板）
+.\hvigorw.bat assembleHap --mode module -p product=default -p module=entry@default
+pwsh -File check_hap_native.ps1 -Hap entry\build\default\outputs\default\entry-default-signed.hap
+```
+
+产物是 `entry-default-signed.hap`；上传到 AppGallery Connect 后在「版本管理」里提交审核。
+审核前建议先在真机上过一遍 `VERIFY.md`，并把结论写进发行说明（只写验过的）。

@@ -3,6 +3,10 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 版本号与 `AppScope/app.json5` 保持一致。
 
+## [1.0.0] - 2026-12-10
+
+首个对外发布的版本（此前构建均为 debug 签名的内部包，从未上传商店）。
+
 ## [Unreleased]
 
 ### 新增
