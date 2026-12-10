@@ -77,6 +77,16 @@ const DEFAULT_DISPLAY_KEY = 'display-mode';
 const DEFAULT_POINTER_KEY = 'pointer-mode';
 const DEFAULT_MONITOR_KEY = 'quality-monitor';
 
+/**
+ * Keys for the session toggles a new session should start with.
+ *
+ * The values are the core's own option names, so applying one at the start of a session is the same
+ * call the session's options panel makes -- there is no second vocabulary to keep in step.
+ */
+const DEFAULT_TOGGLE_CURSOR = 'show-remote-cursor';
+const DEFAULT_TOGGLE_ZOOM_CURSOR = 'zoom-cursor';
+const DEFAULT_TOGGLE_MUTE = 'disable-audio';
+
 /** The pointer modes a session can start in. */
 const POINTER_TOUCH = 'touch';
 const POINTER_TRACKPAD = 'trackpad';
@@ -164,6 +174,9 @@ export struct SettingsTab {
   @Local private defaultDisplay: string = '';
   @Local private defaultPointer: string = '';
   @Local private defaultMonitor: boolean = false;
+  @Local private defaultRemoteCursor: boolean = false;
+  @Local private defaultZoomCursor: boolean = false;
+  @Local private defaultMute: boolean = false;
 
   /** The scroller this page's Scroll uses; the shell binds it to the title bar's scroll effect. */
   scroller: Scroller = new Scroller();
@@ -259,6 +272,25 @@ export struct SettingsTab {
     }).catch((e: Object) => {
       hilog.warn(DOMAIN, TAG, 'could not read the default monitor setting: %{public}s', messageOf(e));
     });
+    config.getSessionDefault(DEFAULT_TOGGLE_CURSOR).then((stored: string) => {
+      this.defaultRemoteCursor = stored === '1';
+      this.valuesRevision++;
+    }).catch((e: Object) => {
+      hilog.warn(DOMAIN, TAG, 'could not read the default cursor setting: %{public}s', messageOf(e));
+    });
+    config.getSessionDefault(DEFAULT_TOGGLE_ZOOM_CURSOR).then((stored: string) => {
+      this.defaultZoomCursor = stored === '1';
+      this.valuesRevision++;
+    }).catch((e: Object) => {
+      hilog.warn(DOMAIN, TAG, 'could not read the default zoom-cursor setting: %{public}s',
+        messageOf(e));
+    });
+    config.getSessionDefault(DEFAULT_TOGGLE_MUTE).then((stored: string) => {
+      this.defaultMute = stored === '1';
+      this.valuesRevision++;
+    }).catch((e: Object) => {
+      hilog.warn(DOMAIN, TAG, 'could not read the default audio setting: %{public}s', messageOf(e));
+    });
   }
 
   /**
@@ -353,11 +385,34 @@ export struct SettingsTab {
               (on: boolean) => {
                 this.defaultMonitor = on;
                 this.valuesRevision++;
-                ConfigManager.getInstance().setSessionDefault(DEFAULT_MONITOR_KEY, on ? '1' : '0')
-                  .catch((e: Object) => {
-                    hilog.warn(DOMAIN, TAG, 'could not store the monitor default: %{public}s',
-                      messageOf(e));
-                  });
+                this.saveDefaultToggle(DEFAULT_MONITOR_KEY, on);
+              })
+          }
+          ListItem() {
+            this.switchRow($r('app.string.option_show_remote_cursor'), this.defaultRemoteCursor,
+              $r('app.string.settings_default_cursor_hint'),
+              (on: boolean) => {
+                this.defaultRemoteCursor = on;
+                this.valuesRevision++;
+                this.saveDefaultToggle(DEFAULT_TOGGLE_CURSOR, on);
+              })
+          }
+          ListItem() {
+            this.switchRow($r('app.string.option_zoom_cursor'), this.defaultZoomCursor,
+              $r('app.string.settings_default_zoom_cursor_hint'),
+              (on: boolean) => {
+                this.defaultZoomCursor = on;
+                this.valuesRevision++;
+                this.saveDefaultToggle(DEFAULT_TOGGLE_ZOOM_CURSOR, on);
+              })
+          }
+          ListItem() {
+            this.switchRow($r('app.string.settings_default_mute'), this.defaultMute,
+              $r('app.string.settings_default_mute_hint'),
+              (on: boolean) => {
+                this.defaultMute = on;
+                this.valuesRevision++;
+                this.saveDefaultToggle(DEFAULT_TOGGLE_MUTE, on);
               })
           }
   }, (revision: number) => revision.toString())
@@ -785,6 +840,14 @@ export struct SettingsTab {
       return '0';
     }
     return this.defaultDisplay;
+  }
+
+  /** Store one session-toggle default, and say so if the store refuses it. */
+  private saveDefaultToggle(key: string, on: boolean): void {
+    ConfigManager.getInstance().setSessionDefault(key, on ? '1' : '0').catch((e: Object) => {
+      hilog.warn(DOMAIN, TAG, 'could not store the default %{public}s: %{public}s', key,
+        messageOf(e));
+    });
   }
 
   private chooseDefaultDisplay(value: string): void {

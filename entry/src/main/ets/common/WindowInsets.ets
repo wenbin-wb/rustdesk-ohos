@@ -23,6 +23,15 @@ export class WindowInsets {
   @Trace statusBarPx: number = 0;
   /** The navigation (gesture) bar's height, px. */
   @Trace navIndicatorPx: number = 0;
+  /**
+   * The soft keyboard's height, px, or zero when it is down.
+   *
+   * The page keeps its own "keyboard is up" state, and the system can hide the keyboard without
+   * asking anyone -- the keyboard's own collapse control, or the back gesture. Without this number
+   * that state stayed true, so the capsule kept its keyboard button lit and the session went on
+   * laying itself out for a keyboard that was no longer there.
+   */
+  @Trace keyboardPx: number = 0;
 }
 
 /** The key both sides connect through. One string, so they cannot drift apart. */
@@ -36,6 +45,7 @@ const WINDOW_INSETS_KEY: string = 'windowInsets';
  */
 export const STATUS_BAR_INSET_KEY: string = 'statusBarInsetPx';
 export const NAV_INDICATOR_INSET_KEY: string = 'navIndicatorInsetPx';
+export const KEYBOARD_INSET_KEY: string = 'keyboardInsetPx';
 
 /**
  * The one shared instance.

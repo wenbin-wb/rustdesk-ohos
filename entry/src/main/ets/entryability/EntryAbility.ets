@@ -14,7 +14,7 @@ import { initCore, getLastError } from '../platform/RustDeskBridge';
 import { applyStoredTheme, applySystemBarIcons } from '../platform/ThemeService';
 import { messageOf } from '../common/errors';
 import {
-  NAV_INDICATOR_INSET_KEY, STATUS_BAR_INSET_KEY, windowInsets
+  KEYBOARD_INSET_KEY, NAV_INDICATOR_INSET_KEY, STATUS_BAR_INSET_KEY, windowInsets
 } from '../common/WindowInsets';
 
 const DOMAIN = 0x0000;
@@ -143,6 +143,13 @@ export default class EntryAbility extends UIAbility {
         this.publishAvoidArea(win, window.AvoidAreaType.TYPE_SYSTEM, STATUS_BAR_INSET_KEY);
         this.publishAvoidArea(win, window.AvoidAreaType.TYPE_NAVIGATION_INDICATOR,
           NAV_INDICATOR_INSET_KEY);
+        this.publishAvoidArea(win, window.AvoidAreaType.TYPE_KEYBOARD, KEYBOARD_INSET_KEY);
+      });
+      // The keyboard's own event as well: the system keyboard can collapse without the window's
+      // avoid area changing, and the page needs to know either way so its own "keyboard is up" state
+      // does not outlive the keyboard.
+      win.on('keyboardHeightChange', (height: number) => {
+        this.writeInset(KEYBOARD_INSET_KEY, height);
       });
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'immersive window setup skipped: %{public}s', messageOf(e));
@@ -191,6 +198,8 @@ export default class EntryAbility extends UIAbility {
       store.statusBarPx = height;
     } else if (key === NAV_INDICATOR_INSET_KEY) {
       store.navIndicatorPx = height;
+    } else if (key === KEYBOARD_INSET_KEY) {
+      store.keyboardPx = height;
     }
   }
 

@@ -40,7 +40,7 @@ foreach ($m in [regex]::Matches($libText, '#\[napi\]\s*(?:\r?\n\s*)*pub fn ([a-z
 }
 
 $declared = New-Object System.Collections.Generic.HashSet[string]
-foreach ($m in [regex]::Matches((Get-Content -Raw $dts), 'export const ([A-Za-z0-9_]+)')) {
+foreach ($m in [regex]::Matches((Get-Content -Raw $dts), 'export (?:declare )?const ([A-Za-z0-9_]+)')) {
   [void]$declared.Add($m.Groups[1].Value)
 }
 

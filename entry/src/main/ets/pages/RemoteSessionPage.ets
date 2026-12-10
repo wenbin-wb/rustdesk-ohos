@@ -195,7 +195,15 @@ const KEYBOARD_FOCUS_DELAY_MS = 120;
  */
 const DEFAULT_DISPLAY_KEY = 'display-mode';
 const DEFAULT_POINTER_KEY = 'pointer-mode';
-const DEFAULT_MONITOR_KEY = 'quality-monitor';
+/**
+ * The session toggles the settings tab can start a session with.
+ *
+ * The names are the core's own option names -- the same ones the session's options panel toggles --
+ * so applying a default here and changing one there cannot disagree.
+ */
+const DEFAULT_TOGGLE_KEYS: string[] = [
+  'show-remote-cursor', 'zoom-cursor', 'show-quality-monitor', 'disable-audio'
+];
 
 /**
  * How tall a panel's scrolling area may grow, as a fraction of the picture's height.
@@ -206,6 +214,23 @@ const DEFAULT_MONITOR_KEY = 'quality-monitor';
  * scrolling area is what gives the sheet a definite height to scroll inside of.
  */
 const PANEL_MAX_RATIO = 0.80;
+
+/**
+ * How long after a sheet is opened its predecessor's onDisappear still counts as a hand-over.
+ *
+ * The dismissal animation is shorter than this; a sheet opened within it is the one that owns the
+ * state, and letting the outgoing sheet clear the state is what used to wipe a freshly opened panel.
+ */
+const SHEET_TAKEOVER_MS = 600;
+
+/**
+ * How long after the keyboard is asked for its still-zero height is ignored.
+ *
+ * The field is focused after one frame and the keyboard then animates up; until it does, the height
+ * the ability publishes is zero, which is indistinguishable from "the keyboard was dismissed" unless
+ * the request is remembered for a while.
+ */
+const KEYBOARD_RAISE_GRACE_MS = 900;
 
 /** The smallest a capped panel may become, in vp, so a short window still shows a few rows. */
 const PANEL_MIN_VP = 240;
@@ -748,12 +773,37 @@ export struct RemoteSessionPage {
   @Local private insets: WindowInsets = windowInsets();
 
   /**
+   * The keyboard went away without this page asking.
+   *
+   * keyboardOpen drives the panel, the capsule's lit button and the layout around the keyboard, and
+   * it was only ever cleared by our own toggle: dismissing the system keyboard with its own control
+   * left the page believing one was still up. The height the ability publishes is the fact.
+   */
+  @Monitor('insets.keyboardPx')
+  onKeyboardHeightChanged(monitor: IMonitor): void {
+    if (this.insets.keyboardPx > 0) {
+      return;
+    }
+    if (!this.keyboardOpen || this.keyboardRaisingUntilMs > Date.now()) {
+      // Ignored while the page is still raising the keyboard: between the request and the keyboard
+      // appearing the height is zero, and taking that for a dismissal would close the panel in the
+      // same frame it was opened.
+      return;
+    }
+    this.keyboardOpen = false;
+    this.clearMods();
+  }
+
+  /**
    * Whether the keyboard button's last gesture was a long press.
    *
    * Set by the long press that opens the keys sheet and consumed by the click that follows it, so
    * one gesture does not both open the sheet and toggle the keyboard.
    */
   private longPressedKeyboard: boolean = false;
+
+  /** Until when a keyboard this page asked for is still on its way; see onKeyboardHeightChanged. */
+  private keyboardRaisingUntilMs: number = 0;
   /** Bumped when the peer names its cursor's position, so the trace can re-seed. */
   @Local private pointerRevision: number = 0;
   /** When `pointerRevision` was last bumped, so a stream of reports cannot rebuild the page. */
@@ -810,6 +860,26 @@ export struct RemoteSessionPage {
    * `activeSheet` is cleared in onDisappear, once nothing is drawing it any more.
    */
   @Local private sheetOpen: boolean = false;
+
+  /**
+   * The panels this one was opened from, innermost last.
+   *
+   * A sheet is one surface, so opening 画质 from 屏幕 replaces the content: without a stack there was
+   * no way back to the panel it came from, and closing it lost that panel entirely. The bar's entry
+   * opens a panel at the root; a row that opens another panel pushes onto this instead.
+   */
+  @Local private sheetStack: string[] = [];
+
+  /**
+   * When the current sheet was opened, in milliseconds.
+   *
+   * Used to tell "a new sheet has taken over" apart from "the system dismissed this one" in
+   * onDisappear. The sheet can be dismissed by the user -- scrim, drag down, the close control --
+   * without asking the page first, and the page's own state then still said a panel was open: the
+   * bar's entry stayed lit, and tapping it closed a panel that was already gone, so it could not be
+   * opened again.
+   */
+  private sheetOpenedAtMs: number = 0;
   /** The scale for the custom fit, as a percentage. */
   @Local private customScale: number = 100;
   /** The scale a pinch has reached, before it is written into `customScale` when the fingers leave. */
@@ -1157,20 +1227,24 @@ export struct RemoteSessionPage {
       hilog.warn(DOMAIN, TAG, 'could not read the default pointer mode: %{public}s', messageOf(e));
     });
 
-    config.getSessionDefault(DEFAULT_MONITOR_KEY).then((stored: string) => {
-      if (stored !== '1') {
-        return;
-      }
-      // Turned on through the core's own toggle as well, so the slow poll -- which reads that option
-      // back and assigns it to this state -- agrees instead of switching the monitor off again on
-      // its first tick.
-      if (!getToggleOption(this.sessionId, 'show-quality-monitor')) {
-        toggleOption(this.sessionId, 'show-quality-monitor');
-      }
-      this.showQualityMonitor = true;
-    }).catch((e: Object) => {
-      hilog.warn(DOMAIN, TAG, 'could not read the default quality monitor: %{public}s', messageOf(e));
-    });
+    for (const name of DEFAULT_TOGGLE_KEYS) {
+      config.getSessionDefault(name).then((stored: string) => {
+        if (stored !== '1') {
+          return;
+        }
+        // Turned on through the core's own toggle, not by writing this page's state: the slow poll
+        // reads the option back and assigns it here every half second, so a default that only
+        // changed the local value would be switched off again on the next tick.
+        if (!getToggleOption(this.sessionId, name)) {
+          toggleOption(this.sessionId, name);
+        }
+        if (name === 'show-quality-monitor') {
+          this.showQualityMonitor = true;
+        }
+      }).catch((e: Object) => {
+        hilog.warn(DOMAIN, TAG, 'could not read a session default: %{public}s', messageOf(e));
+      });
+    }
   }
 
   private setPointerMode(mouse: boolean): void {
@@ -3014,17 +3088,27 @@ export struct RemoteSessionPage {
         ? $r('app.color.bg_card') : $r('app.color.bg_page'),
       dragBar: this.activeSheet !== 'password',
       showClose: true,
+      // Any dismissal the page did not ask for arrives here first: the scrim, a drag down, the close
+      // control. Teaching the page that the sheet is gone is what keeps the bar's entry from staying
+      // lit and from closing an already-closed panel on the next tap.
+      shouldDismiss: (sheetDismiss: SheetDismiss) => {
+        this.sheetOpen = false;
+        sheetDismiss.dismiss();
+      },
       onDisappear: () => {
         const closing = this.activeSheet;
         // A sheet opened while this one was still animating out owns the state now. Without this
         // guard its content was cleared (and its visibility reset) by the previous sheet's exit,
         // which is how a password challenge could be lost between two frames.
-        if (this.sheetOpen) {
+        if (this.sheetOpen && Date.now() - this.sheetOpenedAtMs < SHEET_TAKEOVER_MS) {
+          // A sheet was opened while this one was still animating out, and it owns the state now.
           return;
         }
-        // Now that nothing is drawing it any more, the content can be let go. Clearing it earlier
-        // is what left the closed sheet's empty surface on screen while it animated away.
+        // Either nothing is open, or the system closed this one without asking (a path shouldDismiss
+        // did not cover). Both leave a page that believes a panel is up, so both end here.
+        this.sheetOpen = false;
         this.activeSheet = 'none';
+        this.sheetStack = [];
         // The password prompt is the core waiting for an answer, so dismissing it is not the same
         // as closing a panel: it leaves a session that looks connected and can never proceed.
         //
@@ -3174,6 +3258,7 @@ export struct RemoteSessionPage {
   private toggleKeyboard(): void {
     this.keyboardOpen = !this.keyboardOpen;
     if (!this.keyboardOpen) {
+      this.keyboardRaisingUntilMs = 0;
       this.clearMods();
       // Dropping the panel is also how the system keyboard is put away; leaving focus in a field
       // that is no longer drawn keeps it up over a picture it has nothing to do with.
@@ -3188,6 +3273,7 @@ export struct RemoteSessionPage {
     this.showChrome();
     // After the panel has been laid out, not before: a field that has not been drawn cannot take
     // focus, and asking during the same frame silently does nothing.
+    this.keyboardRaisingUntilMs = Date.now() + KEYBOARD_RAISE_GRACE_MS;
     setTimeout(() => {
       try {
         this.getUIContext().getFocusController().requestFocus(KEYBOARD_FIELD_KEY);
@@ -3273,8 +3359,47 @@ export struct RemoteSessionPage {
    * on `sheetOpen` for why they are two values rather than one.
    */
   private openSheet(kind: string): void {
+    // A panel opened from the bar starts a new series: there is nothing above it to go back to.
+    this.sheetStack = [];
     this.activeSheet = kind;
     this.sheetOpen = true;
+    this.sheetOpenedAtMs = Date.now();
+  }
+
+  /**
+   * Open a panel on top of the current one, keeping the way back.
+   *
+   * Used by the rows that lead deeper (画质, 分辨率, 会话选项). The stack is what the back row and the
+   * sheet's own title read.
+   */
+  private openSubSheet(kind: string): void {
+    const parent = this.activeSheet;
+    if (parent !== 'none') {
+      this.sheetStack = this.sheetStack.concat([parent]);
+    }
+    this.activeSheet = kind;
+    this.sheetOpen = true;
+    this.sheetOpenedAtMs = Date.now();
+  }
+
+  /** Return to the panel this one was opened from. */
+  private goBackSheet(): void {
+    if (this.sheetStack.length === 0) {
+      return;
+    }
+    const parent = this.sheetStack[this.sheetStack.length - 1];
+    this.sheetStack = this.sheetStack.slice(0, this.sheetStack.length - 1);
+    this.activeSheet = parent;
+    this.sheetOpen = true;
+    this.sheetOpenedAtMs = Date.now();
+  }
+
+  /** The title of the panel the back row returns to. */
+  private sheetParentTitle(): ResourceStr {
+    if (this.sheetStack.length === 0) {
+      return '';
+    }
+    return this.sheetTitleFor(this.sheetStack[this.sheetStack.length - 1]);
   }
 
   /**
@@ -3442,35 +3567,34 @@ export struct RemoteSessionPage {
   }
 
   private sheetTitleText(): ResourceStr {
-    if (this.activeSheet === 'ops') {
+    return this.sheetTitleFor(this.activeSheet);
+  }
+
+  /** The title of one panel, by the name the state uses for it. */
+  private sheetTitleFor(kind: string): ResourceStr {
+    if (kind === 'ops') {
       return $r('app.string.session_actions');
     }
-    if (this.activeSheet === 'input') {
+    if (kind === 'input') {
       return $r('app.string.session_bar_input');
     }
-    if (this.activeSheet === 'interact') {
+    if (kind === 'interact') {
       return $r('app.string.session_bar_interact');
     }
-    if (this.activeSheet === 'screen') {
+    if (kind === 'screen') {
       return $r('app.string.session_bar_screen');
     }
-    if (this.activeSheet === 'keys') {
-      return $r('app.string.session_keys_title');
-    }
-    if (this.activeSheet === 'quality') {
+    if (kind === 'quality') {
       return $r('app.string.session_quality');
     }
-    if (this.activeSheet === 'resolution') {
+    if (kind === 'resolution') {
       return $r('app.string.session_resolution');
     }
-    if (this.activeSheet === 'scale') {
-      return $r('app.string.display_custom');
-    }
-    if (this.activeSheet === 'options') {
+    if (kind === 'options') {
       return $r('app.string.session_options');
     }
-    if (this.activeSheet === 'note') {
-      return $r('app.string.action_note');
+    if (kind === 'keys') {
+      return $r('app.string.session_keys_title');
     }
     return '';
   }
@@ -3484,18 +3608,73 @@ export struct RemoteSessionPage {
    * scrolled in a fixed box. Small panels (the note editor, the scale slider) keep a fitted height.
    */
   private sheetDetents(): [SheetSize | Length, SheetSize | Length] | undefined {
-    // The fitted panels are not given two positions on purpose: there is nothing to drag, so the
-    // drag cannot catch the content mid-layout.
-    if (this.activeSheet === 'keys'
-      || this.activeSheet === 'resolution' || this.activeSheet === 'options') {
-      return [SheetSize.MEDIUM, SheetSize.LARGE];
-    }
+    // No sheet is draggable between two heights any more.
+    //
+    // A second detent is what caught the content mid-layout: dragging re-laid the panel out on every
+    // frame, so rows were seen half built and the panel looked torn. The panels size themselves to
+    // their contents up to a cap and scroll inside that, which needs no drag.
     return undefined;
   }
 
-  /** The contents of whichever sheet is up. */
+  /**
+   * Whether this sheet is one of the panels rather than a form.
+   *
+   * The panels share one shape: a scrolling body of grouped rows, sized to its contents up to a cap,
+   * with a way back when it was opened from another panel. The forms -- the password prompt, the note
+   * editor, the scale slider -- keep their own layout and are not wrapped.
+   */
+  private isPanelledSheet(): boolean {
+    return this.activeSheet === 'ops' || this.activeSheet === 'input'
+      || this.activeSheet === 'interact' || this.activeSheet === 'screen'
+      || this.activeSheet === 'quality' || this.activeSheet === 'resolution'
+      || this.activeSheet === 'options';
+  }
+
+  /**
+   * The contents of whichever sheet is up.
+   *
+   * The panels get ONE scroll container, around all of their content. Every panel used to carry its
+   * own: the 屏幕 panel was a column holding a chooser and a second, separately scrolling list, so
+   * with a multi-monitor peer the lower half was simply cut off -- reported as "the menu is not all
+   * there". One scroll around the whole body is what makes the panel's own height the only limit.
+   */
   @Builder
   private buildActiveSheet() {
+    if (this.isPanelledSheet()) {
+      Scroll() {
+        Column({ space: $r('app.float.space_sm') }) {
+          if (this.sheetStack.length > 0) {
+            this.buildSheetBackRow()
+          }
+          this.buildPanelBody()
+        }
+        .width('100%')
+      }
+      .width('100%')
+      // Capped rather than fitted: a sheet sized to its contents cannot scroll, and a panel taller
+      // than the screen would be clipped with its last rows unreachable. See panelMaxHeight.
+      .constraintSize({ maxHeight: this.panelMaxHeight() })
+      .fadingEdge(true)
+      .scrollBar(BarState.Off)
+      .align(Alignment.Top)
+      .padding({
+        left: $r('app.float.space_md'), right: $r('app.float.space_md'),
+        top: $r('app.float.space_sm'), bottom: $r('app.float.space_sm')
+      })
+    } else if (this.activeSheet === 'keys') {
+      this.buildKeysSheet()
+    } else if (this.activeSheet === 'scale') {
+      this.buildScaleSheet()
+    } else if (this.activeSheet === 'note') {
+      this.buildNoteSheet()
+    } else if (this.activeSheet === 'password') {
+      this.buildPasswordPrompt()
+    }
+  }
+
+  /** The body of a panel: the panel itself, with no scrolling of its own. */
+  @Builder
+  private buildPanelBody() {
     if (this.activeSheet === 'ops') {
       this.buildOpsSheet()
     } else if (this.activeSheet === 'input') {
@@ -3504,21 +3683,41 @@ export struct RemoteSessionPage {
       this.buildInteractSheet()
     } else if (this.activeSheet === 'screen') {
       this.buildScreenSheet()
-    } else if (this.activeSheet === 'keys') {
-      this.buildKeysSheet()
     } else if (this.activeSheet === 'quality') {
       this.buildQualitySheet()
-    } else if (this.activeSheet === 'scale') {
-      this.buildScaleSheet()
     } else if (this.activeSheet === 'resolution') {
       this.buildResolutionSheet()
-    } else if (this.activeSheet === 'note') {
-      this.buildNoteSheet()
     } else if (this.activeSheet === 'options') {
       this.buildOptionsSheet()
-    } else if (this.activeSheet === 'password') {
-      this.buildPasswordPrompt()
     }
+  }
+
+  /**
+   * The way back from a panel opened on top of another.
+   *
+   * A sheet is a single surface here, so opening 画质 from 屏幕 replaces the content with no system
+   * back affordance of its own -- and closing it lost the panel it came from entirely. This row is
+   * that affordance: it names the panel it returns to, so the way back is a label and not a puzzle.
+   */
+  @Builder
+  private buildSheetBackRow() {
+    Row({ space: $r('app.float.space_xs') }) {
+      SymbolGlyph($r('sys.symbol.chevron_left'))
+        .fontSize($r('app.float.font_body'))
+        .fontColor([$r('app.color.brand')])
+      Text(this.sheetParentTitle())
+        .fontSize($r('app.float.font_body'))
+        .fontColor($r('app.color.brand'))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+    }
+    .width('100%')
+    .height($r('app.float.control_height'))
+    .padding({ left: $r('app.float.space_xs') })
+    .accessibilityText($r('app.string.session_panel_back'))
+    .onClick(() => {
+      this.goBackSheet();
+    })
   }
 
   /**
@@ -3825,15 +4024,13 @@ export struct RemoteSessionPage {
    */
   @Builder
   private buildChoiceSheet(rows: ChoiceRow[]) {
-    // A Scroll of plain rows, not a List.
+    // Plain rows in a Column, not a List.
     //
-    // These panels hold a handful of fixed rows, so a List buys nothing and costs something
-    // visible: its items are created and measured as they come into view, so pulling the sheet up
-    // showed the rows at intermediate heights, filled in piecemeal -- reported as the panel looking
-    // half loaded and torn. A Column lays every row out once at its final size, and the Scroll only
-    // moves the finished content.
-    Scroll() {
-      Column({ space: $r('app.float.space_sm') }) {
+    // A List builds and measures its items as they come into view, so dragging the sheet showed the
+    // rows at intermediate heights, filled in piecemeal -- reported as the panel looking half loaded
+    // and torn. A Column lays every row out once at its final size; the sheet's own Scroll (see
+    // buildActiveSheet) is what moves the finished content.
+    Column({ space: $r('app.float.space_sm') }) {
         ForEach(rows, (row: ChoiceRow) => {
           Row({ space: $r('app.float.space_md') }) {
             if (row.icon !== undefined) {
@@ -3863,19 +4060,8 @@ export struct RemoteSessionPage {
             row.action();
           })
         }, (row: ChoiceRow) => row.key)
-      }
-      .width('100%')
     }
     .width('100%')
-    .padding({
-      left: 16, right: 16,
-      top: $r('app.float.space_sm'), bottom: $r('app.float.space_sm')
-    })
-    .constraintSize({ maxHeight: this.panelMaxHeight() })
-    .fadingEdge(true)
-    .scrollBar(BarState.Auto)
-    // Content at the top when it is shorter than the sheet, rather than floating in the middle.
-    .align(Alignment.Top)
   }
 
   /** The scroll area's cap; see PANEL_MAX_RATIO. */
@@ -3886,52 +4072,47 @@ export struct RemoteSessionPage {
   /**
    * A panel of grouped rows.
    *
-   * Sections, cards and insets are the settings tab's arrangement, because these panels sit in the
-   * same kind of sheet and should not read as a different app. The list is what scrolls; the sheet
-   * around it is fitted to the list, so a short panel is short and a long one is scrollable instead
-   * of cut off.
+   * Sections and cards are the settings tab's arrangement, because these panels sit in the same kind
+   * of sheet and should not read as a different app. No List and no scroll of its own: the rows are
+   * laid out once inside the sheet's single Scroll (see buildActiveSheet), which is what stops a row
+   * from being caught half built while the sheet is dragged.
    */
   @Builder
   private buildPanel(sections: PanelSection[]) {
-    List() {
-      ForEach(sections, (section: PanelSection, index: number) => {
+    ForEach(sections, (section: PanelSection, index: number) => {
+      Column({ space: 0 }) {
         if (section.title !== undefined) {
-          ListItem() {
-            Text(section.title)
-              .fontSize($r('app.float.font_caption'))
-              .fontColor($r('app.color.text_secondary'))
-              .width('100%')
-              .padding({
-                left: $r('app.float.space_xs'),
-                top: $r('app.float.space_md'),
-                bottom: $r('app.float.space_xs')
-              })
-          }
+          Text(section.title)
+            .fontSize($r('app.float.font_caption'))
+            .fontColor($r('app.color.text_secondary'))
+            .width('100%')
+            .padding({
+              left: $r('app.float.space_xs'),
+              top: $r('app.float.space_md'),
+              bottom: $r('app.float.space_xs')
+            })
         }
-        ListItemGroup({ style: ListItemGroupStyle.CARD }) {
-          ForEach(section.rows, (row: PanelRow) => {
-            ListItem() {
-              this.buildPanelRow(row)
+        Column({ space: 0 }) {
+          ForEach(section.rows, (row: PanelRow, rowIndex: number) => {
+            this.buildPanelRow(row)
+            if (rowIndex < section.rows.length - 1) {
+              Divider()
+                .strokeWidth(0.5)
+                .color($r('app.color.divider'))
+                .margin({
+                  left: $r('app.float.space_md'), right: $r('app.float.space_md')
+                })
             }
           }, (row: PanelRow) => row.key)
         }
-        .margin({ left: 0, right: 0 })
-        .divider({
-          strokeWidth: 0.5,
-          color: $r('app.color.divider'),
-          startMargin: $r('app.float.space_md'),
-          endMargin: $r('app.float.space_md')
-        })
-      }, (section: PanelSection, index: number) => index.toString())
-    }
-    .width('100%')
-    .padding({
-      left: $r('app.float.space_md'), right: $r('app.float.space_md'),
-      top: $r('app.float.space_sm'), bottom: $r('app.float.space_sm')
-    })
-    .constraintSize({ maxHeight: this.panelMaxHeight() })
-    .fadingEdge(true)
-    .scrollBar(BarState.Off)
+        .width('100%')
+        // The card surface the platform's own settings lists are painted on.
+        .backgroundColor($r('app.color.bg_card'))
+        .borderRadius($r('app.float.radius_card'))
+      }
+      .width('100%')
+      .padding({ bottom: $r('app.float.space_sm') })
+    }, (section: PanelSection, index: number) => index.toString())
   }
 
   /**
@@ -4113,10 +4294,8 @@ export struct RemoteSessionPage {
    */
   @Builder
   private buildResolutionSheet() {
-    List() {
-
-      ForEach(this.resolutions, (size: PeerResolution) => {
-        ListItem() {
+    Column({ space: 0 }) {
+      ForEach(this.resolutions, (size: PeerResolution, sizeIndex: number) => {
           Row({ space: $r('app.float.space_md') }) {
             Text(size.width.toString() + ' x ' + size.height.toString())
               .fontSize($r('app.float.font_body'))
@@ -4130,22 +4309,21 @@ export struct RemoteSessionPage {
           }
           .width('100%')
           .height($r('app.float.row_height'))
-          .padding({ left: 16, right: 16 })
-          // A card, like the command panels: this list is a set of choices, and choices that look
-          // like rows on one panel and bare text on another read as two different controls.
-          .backgroundColor($r('app.color.bg_card'))
-          .borderRadius($r('app.float.radius_control'))
-          .margin({ bottom: $r('app.float.space_sm') })
+          .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
           .onClick(() => {
             this.chooseResolution(size);
           })
-        }
+          if (sizeIndex < this.resolutions.length - 1) {
+            Divider()
+              .strokeWidth(0.5)
+              .color($r('app.color.divider'))
+              .margin({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
+          }
       }, (size: PeerResolution) => size.width.toString() + 'x' + size.height.toString())
     }
     .width('100%')
-    .height('100%')
-    .padding({ left: 16, right: 16 })
-    .scrollBar(BarState.Off)
+    .backgroundColor($r('app.color.bg_card'))
+    .borderRadius($r('app.float.radius_card'))
   }
 
   /** The size the display is at, as the row that opens the chooser reads it. */
@@ -4262,7 +4440,7 @@ export struct RemoteSessionPage {
             label: $r('app.string.session_quality'),
             value: this.qualityLabel(),
             opens: () => {
-              this.openSheet('quality');
+              this.openSubSheet('quality');
             }
           },
           {
@@ -4270,7 +4448,7 @@ export struct RemoteSessionPage {
             label: $r('app.string.session_resolution'),
             value: this.resolutionValue(),
             opens: () => {
-              this.openSheet('resolution');
+              this.openSubSheet('resolution');
             }
           }
         ]
@@ -4461,7 +4639,7 @@ export struct RemoteSessionPage {
               chosen: this.displayMode === DISPLAY_CUSTOM,
               action: () => {
                 this.chooseDisplayMode(DISPLAY_CUSTOM);
-                this.openSheet('scale');
+                this.openSubSheet('scale');
               }
             }
           ]
@@ -4474,7 +4652,7 @@ export struct RemoteSessionPage {
               label: $r('app.string.session_quality'),
               value: this.qualityLabel(),
               opens: () => {
-                this.openSheet('quality');
+                this.openSubSheet('quality');
               }
             },
             {
@@ -4482,7 +4660,7 @@ export struct RemoteSessionPage {
               label: $r('app.string.session_resolution'),
               value: this.resolutionValue(),
               opens: () => {
-                this.openSheet('resolution');
+                this.openSubSheet('resolution');
               }
             }
           ]
