@@ -234,6 +234,15 @@ export struct AddressBookTab {
   @Local private tagNames: string[] = [];
   /** Which tags are selected, as indices into {@link tagNames}. Empty means no tag filter. */
   @Local private tagFilter: number[] = [];
+
+  /**
+   * Whether the list is showing only the devices the server reported as up.
+   *
+   * The summary line already counts them ("29 台设备 · 23 台在线"), which makes "show me those 23" the
+   * obvious next question -- and until now the only answer was counting the dots. This is that
+   * filter: one switch on the line that reports the number.
+   */
+  @Local private onlineOnly: boolean = false;
   /** Whether the filter panel is up. */
   @Local private sheetOpen: boolean = false;
   /**
@@ -454,6 +463,9 @@ export struct AddressBookTab {
             !peer.title.toLowerCase().includes(wanted) &&
             !peer.hostname.toLowerCase().includes(wanted) &&
             !peer.id.includes(wanted)) {
+          continue;
+        }
+        if (this.onlineOnly && this.subTab === TAB_ADDRESS_BOOK && presence().isOnline(peer.id) !== true) {
           continue;
         }
         matched.push(peer);
@@ -759,13 +771,36 @@ export struct AddressBookTab {
       // scanned for a particular machine, and "which of these are even on" is the first question
       // a user has; answering it from the presence dots alone means counting them.
       if (this.hasAnyPeer()) {
-        Text(this.summaryText())
-          .fontSize($r('app.float.font_caption'))
-          .fontColor($r('app.color.text_secondary'))
-          .width('100%')
-          // The dots say the same thing one device at a time, so a screen reader gets the count
-          // instead of a long run of "online/offline" per row.
-          .accessibilityText(this.summaryText())
+        Row({ space: $r('app.float.space_sm') }) {
+          Text(this.summaryText())
+            .fontSize($r('app.float.font_caption'))
+            .fontColor($r('app.color.text_secondary'))
+            .layoutWeight(1)
+            // The dots say the same thing one device at a time, so a screen reader gets the count
+            // instead of a long run of "online/offline" per row.
+            .accessibilityText(this.summaryText())
+
+          // Only the book has presence to filter by: the other two sub-tabs come from this device.
+          if (this.subTab === TAB_ADDRESS_BOOK) {
+            Text($r('app.string.ab_online_only'))
+              .fontSize($r('app.float.font_caption'))
+              .fontColor(this.onlineOnly
+                ? $r('app.color.on_brand') : $r('app.color.text_secondary'))
+              .padding({
+                left: $r('app.float.space_sm'), right: $r('app.float.space_sm'),
+                top: $r('app.float.space_xs'), bottom: $r('app.float.space_xs')
+              })
+              .borderRadius($r('app.float.radius_control'))
+              .backgroundColor(this.onlineOnly
+                ? $r('app.color.brand') : $r('app.color.bg_subtle'))
+              .accessibilityText($r('app.string.ab_online_only'))
+              .onClick(() => {
+                this.onlineOnly = !this.onlineOnly;
+              })
+          }
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center)
       }
       // Only the address book has books and tags to filter by; favourites and recent devices come
       // from this device and carry neither. A book with no tags of its own has nothing to offer

@@ -43,6 +43,9 @@ const LIST_GAP = 12;
 
 /** How often the server is asked which listed devices are online. */
 const ONLINE_POLL_MS = 15000;
+
+/** One day in milliseconds: the width of the recent list's day headings. */
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 /**
  * How often the device ID is re-read while the core has not given one yet.
  *
@@ -57,6 +60,15 @@ const ID_RETRY_MS = 2000;
  * The bus delivers to subscribers in registration order, and the name is how it reports a fault.
  */
 const PRESENCE_OWNER = 'remote-tab';
+
+/** One heading of the recent list: today, yesterday, or everything older. */
+interface RecentSection {
+  /** Stable key: the heading is a resource and must not be the identity. */
+  key: string;
+  /** Empty for the single section a one-day list has. */
+  title: ResourceStr;
+  devices: StoredPeer[];
+}
 
 /** The presence answer the core queues, as `callback_query_onlines`. */
 interface PresenceEvent {
@@ -432,6 +444,51 @@ export struct RemoteTab {
    */
   @Local private peersLoaded: boolean = false;
 
+  /**
+   * The recent list, split by how long ago each device was used.
+   *
+   * A flat list sorted by time is fine until it is long enough that "the machine I used this
+   * morning" and "the one from last month" look the same. Days are calendar dates, not 24-hour
+   * spans: something used at 23:00 is "yesterday" when opened at 01:00, which is how a user thinks
+   * about it.
+   */
+  private recentSections(): RecentSection[] {
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    const todayFrom = startOfToday.getTime();
+    const yesterdayFrom = todayFrom - ONE_DAY_MS;
+    const today: StoredPeer[] = [];
+    const yesterday: StoredPeer[] = [];
+    const earlier: StoredPeer[] = [];
+    for (const device of this.recentDevices) {
+      // A record written before the time was kept has none; "earlier" is the honest place for it.
+      const at = device.lastConnectedTime > 0 ? device.lastConnectedTime : 0;
+      if (at >= todayFrom) {
+        today.push(device);
+      } else if (at >= yesterdayFrom) {
+        yesterday.push(device);
+      } else {
+        earlier.push(device);
+      }
+    }
+    const out: RecentSection[] = [];
+    if (today.length > 0) {
+      out.push({ key: 'today', title: $r('app.string.peers_group_today'), devices: today });
+    }
+    if (yesterday.length > 0) {
+      out.push({ key: 'yesterday', title: $r('app.string.peers_group_yesterday'),
+        devices: yesterday });
+    }
+    if (earlier.length > 0) {
+      out.push({ key: 'earlier', title: $r('app.string.peers_group_earlier'), devices: earlier });
+    }
+    // One section needs no heading: it would be a label saying what the list already is.
+    if (out.length === 1) {
+      out[0].title = '';
+    }
+    return out;
+  }
+
   private loadPeers(): void {
     // Guarded like DevicesTab's identical call: this runs from aboutToAppear, and an
     // unhandled rejection on a startup path takes the process down.
@@ -771,15 +828,31 @@ export struct RemoteTab {
           this.buildEmptyState($r('sys.symbol.clock'), $r('app.string.peers_recent_empty'),
             $r('app.string.peers_recent_empty_hint'), $r('app.media.ill_empty_connect'))
         } else {
-          // The key carries the presence.
+          // Grouped by when each device was last used, with the presence in the row key.
           //
           // ForEach reuses an item whose key it has seen before, without re-running the item
           // builder -- so a row built while the device was offline kept its grey dot forever, even
           // after the presence answer (measured: the answer does arrive; the row just is not rebuilt).
           // Folding the online flag into the key is what makes the row rebuild when it flips.
-          ForEach(this.recentDevices, (device: StoredPeer) => {
-            this.buildPeerRow(device)
-          }, (device: StoredPeer) => device.id + (presence().isOnline(idKey(device.id)) ? ':on' : ':off') + ':' + presence().revision.toString())
+          ForEach(this.recentSections(), (section: RecentSection) => {
+            if (section.title !== '') {
+              Text(section.title)
+                .fontSize($r('app.float.font_caption'))
+                .fontColor($r('app.color.text_secondary'))
+                .width('100%')
+                .padding({
+                  left: $r('app.float.space_xs'), top: $r('app.float.space_sm'),
+                  bottom: $r('app.float.space_xs')
+                })
+            }
+            ForEach(section.devices, (device: StoredPeer) => {
+              this.buildPeerRow(device)
+            }, (device: StoredPeer) => device.id
+              + (presence().isOnline(idKey(device.id)) ? ':on' : ':off')
+              + ':' + presence().revision.toString())
+          }, (section: RecentSection) => section.key
+            + ':' + section.devices.length.toString()
+            + ':' + presence().revision.toString())
         }
       } else {
         // The LAN list belongs to the core, which discovers peers continuously; this only
