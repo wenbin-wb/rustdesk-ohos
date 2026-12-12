@@ -41,6 +41,13 @@
         "startWindow": "$profile:start_window",
         "startWindowIcon": "$media:start_window_logo",
         "startWindowBackground": "$color:start_window_background",
+        // Long-task types this ability may hold. The system checks the mode passed to
+        // startBackgroundRunning against this list; without it every request fails with
+        // 9800005 "The bgMode is invalid". dataTransfer covers a live remote session,
+        // and it is an ordinary long-task type -- no ACL permission is required for it.
+        "backgroundModes": [
+          "dataTransfer"
+        ],
         "exported": true,
         "skills": [
           {

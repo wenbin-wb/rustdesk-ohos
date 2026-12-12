@@ -130,3 +130,27 @@ pwsh -File check_hap_native.ps1 -Hap entry\build\default\outputs\default\entry-d
 
 产物是 `entry-default-signed.hap`；上传到 AppGallery Connect 后在「版本管理」里提交审核。
 审核前建议先在真机上过一遍 `VERIFY.md`，并把结论写进发行说明（只写验过的）。
+
+### 3.3.1 商店包：只用一条命令（arm64，发布签名）
+
+```powershell
+pwsh -File build_store.ps1
+```
+
+它做四件事，并保证失败也不留半成品：
+
+1. 把 `entry/build-profile.json5` 的 `abiFilters` 收窄到 `arm64-v8a`；
+2. 把 `entry/libs/x86_64` **临时移出**（实测：只改 abiFilters 不够，`entry/libs/` 下的预编译库会被
+   原样打进包——第一次尝试仍是 48.5 MB、sha256 未变）；
+3. 先 `hvigorw clean` 再 `assembleHap -p buildMode=release`（不清就会拿到上一次的包）；
+4. 用 `check_hap_native.ps1` 与 `hap-sign-tool verify-app` 校验，产物落到
+   `out/release/rdremote-<版本号>-arm64.hap` 并写 `.sha256`。
+
+`finally` 里无论成败都会恢复 `abiFilters` 与 `entry/libs/x86_64`，所以模拟器构建不受影响。
+
+**前置条件**：DevEco「Project Structure → Signing Configs」里已配置发布证书，且
+`build-profile.json5` 的 `products[].signingConfig` 指向那个配置名（当前本机是 `rdremote`）。
+这条配置含本机绝对路径，**不提交仓库**——换机器重新配置一次即可。
+
+实测结果（2026-12-12）：23.9 MB（双 ABI 时 48.5 MB），`libs/` 仅 `arm64-v8a`，
+`debug` 为 false，profile 类型 release，签名校验通过。
