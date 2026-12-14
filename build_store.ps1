@@ -14,6 +14,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = (Get-Location).Path
+$hvigorLog = Join-Path $root 'out\hvigor.log'
 $profilePath = Join-Path $root 'entry\build-profile.json5'
 $backupPath = Join-Path $root 'out\entry-build-profile.json5.bak'
 $env:DEVECO_SDK_HOME = $env:DEVECO_SDK_HOME
@@ -43,9 +44,11 @@ try {
   # Narrowing abiFilters does not invalidate the packaging task by itself: hvigor reported the
   # package up to date and handed back the previous, both-ABI HAP (measured: same sha256, 48.5 MB).
   # Clean first, then build.
-  & .\hvigorw.bat clean 2>&1 | Select-String -Pattern 'BUILD SUCCESSFUL|BUILD FAILED' | ForEach-Object { $_.Line }
-  & .\hvigorw.bat assembleHap --mode module -p product=$Product -p module=$Module -p buildMode=release 2>&1 |
-    Select-String -Pattern 'BUILD SUCCESSFUL|BUILD FAILED|Error Message' | ForEach-Object { $_.Line }
+  & .\hvigorw.bat clean --no-daemon *> $hvigorLog
+  if ($LASTEXITCODE -ne 0) { throw "hvigor clean failed with exit code $LASTEXITCODE (see $hvigorLog)" }
+  Select-String -Path $hvigorLog -Pattern 'BUILD SUCCESSFUL|BUILD FAILED' | ForEach-Object { $_.Line }
+  & .\hvigorw.bat assembleHap --no-daemon --mode module -p product=$Product -p module=$Module -p buildMode=release *> $hvigorLog
+  Select-String -Path $hvigorLog -Pattern 'BUILD SUCCESSFUL|BUILD FAILED|Error Message' | ForEach-Object { $_.Line }
   if ($LASTEXITCODE -ne 0) { throw "hvigor failed with exit code $LASTEXITCODE" }
 
   # 3. Collect the package under a name that says what it is.

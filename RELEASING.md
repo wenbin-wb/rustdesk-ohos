@@ -154,3 +154,27 @@ pwsh -File build_store.ps1
 
 实测结果（2026-12-12）：23.9 MB（双 ABI 时 48.5 MB），`libs/` 仅 `arm64-v8a`，
 `debug` 为 false，profile 类型 release，签名校验通过。
+
+### 3.3.2 上传商店的是 .app（App Pack），不是 .hap
+
+AppGallery 上传时报「您所上传的软件包不是HarmonyOS应用后缀.app，请重新上传」，因为商店收的是
+**App Pack（.app）**——它是各模块 HAP 的容器；`.hap` 只用于直接装机。
+
+```powershell
+pwsh -File build_store_app.ps1     # 产出 out/release/rdremote-<版本>-arm64.app
+```
+
+- 与 build_store.ps1 同样的收窄（arm64 only + 移出 entry/libs/x86_64 + clean + release 签名），
+  只是最后跑 `assembleApp --mode project`；
+- **输出位置在项目级** `build/outputs/<product>/<name>-<product>-signed.app`，不在 `entry/build/` 下
+  （第一次找错目录，脚本报 no .app produced）；
+- `finally` 里恢复 abiFilters 与 entry/libs/x86_64。
+
+实测（2026-12-14）：`rdremote-1.0.0-arm64.app` 9.8 MB，内含 `entry-default.hap` 24.8 MB，
+该 HAP 只含 arm64-v8a、debug=false；`hap-sign-tool verify-app` 报 verify-app success。
+
+### 3.3.3 hvigor 必须加 --no-daemon，否则脚本会假死
+
+现象：`hvigorw assembleApp` 已打印 BUILD SUCCESSFUL，但外层 PowerShell 一小时不返回。
+原因：启用守护进程时 hvigor 留下长驻子进程持有被重定向的 stdout 句柄，PowerShell 一直等该句柄关闭。
+实测同一构建加 `--no-daemon` 后 16 秒返回。仓库里两个打包脚本的 hvigor 调用都已加该参数。
