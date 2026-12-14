@@ -4087,22 +4087,22 @@ export struct RemoteSessionPage {
   private statRows(): StatRow[] {
     const rows: StatRow[] = [];
     if (this.stats.fps.length > 0) {
-      rows.push({ label: ('app.string.stat_fps'), value: this.stats.fps });
+      rows.push({ label: $r('app.string.stat_fps'), value: this.stats.fps });
     }
     if (this.stats.speed.length > 0) {
-      rows.push({ label: ('app.string.stat_speed'), value: this.stats.speed });
+      rows.push({ label: $r('app.string.stat_speed'), value: this.stats.speed });
     }
     if (this.stats.delay.length > 0) {
-      rows.push({ label: ('app.string.stat_delay'), value: this.msText(this.stats.delay) });
+      rows.push({ label: $r('app.string.stat_delay'), value: this.msText(this.stats.delay) });
     }
     if (this.stats.codec.length > 0) {
-      rows.push({ label: ('app.string.stat_codec'), value: this.stats.codec });
+      rows.push({ label: $r('app.string.stat_codec'), value: this.stats.codec });
     }
     if (this.stats.chroma.length > 0) {
-      rows.push({ label: ('app.string.stat_chroma'), value: this.stats.chroma });
+      rows.push({ label: $r('app.string.stat_chroma'), value: this.stats.chroma });
     }
     if (this.stats.bitrate.length > 0) {
-      rows.push({ label: ('app.string.stat_bitrate'), value: this.stats.bitrate });
+      rows.push({ label: $r('app.string.stat_bitrate'), value: this.stats.bitrate });
     }
     return rows;
   }
