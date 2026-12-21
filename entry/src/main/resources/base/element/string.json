@@ -51,7 +51,6 @@
     { "name": "home_connect", "value": "连接" },
     { "name": "home_refresh", "value": "刷新" },
     { "name": "home_this_device_id_label", "value": "本机 ID" },
-    { "name": "home_copy_id", "value": "复制本机 ID" },
     { "name": "home_copy_id_done", "value": "已复制本机 ID" },
     { "name": "home_copy_id_failed", "value": "复制失败" },
     { "name": "home_public_relay", "value": "官方中继网络" },
@@ -281,7 +280,6 @@
     { "name": "action_reset_view", "value": "重置视图" },
     { "name": "action_restart_peer", "value": "重启远端设备" },
     { "name": "action_restart_confirm", "value": "将重启远端设备，当前会话会中断。确定继续吗？" },
-    { "name": "session_more", "value": "更多" },
     { "name": "display_custom", "value": "自定义缩放" },
     { "name": "quality_best", "value": "高画质" },
     { "name": "settings_quality", "value": "默认画质" },
@@ -465,4 +463,3 @@
     }
   ]
 }
-

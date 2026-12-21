@@ -52,7 +52,6 @@
     { "name": "home_connect", "value": "Connect" },
     { "name": "home_refresh", "value": "Refresh" },
     { "name": "home_this_device_id_label", "value": "This device's ID" },
-    { "name": "home_copy_id", "value": "Copy this device's ID" },
     { "name": "home_copy_id_done", "value": "Device ID copied" },
     { "name": "home_copy_id_failed", "value": "Could not copy" },
     { "name": "home_public_relay", "value": "Public relay network" },
@@ -281,7 +280,6 @@
     { "name": "action_reset_view", "value": "Reset view" },
     { "name": "action_restart_peer", "value": "Restart remote device" },
     { "name": "action_restart_confirm", "value": "This restarts the remote device and ends the session. Continue?" },
-    { "name": "session_more", "value": "More" },
     { "name": "display_custom", "value": "Custom scale" },
     { "name": "quality_best", "value": "Good image quality" },
     { "name": "settings_quality", "value": "Default quality" },
@@ -465,4 +463,3 @@
     }
   ]
 }
-
