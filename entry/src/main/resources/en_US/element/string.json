@@ -430,6 +430,21 @@
       "name": "server_custom_label",
       "value": "Custom server"
     }
+  ,
+    {
+      "name": "action_send_clipboard",
+      "value": "Send clipboard"
+    }
+  ,
+    {
+      "name": "action_send_clipboard_done",
+      "value": "Sent to the remote device"
+    }
+  ,
+    {
+      "name": "action_send_clipboard_empty",
+      "value": "Clipboard is empty or unreadable"
+    }
   ]
 }
 

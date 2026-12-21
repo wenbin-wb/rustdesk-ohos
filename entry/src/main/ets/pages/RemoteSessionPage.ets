@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: AGPL-3.0
  */
 import { AppLog } from '../common/AppLog';
-import { window, KeyboardAvoidMode } from '@kit.ArkUI';
+import { window, KeyboardAvoidMode, promptAction } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { image } from '@kit.ImageKit';
 import { VideoSurface } from '../components/VideoSurface';
@@ -510,6 +510,13 @@ interface PanelRow {
   opens?: () => void;
   /** Marks the row as the current choice. */
   chosen?: boolean;
+  /**
+   * Render the row as the system's PasteButton.
+   *
+   * Tapping it is what grants this app a one-shot clipboard read, so it is the only compliant way to
+   * send this device's copied text to the peer.
+   */
+  paste?: boolean;
   /**
    * The row is an on/off setting, and this is its state.
    *
@@ -4209,6 +4216,27 @@ export struct RemoteSessionPage {
    */
   @Builder
   private buildPanelRow(row: PanelRow) {
+    if (row.paste === true) {
+      this.buildPanelRowContent(row)
+    } else {
+      // A @Builder call has no modifiers, so the tap handler goes on a transparent wrapper.
+      Column() {
+        this.buildPanelRowContent(row)
+      }
+      .width('100%')
+      .onClick(() => {
+        if (row.opens !== undefined) {
+          row.opens();
+        } else if (row.action !== undefined) {
+          row.action();
+        }
+      })
+    }
+  }
+
+  /** The row's own layout, shared by the plain and the paste variants. */
+  @Builder
+  private buildPanelRowContent(row: PanelRow) {
     Row({ space: $r('app.float.space_md') }) {
       if (row.icon !== undefined) {
         SymbolGlyph(row.icon)
@@ -4244,6 +4272,16 @@ export struct RemoteSessionPage {
         SymbolGlyph($r('sys.symbol.checkmark'))
           .fontSize($r('app.float.font_body'))
           .fontColor([$r('app.color.brand_text')])
+      } else if (row.paste === true) {
+        // The system's own paste control: tapping it is what grants the one-shot clipboard read.
+        // No child content -- the component draws its own label.
+        PasteButton()
+          .fontSize($r('app.float.font_caption'))
+          .onClick(() => {
+            if (row.action !== undefined) {
+              row.action();
+            }
+          })
       } else if (row.opens !== undefined) {
         SymbolGlyph($r('sys.symbol.chevron_right'))
           .fontSize($r('app.float.font_body'))
@@ -4253,13 +4291,23 @@ export struct RemoteSessionPage {
     .width('100%')
     .height($r('app.float.row_height'))
     .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
-    .onClick(() => {
-      if (row.opens !== undefined) {
-        row.opens();
-      } else if (row.action !== undefined) {
-        row.action();
+  }
+
+  /**
+   * Read this device's clipboard (the tap that got here granted it) and send it to the peer.
+   */
+  private sendLocalClipboard(): void {
+    ClipboardBridge.getInstance().getText().then((text: string) => {
+      if (text.length === 0) {
+        promptAction.showToast({ message: $r('app.string.action_send_clipboard_empty') });
+        return;
       }
-    })
+      ClipboardSync.getInstance().pushText(text);
+      promptAction.showToast({ message: $r('app.string.action_send_clipboard_done') });
+    }).catch((e: Object) => {
+      AppLog.w(TAG, 'could not read the clipboard: %{public}s', messageOf(e));
+      promptAction.showToast({ message: $r('app.string.action_send_clipboard_empty') });
+    });
   }
 
   /** The quality in use, as a row's value. */
@@ -4489,6 +4537,15 @@ export struct RemoteSessionPage {
             action: () => {
               takeScreenshot(this.sessionId, this.currentDisplay);
               this.closeSheet();
+            }
+          },
+          {
+            // A paste row rather than a plain command: the read has to happen inside the security
+            // control's tap, which is what replaces the restricted READ_PASTEBOARD permission.
+            key: 'send-clipboard', icon: $r('sys.symbol.doc_plaintext'), paste: true,
+            label: $r('app.string.action_send_clipboard'),
+            action: () => {
+              this.sendLocalClipboard();
             }
           },
           {

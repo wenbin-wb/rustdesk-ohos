@@ -44,8 +44,6 @@ export class ClipboardSync {
   /** The last text applied from the peer, so it is not echoed straight back. */
   private lastRemote: string = '';
   private running: boolean = false;
-  /** Whether the pasteboard has been read once, so a push cannot send pre-existing content. */
-  private seeded: boolean = false;
 
   private constructor() {}
 
@@ -76,22 +74,8 @@ export class ClipboardSync {
       return;
     }
     this.running = true;
-    // Seed from the current pasteboard before the first tick can run.
-    //
-    // Without this the first tick sees lastLocal as empty and pushes whatever was already on the
-    // clipboard at the peer -- content the user copied before connecting, which is not something
-    // they asked to send. The flag holds the push back until the seed lands, and is released even
-    // when the read fails so a pasteboard problem cannot stop sync entirely.
-    this.seeded = false;
-    ClipboardBridge.getInstance().getText().then((text: string) => {
-      this.lastLocal = text;
-      this.seeded = true;
-    }).catch((e: Object) => {
-      AppLog.w(TAG, 'could not read the pasteboard: %{public}s', messageOf(e));
-      // Treat whatever is there as already known, so sync proceeds without pushing it.
-      this.lastLocal = '';
-      this.seeded = true;
-    });
+    // No seed read: the pasteboard is only read inside a PasteButton tap now, so there is nothing
+    // to pre-read here. See pushText.
     this.timerId = setInterval(() => {
       this.tick();
     }, POLL_INTERVAL_MS);
@@ -105,7 +89,6 @@ export class ClipboardSync {
       this.timerId = -1;
     }
     this.running = false;
-    this.seeded = false;
     this.lastLocal = '';
     this.lastRemote = '';
     AppLog.i(TAG, 'clipboard sync stopped');
@@ -130,19 +113,32 @@ export class ClipboardSync {
     if (!this.running) {
       return;
     }
-    let pulled = false;
     try {
-      pulled = this.pullFromPeer();
+      this.pullFromPeer();
     } catch (e) {
       AppLog.w(TAG, 'clipboard pull failed: %{public}s', messageOf(e));
     }
-    if (pulled) {
+  }
+
+  /**
+   * Send text the user picked with the system's paste control.
+   *
+   * The only way this device's clipboard reaches the peer now: reading it automatically would need
+   * READ_PASTEBOARD, which is restricted, so the read happens inside a PasteButton tap and the result
+   * is handed here. Echo suppression still applies -- text that came from the peer is not sent back.
+   */
+  public pushText(text: string): void {
+    if (text.length === 0 || !this.running || !this.localPushEnabled) {
       return;
     }
-    try {
-      this.pushToPeer();
-    } catch (e) {
-      AppLog.w(TAG, 'clipboard push failed: %{public}s', messageOf(e));
+    if (text === this.lastRemote) {
+      this.lastLocal = text;
+      return;
+    }
+    this.lastLocal = text;
+    const err = clipboardSend(text);
+    if (err.length > 0) {
+      AppLog.d(TAG, 'clipboard not sent: %{public}s', err);
     }
   }
 
@@ -172,48 +168,4 @@ export class ClipboardSync {
     return true;
   }
 
-  /**
-   * Send this device's copied text to the peer.
-   *
-   * The last value is compared before sending rather than after, because a pasteboard write and
-   * the following read are not otherwise ordered.
-   */
-  private pushToPeer(): void {
-    if (!this.localPushEnabled) {
-      return;
-    }
-    if (!this.seeded) {
-      // The first read has not landed yet, so anything seen now would be pre-existing content.
-      return;
-    }
-    ClipboardBridge.getInstance().getText().then((text: string) => {
-      if (!this.running) {
-        return;
-      }
-      if (text.length === 0) {
-        return;
-      }
-      if (text === this.lastLocal) {
-        // Unchanged since the last look. Note this also means copying the same text twice in a row
-        // sends nothing the second time, even if the peer's clipboard has since changed -- the
-        // pasteboard does not distinguish "same value, copied again" from "value never left", and
-        // the peer's own clipboard is not something this end can see. Copying something else first
-        // is the workaround; not worth tracking copy events to close, since the case is rare and
-        // the consequence is a paste rather than data loss.
-        return;
-      }
-      // A value that came from the peer is not new, so it is not sent back. Checked here as well
-      // as in pullFromPeer because the pasteboard may normalise what was written to it.
-      if (text === this.lastRemote) {
-        this.lastLocal = text;
-        return;
-      }
-      this.lastLocal = text;
-      const err = clipboardSend(text);
-      if (err.length > 0) {
-        // No session is the ordinary case while connecting, so this is not reported as a fault.
-        AppLog.d(TAG, 'clipboard not sent: %{public}s', err);
-      }
-    });
-  }
 }

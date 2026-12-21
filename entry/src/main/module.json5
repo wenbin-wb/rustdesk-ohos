@@ -81,16 +81,11 @@
           "when": "always"
         }
       },
-      {
-        "name": "ohos.permission.READ_PASTEBOARD",
-        "reason": "$string:permission_reason_pasteboard",
-        "usedScene": {
-          "abilities": [
-            "EntryAbility"
-          ],
-          "when": "inuse"
-        }
-      }
+      // READ_PASTEBOARD is deliberately absent. It is a restricted ACL permission, and AppGallery's
+      // package check rejects a package that declares one its profile does not grant; the allowed
+      // scenarios for it (bank card numbers, passphrases, document editors, input methods) do not
+      // include a remote-desktop client. Reading the clipboard therefore goes through the system's
+      // PasteButton instead, which grants a one-shot read to the tap that asked for it.
     ]
   }
 }
