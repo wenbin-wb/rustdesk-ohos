@@ -18,7 +18,7 @@
     { "name": "border_subtle", "value": "#1AFFFFFF" },
     { "name": "input_bg", "value": "#1F1F1F" },
     { "name": "input_text", "value": "#E5E5E5" },
-    { "name": "input_placeholder", "value": "#66FFFFFF" },
+    { "name": "input_placeholder", "value": "#8CFFFFFF" },
     { "name": "dialog_bg", "value": "#1A1A1A" },
     { "name": "mask", "value": "#66000000" },
     { "name": "status_online", "value": "#64BB5C" },

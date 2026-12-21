@@ -1017,10 +1017,10 @@ struct Index {
             ? $r('sys.symbol.checkmark_circle')
             : $r('sys.symbol.exclamationmark_circle'))
             .fontSize($r('app.float.font_caption'))
-            .fontColor([this.serverTestOk ? $r('app.color.status_online') : $r('app.color.danger')])
+            .fontColor([this.serverTestOk ? $r('app.color.brand_text') : $r('app.color.danger')])
           Text(this.serverTestMsg)
             .fontSize($r('app.float.font_caption'))
-            .fontColor(this.serverTestOk ? $r('app.color.status_online') : $r('app.color.danger'))
+            .fontColor(this.serverTestOk ? $r('app.color.brand_text') : $r('app.color.danger'))
             .layoutWeight(1)
         }
         .width('100%')
@@ -2287,7 +2287,6 @@ struct Index {
     })
   }
 }
-
 
 
 

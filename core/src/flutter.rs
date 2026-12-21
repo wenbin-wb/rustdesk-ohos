@@ -1460,7 +1460,7 @@ pub fn session_start_(
             );
             let session = (*session).clone();
             std::thread::spawn(move || {
-                let round = session.connection_round_state.lock().unwrap().new_round();
+                let round = lock_recovering(&session.connection_round_state).new_round();
                 io_loop(session, round);
             });
         }
@@ -1526,19 +1526,19 @@ const OHOS_UI_EVENT_QUEUE_LIMIT: usize = 256;
 ///
 /// The workspace builds with `panic = "abort"`. That does not make a poisoned lock impossible to
 /// hit: a panic inside any dependency -- or an aborting C library reached through FFI -- can unwind
-/// past a guard that is held here. `lock().unwrap()` on a poisoned mutex panics, and with abort that
+/// past a guard that is held here. Unwrapping a poisoned mutex panics, and with abort that
 /// panic is not caught anywhere: the whole app dies, on a UI thread or on the render thread, for a
 /// fault in an event queue.
 ///
 /// What these locks guard is all recoverable by design: the UI event queue drops its oldest entry
 /// when full, the announced-display set is only a deduplication hint, and the clipboard slot is
 /// taken rather than read. So a poisoned one is used as it stands instead of being refused.
-#[cfg(target_env = "ohos")]
-fn lock_recovering<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+#[allow(dead_code)]
+pub(crate) fn lock_recovering<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     match mutex.lock() {
         Ok(guard) => guard,
         Err(poisoned) => {
-            log::warn!("ohos: a lock was poisoned; recovering and continuing");
+            log::warn!("a lock was poisoned; recovering and continuing");
             poisoned.into_inner()
         }
     }
@@ -1632,7 +1632,7 @@ pub fn session_start_ohos(session_id: &SessionID, id: &str) -> ResultType<()> {
         log::info!("Session {} start (ohos soft render)", id);
         let session = (*session).clone();
         std::thread::spawn(move || {
-            let round = session.connection_round_state.lock().unwrap().new_round();
+            let round = lock_recovering(&session.connection_round_state).new_round();
             io_loop(session, round);
         });
     }
@@ -2746,12 +2746,13 @@ pub mod sessions {
         SESSIONS.read().unwrap().iter().any(|((_, r#type), s)| {
             *r#type == conn_type
                 && s.session_handlers.read().unwrap().len() != 0
-                && s.connection_round_state.lock().unwrap().is_connected()
+                && lock_recovering(&s.connection_round_state).is_connected()
         })
     }
 }
 
 pub(super) mod async_tasks {
+    use super::lock_recovering;
     use hbb_common::{bail, tokio, ResultType};
     use std::{
         collections::HashMap,
@@ -2773,14 +2774,14 @@ pub(super) mod async_tasks {
 
     #[allow(dead_code)]
     pub fn stop_flutter_async_runner() {
-        let _ = TX_QUERY_ONLINES.lock().unwrap().take();
+        let _ = lock_recovering(&TX_QUERY_ONLINES).take();
     }
 
     #[tokio::main(flavor = "current_thread")]
     async fn start_flutter_async_runner_() {
         // Only one task is allowed to run at the same time.
         let (tx_onlines, rx_onlines) = sync_channel::<Vec<String>>(1);
-        TX_QUERY_ONLINES.lock().unwrap().replace(tx_onlines);
+        lock_recovering(&TX_QUERY_ONLINES).replace(tx_onlines);
 
         loop {
             match rx_onlines.recv() {
@@ -2796,7 +2797,7 @@ pub(super) mod async_tasks {
     }
 
     pub fn query_onlines(ids: Vec<String>) -> ResultType<()> {
-        if let Some(tx) = TX_QUERY_ONLINES.lock().unwrap().as_ref() {
+        if let Some(tx) = lock_recovering(&TX_QUERY_ONLINES).as_ref() {
             // Ignore if the channel is full.
             let _ = tx.try_send(ids)?;
         } else {

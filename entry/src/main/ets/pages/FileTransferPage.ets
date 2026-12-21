@@ -12,7 +12,7 @@ import { Breakpoint, observeBreakpoint, maxContentWidth } from '../common/Breakp
 import { WindowInsets, windowInsets } from '../common/WindowInsets';
 import {
   addFileTransferSession, readRemoteDir, readLocalDir, sendFiles,
-  createDir, removeFile, removeDirAll, renameFile, confirmOverrideFile,
+  createDir, removeFile, removeDirAll, renameFile, confirmOverrideFile, cancelJob,
   sessionClose, sessionStart, nextTransferJobId, getHomeDir,
 } from '../platform/RustDeskBridge';
 import { messageOf } from '../common/errors';
@@ -205,6 +205,12 @@ export struct FileTransferPage {
    * the whole transfer, so a three-file send reported "done" with two files still in flight.
    */
   private pendingJobs: Set<number> = new Set();
+  /**
+   * Job ids the user cancelled. A cancellation races with events already queued by the core, so a
+   * late `job_done`/`job_error` for one of these must not rename the result or clear a newer run's
+   * pending set. Entries are removed when such a late event arrives.
+   */
+  private cancelledJobs: Set<number> = new Set();
 
   aboutToAppear(): void {
     this.openSession();
@@ -517,6 +523,13 @@ export struct FileTransferPage {
     // Which job this is. The core sends one id per transfer and every event names it, so a page
     // that hands over several files at once has to tell them apart -- see pendingJobs.
     const jobId = Number(event.id ?? '0');
+    if (this.cancelledJobs.has(jobId)) {
+      // Already cancelled. Progress is dropped and the one terminating event consumes the marker.
+      if (event.name !== 'job_progress') {
+        this.cancelledJobs.delete(jobId);
+      }
+      return;
+    }
     if (event.name === 'job_progress') {
       // Another job's numbers are not this page's to show; the one place progress is drawn holds
       // a single transfer.
@@ -726,11 +739,16 @@ export struct FileTransferPage {
       // "done" while two were still going, and the progress line it cleared belonged to another
       // job.
       this.pendingJobs.add(jobId);
+      // The path the core is handed is read on this side, so it takes this side's separator:
+      // a Windows peer does not make the phone's own filesystem use backslashes. The destination
+      // belongs to the other pane, so that is the one that follows the peer.
+      const sourceIsWindows = this.separatorOf(this.path) === '\\';
+      const destinationIsWindows = this.side === SIDE_LOCAL && this.peerIsWindows();
       sendFiles(
         this.sessionId,
         jobId,
-        joinPath(this.path, entry.name, this.peerIsWindows()),
-        joinPath(destination, entry.name, this.peerIsWindows()),
+        joinPath(this.path, entry.name, sourceIsWindows),
+        joinPath(destination, entry.name, destinationIsWindows),
         0,
         true,
         this.side === SIDE_REMOTE,
@@ -749,6 +767,28 @@ export struct FileTransferPage {
     // Handed over, so the ticks have done their job; leaving them on invites sending it twice.
     this.selected = [];
     this.setStatusAfterAction($r('app.string.files_status_transferring'));
+  }
+
+  /**
+   * Stop every transfer job this page started.
+   *
+   * One "cancel" for the whole run: the bar's other buttons are disabled while a transfer is in
+   * flight and leaving the page closes the transfer session, so nothing short of this could stop
+   * a large or wrong transfer. The core tells the peer to stop and drops the job; an event that
+   * was already queued for one of these ids is filtered by cancelledJobs in applyJobEvent.
+   */
+  private cancelTransfers(): void {
+    if (this.sessionId.length === 0 || this.pendingJobs.size === 0) {
+      return;
+    }
+    this.pendingJobs.forEach((jobId: number) => {
+      this.cancelledJobs.add(jobId);
+      cancelJob(this.sessionId, jobId);
+    });
+    this.pendingJobs.clear();
+    this.progress = null;
+    this.busy = false;
+    this.setStatusAfterAction($r('app.string.files_status_cancelled'));
   }
 
   /**
@@ -886,7 +926,9 @@ export struct FileTransferPage {
         value: $r('app.string.common_confirm'),
         action: () => {
           const isRemote = this.side === SIDE_REMOTE;
-          const full = joinPath(this.path, entry.name, this.peerIsWindows());
+          // Deleting acts on the pane on screen, so its delimiter is the path's own, never the
+          // peer's; an OHOS path joined with a backslash is not a path at all.
+          const full = joinPath(this.path, entry.name, this.separatorOf(this.path) === '\\');
           if (isDirectory(entry)) {
             removeDirAll(this.sessionId, nextTransferJobId(), full, isRemote, true);
           } else {
@@ -906,7 +948,9 @@ export struct FileTransferPage {
       return;
     }
     const isRemote = this.side === SIDE_REMOTE;
-    const windows = this.peerIsWindows();
+    // Rename and mkdir act on the pane on screen. On the local pane that is always the phone's
+    // `/`, whatever peer the other pane is talking to.
+    const windows = this.separatorOf(this.path) === '\\';
     if (this.renameTarget !== null) {
       renameFile(this.sessionId, nextTransferJobId(),
         joinPath(this.path, this.renameTarget.name, windows), name, isRemote);
@@ -1170,6 +1214,7 @@ export struct FileTransferPage {
               .fontSize($r('app.float.font_title'))
               .fontColor([$r('app.color.text_secondary')])
               .height($r('app.float.control_height'))
+              .width($r('app.float.control_height'))
               .padding({ left: $r('app.float.space_sm'), right: $r('app.float.space_sm') })
               .bindMenu(this.entryMenu(entry))
               .accessibilityText($r('app.string.files_entry_actions'))
@@ -1242,22 +1287,7 @@ export struct FileTransferPage {
         }
 
         HdsActionBar({
-          startButtons: [
-            // The system picker. An icon, not the "从本机选择" label it carried: the bar is the
-            // place for the command, and the folder mark on it is what the same control carries
-            // in the file browser above.
-            new ActionBarButton({
-              baseIcon: $r('sys.symbol.folder_badge_plus'),
-              iconFillColor: ColorMetrics.resourceColor($r('app.color.brand_text')),
-              accessibilityText: $r('app.string.files_pick_from_device'),
-              // Nothing can be sent once the connection is gone; a control that looks live would
-              // just fail again on tap.
-              enabled: !this.busy && !this.sessionEnded,
-              onClick: () => {
-                this.pickAndSend();
-              }
-            })
-          ],
+          startButtons: this.actionBarStartButtons(),
           primaryButton: new ActionBarButton({
             // The arrow says which way the files go, and it flips with the pane -- the words that
             // used to qualify it are gone with the button, so the arrow has to carry the meaning.
@@ -1289,7 +1319,7 @@ export struct FileTransferPage {
       // is a $r(...) resource -- so the whole line, failures included, was never on screen.
       Text(this.status)
         .fontSize($r('app.float.font_caption'))
-        .fontColor(this.statusIsError ? $r('app.color.status_offline') : $r('app.color.text_secondary'))
+        .fontColor(this.statusIsError ? $r('app.color.danger') : $r('app.color.text_secondary'))
         .maxLines(2)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%')
@@ -1297,5 +1327,40 @@ export struct FileTransferPage {
     .width('100%')
     .padding({ left: 12, right: 12, top: 10, bottom: 14 })
     .backgroundColor($r('app.color.bg_card'))
+  }
+
+  /**
+   * The action bar's left group.
+   *
+   * While jobs are running its one command is stop; otherwise it is the system picker. That keeps
+   * the bar to two buttons on a phone and gives a transfer a way out that does not end the session.
+   */
+  private actionBarStartButtons(): ActionBarButton[] {
+    const buttons: ActionBarButton[] = [];
+    if (this.busy && this.pendingJobs.size > 0) {
+      buttons.push(new ActionBarButton({
+        baseIcon: $r('sys.symbol.xmark'),
+        iconFillColor: ColorMetrics.resourceColor($r('app.color.danger')),
+        accessibilityText: $r('app.string.files_cancel_transfer'),
+        onClick: () => {
+          this.cancelTransfers();
+        }
+      }));
+    }
+    buttons.push(new ActionBarButton({
+      // The system picker. An icon, not the "从本机选择" label it carried: the bar is the
+      // place for the command, and the folder mark on it is what the same control carries
+      // in the file browser above.
+      baseIcon: $r('sys.symbol.folder_badge_plus'),
+      iconFillColor: ColorMetrics.resourceColor($r('app.color.brand_text')),
+      accessibilityText: $r('app.string.files_pick_from_device'),
+      // Nothing can be sent once the connection is gone; a control that looks live would
+      // just fail again on tap. A transfer in flight also owns the bar until it stops.
+      enabled: !this.busy && !this.sessionEnded,
+      onClick: () => {
+        this.pickAndSend();
+      }
+    }));
+    return buttons;
   }
 }

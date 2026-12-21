@@ -178,6 +178,7 @@ export declare const sessionCreateDir: (sessionId: string, actId: number, path: 
 export declare const sessionRemoveFile: (
   sessionId: string, actId: number, path: string, fileNum: number, isRemote: boolean
 ) => void;
+export declare const sessionCancelJob: (sessionId: string, actId: number) => void;
 /** Scans the directory first and reports; the removal follows once the caller confirms. */
 export declare const sessionRemoveDirAll: (
   sessionId: string, actId: number, path: string, isRemote: boolean, showHidden: boolean
@@ -219,7 +220,8 @@ export declare const sessionChangePreferCodec: (sessionId: string) => void;
 export declare const sessionGetOption: (sessionId: string, arg: string) => string;
 export declare const sessionRestartRemoteDevice: (sessionId: string) => void;
 export declare const sessionLockScreen: (sessionId: string) => void;
-export declare const sessionTakeScreenshot: (sessionId: string, display: number) => void;
+/** Returns whether the session existed and the request was queued (not that the peer answered). */
+export declare const sessionTakeScreenshot: (sessionId: string, display: number) => boolean;
 export declare const sessionCtrlAltDel: (sessionId: string) => void;
 export declare const sessionSwitchSides: (sessionId: string) => void;
 export declare const sessionSendNote: (sessionId: string, note: string) => void;

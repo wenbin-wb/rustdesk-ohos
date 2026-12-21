@@ -37,6 +37,10 @@ jobs:
         shell: pwsh
         run: ./check_pure_helpers.ps1
 
+      - name: Ohos bridge locks（禁止 lock().unwrap()）
+        shell: pwsh
+        run: ./check_ohos_locks.ps1
+
       - name: JSON5 配置可解析
         shell: pwsh
         run: |

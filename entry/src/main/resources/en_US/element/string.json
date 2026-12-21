@@ -30,7 +30,6 @@
     { "name": "session_shortcut_open", "value": "Open" },
     { "name": "session_shortcut_lock", "value": "Lock" },
     { "name": "session_shortcut_win_e", "value": "Explorer" },
-    { "name": "permission_reason_pasteboard", "value": "Read the clipboard to sync text with the remote desktop" },
     { "name": "settings_about", "value": "Licences and notices" },
     { "name": "settings_licence", "value": "Licences" },
     { "name": "settings_licence_hint", "value": "AGPL-3.0 · unofficial client" },
@@ -52,10 +51,7 @@
     { "name": "home_id_placeholder", "value": "Enter remote device ID" },
     { "name": "home_connect", "value": "Connect" },
     { "name": "home_refresh", "value": "Refresh" },
-    { "name": "home_this_device_title", "value": "This device" },
     { "name": "home_this_device_id_label", "value": "This device's ID" },
-    { "name": "home_this_device_note", "value": "This version controls other devices only; being controlled is not supported yet." },
-    { "name": "home_id_loading", "value": "Reading…" },
     { "name": "home_copy_id", "value": "Copy this device's ID" },
     { "name": "home_copy_id_done", "value": "Device ID copied" },
     { "name": "home_copy_id_failed", "value": "Could not copy" },
@@ -224,7 +220,6 @@
     { "name": "session_prompt_attempts", "value": "Attempt %d" },
     { "name": "session_password_cancelled", "value": "Password entry cancelled; the connection cannot continue" },
     { "name": "session_quality", "value": "Quality" },
-    { "name": "session_display", "value": "Display" },
     { "name": "session_options", "value": "Options" },
     { "name": "session_monitor", "value": "Monitor" },
     { "name": "session_actions", "value": "Actions" },
@@ -253,9 +248,6 @@
     { "name": "files_name_hint", "value": "Enter a name" },
     { "name": "session_toggle_bar", "value": "Show or hide the controls" },
     { "name": "settings_logout_confirm", "value": "Your device list will be hidden until you sign in again." },
-    { "name": "session_pointer_mode", "value": "Switch between touch and mouse" },
-    { "name": "mode_touch", "value": "Touch mode" },
-    { "name": "mode_mouse", "value": "Mouse mode" },
     { "name": "files_up", "value": "Up" },
     { "name": "files_close", "value": "Close" },
     { "name": "files_remote", "value": "Remote" },
@@ -274,6 +266,8 @@
     { "name": "files_selected_count", "value": "%d selected" },
     { "name": "files_status_transferring", "value": "Transferring…" },
     { "name": "files_status_done", "value": "Transfer finished" },
+    { "name": "files_cancel_transfer", "value": "Cancel transfer" },
+    { "name": "files_status_cancelled", "value": "Transfer cancelled" },
     { "name": "files_error_open", "value": "Could not open the file transfer" },
     { "name": "files_session_ended", "value": "The connection ended. Leave and reopen the transfer." },
     { "name": "files_error_local", "value": "Could not read the local folder" },
@@ -414,13 +408,7 @@
     {
       "name": "permission_reason_background",
       "value": "Keep the remote session alive when switching apps"
-    }
-  ,
-    {
-      "name": "common_back",
-      "value": "Back"
-    }
-  ,
+    },
     {
       "name": "picker_close",
       "value": "Close"
@@ -445,11 +433,36 @@
       "name": "action_send_clipboard_empty",
       "value": "Clipboard is empty or unreadable"
     }
+  ,
+    {
+      "name": "action_screenshot_requested",
+      "value": "Screenshot requested"
+    }
+  ,
+    {
+      "name": "action_screenshot_failed",
+      "value": "Could not send the screenshot request"
+    }
+  ,
+    {
+      "name": "action_fingerprint_copied",
+      "value": "Fingerprint copied"
+    }
+  ,
+    {
+      "name": "action_fingerprint_copy_failed",
+      "value": "Could not copy the fingerprint"
+    }
+  ,
+    {
+      "name": "action_fingerprint_unavailable",
+      "value": "No fingerprint received yet"
+    }
+  ,
+    {
+      "name": "address_book_tags",
+      "value": "Tags"
+    }
   ]
 }
-
-
-
-
-
 

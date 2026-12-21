@@ -983,7 +983,7 @@ export struct SettingsTab {
           .layoutWeight(1)
 
         Button($r('app.string.settings_copy_diagnostics'))
-          .height($r('app.float.control_height_compact'))
+          .height($r('app.float.control_height'))
           .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
           .fontSize($r('app.float.font_caption'))
           .fontColor($r('app.color.brand_text'))

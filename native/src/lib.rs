@@ -388,10 +388,15 @@ pub fn session_ctrl_alt_del(session_id: String) {
 }
 
 /// Ask the peer to capture its screen and save it. The peer decides where the file goes.
+///
+/// Returns whether the session existed and the request was handed to its job queue; the peer's
+/// later answer is not part of this call.
 #[napi(js_name = "sessionTakeScreenshot")]
-pub fn session_take_screenshot(session_id: String, display: u32) {
+pub fn session_take_screenshot(session_id: String, display: u32) -> bool {
     if let Some(id) = parse_session(&session_id) {
-        librustdesk::flutter_ffi::session_take_screenshot(id, display as usize);
+        librustdesk::flutter_ffi::session_take_screenshot(id, display as usize)
+    } else {
+        false
     }
 }
 
@@ -984,6 +989,17 @@ pub fn session_remove_file(session_id: String, act_id: i32, path: String, file_n
     }
 }
 
+/// Cancel one transfer job by its id.
+///
+/// The job is removed from the core's tables and the peer is told to stop; without this the only
+/// way out of a transfer was to leave the page and close the whole session.
+#[napi(js_name = "sessionCancelJob")]
+pub fn session_cancel_job(session_id: String, act_id: i32) {
+    if let Some(session_id) = parse_session(&session_id) {
+        librustdesk::flutter_ffi::session_cancel_job(session_id, act_id);
+    }
+}
+
 /// Delete a directory and everything in it.
 ///
 /// The core scans the directory first and reports what it found, then removes it once the front
@@ -1174,4 +1190,3 @@ pub fn main_get_user_default_option(key: String) -> String {
 pub fn main_set_user_default_option(key: String, value: String) {
     librustdesk::flutter_ffi::main_set_user_default_option(key, value)
 }
-
