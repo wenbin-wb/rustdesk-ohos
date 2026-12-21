@@ -30,7 +30,6 @@
     { "name": "session_shortcut_open", "value": "打开" },
     { "name": "session_shortcut_lock", "value": "锁屏" },
     { "name": "session_shortcut_win_e", "value": "资源管理器" },
-    { "name": "permission_reason_pasteboard", "value": "读取剪贴板，用于与远端双向同步文本" },
     { "name": "settings_about", "value": "许可与声明" },
     { "name": "settings_licence", "value": "开源许可" },
     { "name": "settings_licence_hint", "value": "AGPL-3.0 · 非官方客户端" },
@@ -51,10 +50,7 @@
     { "name": "home_id_placeholder", "value": "输入远程设备 ID" },
     { "name": "home_connect", "value": "连接" },
     { "name": "home_refresh", "value": "刷新" },
-    { "name": "home_this_device_title", "value": "本机" },
     { "name": "home_this_device_id_label", "value": "本机 ID" },
-    { "name": "home_this_device_note", "value": "当前版本仅供控制其他设备，暂不支持被控。" },
-    { "name": "home_id_loading", "value": "正在读取…" },
     { "name": "home_copy_id", "value": "复制本机 ID" },
     { "name": "home_copy_id_done", "value": "已复制本机 ID" },
     { "name": "home_copy_id_failed", "value": "复制失败" },
@@ -223,7 +219,6 @@
     { "name": "session_prompt_attempts", "value": "第 %d 次尝试" },
     { "name": "session_password_cancelled", "value": "已取消输入密码，连接无法继续" },
     { "name": "session_quality", "value": "画质" },
-    { "name": "session_display", "value": "显示" },
     { "name": "session_options", "value": "选项" },
     { "name": "session_monitor", "value": "显示器" },
     { "name": "session_resolution", "value": "分辨率" },
@@ -253,9 +248,6 @@
     { "name": "files_name_hint", "value": "输入名称" },
     { "name": "session_toggle_bar", "value": "显示或隐藏操作栏" },
     { "name": "settings_logout_confirm", "value": "退出后将看不到你的设备列表，需要重新登录。" },
-    { "name": "session_pointer_mode", "value": "切换触摸与鼠标模式" },
-    { "name": "mode_touch", "value": "触摸模式" },
-    { "name": "mode_mouse", "value": "鼠标模式" },
     { "name": "files_up", "value": "上一级" },
     { "name": "files_close", "value": "关闭" },
     { "name": "files_remote", "value": "远程" },
@@ -274,6 +266,8 @@
     { "name": "files_selected_count", "value": "已选 %d 项" },
     { "name": "files_status_transferring", "value": "正在传输…" },
     { "name": "files_status_done", "value": "传输完成" },
+    { "name": "files_cancel_transfer", "value": "取消传输" },
+    { "name": "files_status_cancelled", "value": "传输已取消" },
     { "name": "files_error_open", "value": "无法打开文件传输会话" },
     { "name": "files_session_ended", "value": "连接已断开，请退出后重新进入" },
     { "name": "files_error_local", "value": "无法读取本地目录" },
@@ -414,13 +408,7 @@
     {
       "name": "permission_reason_background",
       "value": "保持远程会话连接，切到其他应用时不中断"
-    }
-  ,
-    {
-      "name": "common_back",
-      "value": "返回"
-    }
-  ,
+    },
     {
       "name": "picker_close",
       "value": "关闭"
@@ -445,11 +433,36 @@
       "name": "action_send_clipboard_empty",
       "value": "剪贴板为空或无法读取"
     }
+  ,
+    {
+      "name": "action_screenshot_requested",
+      "value": "已请求远端截图"
+    }
+  ,
+    {
+      "name": "action_screenshot_failed",
+      "value": "无法发送截图请求"
+    }
+  ,
+    {
+      "name": "action_fingerprint_copied",
+      "value": "已复制指纹"
+    }
+  ,
+    {
+      "name": "action_fingerprint_copy_failed",
+      "value": "复制指纹失败"
+    }
+  ,
+    {
+      "name": "action_fingerprint_unavailable",
+      "value": "尚未收到对端指纹"
+    }
+  ,
+    {
+      "name": "address_book_tags",
+      "value": "标签"
+    }
   ]
 }
-
-
-
-
-
 

@@ -185,6 +185,7 @@ export struct PeerCard {
           .fontSize($r('app.float.font_title'))
           .fontColor([$r('app.color.text_secondary')])
           .height($r('app.float.control_height'))
+          .width($r('app.float.control_height'))
           .padding({ left: $r('app.float.space_xs'), right: $r('app.float.space_xs') })
           .bindMenu(this.menuItems)
           .accessibilityText($r('app.string.peer_actions'))
@@ -235,7 +236,7 @@ export struct PeerCard {
    */
   @Builder
   private buildTextBlock() {
-    Column({ space: 3 }) {
+    Column({ space: $r('app.float.space_xxs') }) {
       Row({ space: $r('app.float.space_xs') }) {
         Text(this.title)
           .fontSize($r('app.float.font_body'))

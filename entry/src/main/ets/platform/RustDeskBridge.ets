@@ -159,6 +159,7 @@ interface RustDeskNative {
   sessionReadLocalDirSync(sessionId: string, path: string, showHidden: boolean): string;
   sessionCreateDir(sessionId: string, actId: number, path: string, isRemote: boolean): void;
   sessionRemoveFile(sessionId: string, actId: number, path: string, fileNum: number, isRemote: boolean): void;
+  sessionCancelJob(sessionId: string, actId: number): void;
   sessionRemoveDirAll(sessionId: string, actId: number, path: string, isRemote: boolean, showHidden: boolean): void;
   sessionRenameFile(sessionId: string, actId: number, path: string, newName: string, isRemote: boolean): void;
   sessionSetConfirmOverrideFile(sessionId: string, actId: number, fileNum: number,
@@ -188,7 +189,7 @@ interface RustDeskNative {
   sessionGetOption(sessionId: string, arg: string): string;
   sessionRestartRemoteDevice(sessionId: string): void;
   sessionLockScreen(sessionId: string): void;
-  sessionTakeScreenshot(sessionId: string, display: number): void;
+  sessionTakeScreenshot(sessionId: string, display: number): boolean;
   sessionCtrlAltDel(sessionId: string): void;
   sessionSwitchSides(sessionId: string): void;
   sessionSendNote(sessionId: string, note: string): void;
@@ -1125,6 +1126,15 @@ export function removeFile(sessionId: string, actId: number, path: string, fileN
   }
 }
 
+/** Stop one transfer job. The core tells the peer and drops the job from both sides. */
+export function cancelJob(sessionId: string, actId: number): void {
+  try {
+    native.sessionCancelJob(sessionId, actId);
+  } catch (e) {
+    // As above.
+  }
+}
+
 /** Delete a directory and everything in it. */
 export function removeDirAll(sessionId: string, actId: number, path: string, isRemote: boolean,
                              showHidden: boolean): void {
@@ -1208,12 +1218,17 @@ export function lockRemoteScreen(sessionId: string): void {
   }
 }
 
-/** Ask the peer to capture its screen. The peer decides where the file goes. */
-export function takeScreenshot(sessionId: string, display: number): void {
+/**
+ * Ask the peer to capture its screen. The peer decides where the file goes.
+ *
+ * Returns whether the request reached the core; the peer's answer arrives later, so this is not
+ * a promise that a file was written.
+ */
+export function takeScreenshot(sessionId: string, display: number): boolean {
   try {
-    native.sessionTakeScreenshot(sessionId, display);
+    return native.sessionTakeScreenshot(sessionId, display);
   } catch (e) {
-    // As above.
+    return false;
   }
 }
 

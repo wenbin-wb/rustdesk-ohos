@@ -21,6 +21,7 @@ import { PeerCard, derivedTagColor } from './PeerCard';
 import { EmptyState } from './ui/EmptyState';
 import { bookDisplayName } from '../common/BookNames';
 import { formatId, idKey } from '../common/PeerId';
+import { onAppLifecycleChange } from '../common/AppLifecycle';
 
 const DOMAIN = 0x0000;
 const EVENT_OWNER = 'address-book';
@@ -265,6 +266,8 @@ export struct AddressBookTab {
 
 
   private onlineTimerId: number = -1;
+  /** Removes the foreground/background listener this page owns. */
+  private stopLifecycleWatch: () => void = () => {};
   private editDialog: CustomDialogController | null = null;
   @Local private editTitle: ResourceStr = '';
   /**
@@ -288,14 +291,39 @@ export struct AddressBookTab {
     this.onlineTimerId = setInterval(() => {
       this.askWhoIsOnline();
     }, ONLINE_POLL_MS);
+    this.stopLifecycleWatch = onAppLifecycleChange((active: boolean) => {
+      this.setOnlinePollActive(active);
+    });
   }
 
   aboutToDisappear(): void {
+    this.stopLifecycleWatch();
+    this.stopLifecycleWatch = () => {};
     if (this.onlineTimerId !== -1) {
       clearInterval(this.onlineTimerId);
       this.onlineTimerId = -1;
     }
     EventBus.getInstance().unsubscribe(EVENT_OWNER);
+  }
+
+  /**
+   * Ask the server who is online only while the tab can be looked at.
+   *
+   * The presence poll asks the server every 15 seconds, which is wasted work while another app is
+   * in front of this one -- and the event bus stops its own 100ms poll on the same switch.
+   */
+  private setOnlinePollActive(active: boolean): void {
+    if (active) {
+      if (this.onlineTimerId === -1) {
+        this.onlineTimerId = setInterval(() => {
+          this.askWhoIsOnline();
+        }, ONLINE_POLL_MS);
+      }
+      this.askWhoIsOnline();
+    } else if (this.onlineTimerId !== -1) {
+      clearInterval(this.onlineTimerId);
+      this.onlineTimerId = -1;
+    }
   }
 
   /**
@@ -1216,6 +1244,11 @@ export struct AddressBookTab {
     parts.push(this.textOf(state));
     if (peer.hasPassword) {
       parts.push(this.textOf($r('app.string.peer_has_password')));
+    }
+    if (peer.tags.length > 0) {
+      // The coloured dots are hidden from a reader, so the names have to be part of the row's
+      // single sentence -- otherwise a tag (a reason to reach for this device) is never spoken.
+      parts.push(this.textOf($r('app.string.address_book_tags')) + ' ' + peer.tags.join(', '));
     }
     return parts.join(', ');
   }

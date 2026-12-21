@@ -298,9 +298,12 @@ pub fn session_refresh(session_id: SessionID, display: usize) {
     }
 }
 
-pub fn session_take_screenshot(session_id: SessionID, display: usize) {
+pub fn session_take_screenshot(session_id: SessionID, display: usize) -> bool {
     if let Some(s) = sessions::get_session_by_session_id(&session_id) {
         s.take_screenshot(display as _, session_id.to_string());
+        true
+    } else {
+        false
     }
 }
 
@@ -1413,9 +1416,7 @@ pub fn main_set_peer_alias(id: String, alias: String) {
 }
 
 pub fn main_get_new_stored_peers() -> String {
-    let peers: Vec<String> = config::NEW_STORED_PEER_CONFIG
-        .lock()
-        .unwrap()
+    let peers: Vec<String> = flutter::lock_recovering(&config::NEW_STORED_PEER_CONFIG)
         .drain()
         .collect();
     serde_json::to_string(&peers).unwrap_or_default()
@@ -1822,11 +1823,11 @@ pub fn main_init(app_dir: String, custom_client_config: String) {
 }
 
 pub fn main_device_id(id: String) {
-    *crate::common::DEVICE_ID.lock().unwrap() = id;
+    *flutter::lock_recovering(&crate::common::DEVICE_ID) = id;
 }
 
 pub fn main_device_name(name: String) {
-    *crate::common::DEVICE_NAME.lock().unwrap() = name;
+    *flutter::lock_recovering(&crate::common::DEVICE_NAME) = name;
 }
 
 pub fn main_remove_peer(id: String) {
@@ -2067,7 +2068,7 @@ pub fn session_send_note(session_id: SessionID, note: String) {
 
 pub fn session_get_last_audit_note(session_id: SessionID) -> SyncReturn<String> {
     if let Some(session) = sessions::get_session_by_session_id(&session_id) {
-        SyncReturn(session.last_audit_note.lock().unwrap().clone())
+        SyncReturn(flutter::lock_recovering(&session.last_audit_note).clone())
     } else {
         SyncReturn("".to_owned())
     }
@@ -2075,13 +2076,13 @@ pub fn session_get_last_audit_note(session_id: SessionID) -> SyncReturn<String> 
 
 pub fn session_set_audit_guid(session_id: SessionID, guid: String) {
     if let Some(session) = sessions::get_session_by_session_id(&session_id) {
-        *session.audit_guid.lock().unwrap() = guid;
+        *flutter::lock_recovering(&session.audit_guid) = guid;
     }
 }
 
 pub fn session_get_audit_guid(session_id: SessionID) -> SyncReturn<String> {
     if let Some(session) = sessions::get_session_by_session_id(&session_id) {
-        SyncReturn(session.audit_guid.lock().unwrap().clone())
+        SyncReturn(flutter::lock_recovering(&session.audit_guid).clone())
     } else {
         SyncReturn("".to_owned())
     }

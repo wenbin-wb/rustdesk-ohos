@@ -40,6 +40,7 @@ import { beginBackgroundSession, endBackgroundSession } from '../platform/Backgr
 import { textOf } from '../common/ResourceText';
 import { newUuid } from '../common/uuid';
 import { EventBus } from '../common/event-bus';
+import { onAppLifecycleChange } from '../common/AppLifecycle';
 
 const DOMAIN = 0x0000;
 const EVENT_OWNER = 'session';
@@ -991,6 +992,8 @@ export struct RemoteSessionPage {
 
   private timerId: number = -1;
   private settingsTimerId: number = -1;
+  /** Removes this page's foreground/background listener; see aboutToDisappear. */
+  private stopLifecycleWatch: () => void = () => {};
   /** Milliseconds of no interaction left before the chrome hides itself. */
   private chromeIdleMs: number = CHROME_IDLE_MS;
   /** Guards against starting twice, which would leave a second connection behind. */
@@ -1037,11 +1040,16 @@ export struct RemoteSessionPage {
     this.stopObservingBreakpoint = observeBreakpoint(this.getUIContext(), (bp: Breakpoint) => {
       this.breakpoint = bp;
     });
+    this.stopLifecycleWatch = onAppLifecycleChange((active: boolean) => {
+      this.setPageTimersActive(active);
+    });
   }
 
   aboutToDisappear(): void {
     // The page going away is the end of the session as far as the system is concerned.
     endBackgroundSession();
+    this.stopLifecycleWatch();
+    this.stopLifecycleWatch = () => {};
     EventBus.getInstance().unsubscribe(EVENT_OWNER);
     if (this.timerId !== -1) {
       clearInterval(this.timerId);
@@ -2337,6 +2345,49 @@ export struct RemoteSessionPage {
    * bar's height they would float in the middle of nothing most of the time, and pinned to the
    * corner they would be underneath the bar the moment it appeared.
    */
+  /**
+   * Stop this page's UI polling while the app is in the background, and restore it on return.
+   *
+   * The connection itself is kept by the continuous task (BackgroundSession); what this pauses is
+   * only the JS timers that drain events into a screen nobody can see. Pulling the clipboard is
+   * part of the same interval-based work, so it stops too. On the way back both are started again
+   * and an immediate poll makes the picture catch up without waiting for the next tick.
+   */
+  private setPageTimersActive(active: boolean): void {
+    if (active) {
+      if (this.timerId === -1) {
+        this.timerId = setInterval(() => {
+          this.pollEvents();
+        }, EVENT_POLL_MS);
+      }
+      if (this.settingsTimerId === -1) {
+        this.settingsTimerId = setInterval(() => {
+          this.pollSettings();
+        }, SETTINGS_POLL_MS);
+      }
+      if (this.started && !ClipboardSync.getInstance().isRunning()) {
+        ClipboardSync.getInstance().start();
+      }
+      this.pollEvents();
+    } else {
+      if (this.timerId !== -1) {
+        clearInterval(this.timerId);
+        this.timerId = -1;
+      }
+      if (this.settingsTimerId !== -1) {
+        clearInterval(this.settingsTimerId);
+        this.settingsTimerId = -1;
+      }
+      ClipboardSync.getInstance().stop();
+      // If the user leaves before the first frame, the rgba handler that normally asks for the
+      // continuous task has not run yet. Ask now: with the poll paused it would not ask while the
+      // app is hidden, and the system would be free to freeze a connection still being set up.
+      if (this.started) {
+        beginBackgroundSession(this.getUIContext().getHostContext() as common.UIAbilityContext);
+      }
+    }
+  }
+
   /**
    * How far the page's own controls start below the top edge, in vp.
    *
@@ -4535,7 +4586,12 @@ export struct RemoteSessionPage {
             key: 'screenshot', icon: $r('sys.symbol.camera'),
             label: $r('app.string.action_screenshot'),
             action: () => {
-              takeScreenshot(this.sessionId, this.currentDisplay);
+              const sent = takeScreenshot(this.sessionId, this.currentDisplay);
+              promptAction.showToast({
+                message: sent
+                  ? $r('app.string.action_screenshot_requested')
+                  : $r('app.string.action_screenshot_failed')
+              });
               this.closeSheet();
             }
           },
@@ -4560,9 +4616,17 @@ export struct RemoteSessionPage {
             key: 'fingerprint', icon: $r('sys.symbol.doc_plaintext'),
             label: $r('app.string.action_copy_fingerprint'),
             action: () => {
+              if (this.fingerprint.length === 0) {
+                promptAction.showToast({ message: $r('app.string.action_fingerprint_unavailable') });
+                this.closeSheet();
+                return;
+              }
               ClipboardBridge.getInstance().setText(this.fingerprint).then((ok: boolean) => {
                 if (!ok) {
                   AppLog.w(TAG, 'could not copy the fingerprint');
+                  promptAction.showToast({ message: $r('app.string.action_fingerprint_copy_failed') });
+                } else {
+                  promptAction.showToast({ message: $r('app.string.action_fingerprint_copied') });
                 }
               });
               this.closeSheet();
@@ -5085,10 +5149,6 @@ export struct RemoteSessionPage {
   }
 
 }
-
-
-
-
 
 
 

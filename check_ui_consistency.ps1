@@ -30,12 +30,9 @@ function Report([string]$name, [object[]]$hits) {
 
 Write-Host "style literals"
 
-# space: <n> — the five that remain are values with no exact token (3, 5) or List space:0, which
-# means "no gap" and reads better as a literal. Everything else must be a token.
-$spaceAllowed = @(
-  'PeerCard.ets',     # space: 3, name to subtitle
-  'SessionToolbar.ets' # space: 5, icon to label
-)
+# space: <n> — every positive gap must be a token. List space: 0 matches "no gap" and stays a
+# literal. The last exception (PeerCard's 3vp name/subtitle gap) is gone: it uses space_xxs.
+$spaceAllowed = @()
 $space = $files | Select-String -Pattern 'space: [1-9]' |
   Where-Object { $spaceAllowed -notcontains $_.Filename }
 Report "space: <number>" @($space)

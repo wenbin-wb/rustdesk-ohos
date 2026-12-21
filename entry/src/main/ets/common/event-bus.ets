@@ -7,6 +7,7 @@
 import { AppLog } from './AppLog';
 import { pollUiEvents, pushEventOwner, popEventOwner } from '../platform/RustDeskBridge';
 import { messageOf } from './errors';
+import { onAppLifecycleChange } from './AppLifecycle';
 
 const DOMAIN = 0x0000;
 const TAG = 'RustDeskEventBus';
@@ -55,8 +56,19 @@ export class EventBus {
   private timerId: number = -1;
   /** The owner this bus pushed, so a tick does not push one per subscriber. */
   private pushedOwner: string = '';
+  /** Whether the ability is in the foreground. No poll is wanted while it is not. */
+  private foreground: boolean = true;
 
-  private constructor() {}
+  private constructor() {
+    onAppLifecycleChange((active: boolean) => {
+      this.foreground = active;
+      if (!active) {
+        this.stop();
+      } else {
+        this.reschedule();
+      }
+    });
+  }
 
   public static getInstance(): EventBus {
     if (!EventBus.instance) {
@@ -192,7 +204,8 @@ export class EventBus {
    * the two would interleave, and whichever ran first would take the other's events.
    */
   private reschedule(): void {
-    const wanted = this.subscribers.some((s: EventSubscriber): boolean => !s.pollOwn);
+    const wanted = this.foreground
+      && this.subscribers.some((s: EventSubscriber): boolean => !s.pollOwn);
     if (wanted && this.timerId === -1) {
       this.start();
     } else if (!wanted && this.timerId !== -1) {

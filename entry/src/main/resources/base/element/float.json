@@ -10,10 +10,8 @@
 
     { "name": "field_height", "value": "48vp" },
     { "name": "control_height", "value": "44vp" },
-    { "name": "control_height_compact", "value": "36vp" },
     { "name": "row_height", "value": "52vp" },
 
-    { "name": "icon_sm", "value": "16vp" },
     { "name": "icon_md", "value": "24vp" },
     { "name": "icon_lg", "value": "32vp" },
     { "name": "avatar", "value": "34vp" },
@@ -23,7 +21,6 @@
     { "name": "radius_card", "value": "16vp" },
     { "name": "radius_control", "value": "12vp" },
     { "name": "radius_pill", "value": "16vp" },
-    { "name": "radius_round", "value": "22vp" },
     { "name": "radius_sheet", "value": "20vp" },
 
     { "name": "space_xxs", "value": "2vp" },
@@ -33,10 +30,8 @@
     { "name": "space_md", "value": "12vp" },
     { "name": "space_lg", "value": "16vp" },
     { "name": "space_xl", "value": "24vp" },
-    { "name": "space_xxl", "value": "32vp" },
 
     { "name": "touch_target_min", "value": "44vp" },
-    { "name": "page_padding_min", "value": "16vp" },
 
     { "name": "sheet_top_inset", "value": "48vp" }
   ]

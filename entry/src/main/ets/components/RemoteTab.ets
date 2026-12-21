@@ -30,6 +30,7 @@ import { EventBus } from '../common/event-bus';
 import { record } from '../common/Diagnostics';
 import { presence } from '../common/Presence';
 import { messageOf } from '../common/errors';
+import { onAppLifecycleChange } from '../common/AppLifecycle';
 
 const DOMAIN = 0x0000;
 const TAG = 'RustDeskRemote';
@@ -201,6 +202,8 @@ export struct RemoteTab {
   private onlineTimerId: number = -1;
   /** Re-reads the device ID until the core answers; see loadDeviceIdentity. */
   private idRetryTimer: number = -1;
+  /** Removes this page's foreground/background listener. */
+  private stopLifecycleWatch: () => void = () => {};
   /** The rename/note dialog, rebuilt per open so it captures the device being edited. */
   private editDialog: CustomDialogController | null = null;
   private editTargetId: string = '';
@@ -233,9 +236,14 @@ export struct RemoteTab {
       this.askWhoIsOnline();
     }, ONLINE_POLL_MS);
     EventBus.getInstance().subscribe(PRESENCE_OWNER, (event: string) => this.onBusEvent(event));
+    this.stopLifecycleWatch = onAppLifecycleChange((active: boolean) => {
+      this.setPollsActive(active);
+    });
   }
 
   aboutToDisappear(): void {
+    this.stopLifecycleWatch();
+    this.stopLifecycleWatch = () => {};
     if (this.lanTimerId !== -1) {
       clearInterval(this.lanTimerId);
       this.lanTimerId = -1;
@@ -246,6 +254,44 @@ export struct RemoteTab {
     }
     EventBus.getInstance().unsubscribe(PRESENCE_OWNER);
     this.stopIdRetry();
+  }
+
+  /**
+   * Stop the LAN and presence polls while the app is in the background.
+   *
+   * The core keeps scanning the LAN either way; these timers only read its answer. Presence is the
+   * same: the server answer is pointless while nobody can see the list. On the way back one
+   * immediate refresh makes the list current without waiting for the next interval.
+   */
+  private setPollsActive(active: boolean): void {
+    if (active) {
+      if (this.lanTimerId === -1) {
+        this.lanTimerId = setInterval(() => {
+          if (this.subTab === 1) {
+            this.loadLanPeers();
+          }
+        }, 2000);
+      }
+      if (this.onlineTimerId === -1) {
+        this.onlineTimerId = setInterval(() => {
+          this.askWhoIsOnline();
+        }, ONLINE_POLL_MS);
+      }
+      if (this.myId.length === 0) {
+        this.loadDeviceIdentity();
+      }
+      this.askWhoIsOnline();
+    } else {
+      if (this.lanTimerId !== -1) {
+        clearInterval(this.lanTimerId);
+        this.lanTimerId = -1;
+      }
+      if (this.onlineTimerId !== -1) {
+        clearInterval(this.onlineTimerId);
+        this.onlineTimerId = -1;
+      }
+      this.stopIdRetry();
+    }
   }
 
   /** Ask the server which of the listed devices are up. The answer arrives as an event. */
@@ -740,7 +786,7 @@ export struct RemoteTab {
       // A labelled dismissal, not a bare cross in the corner: a 12vp icon is a target thumbs miss,
       // and the label is also what makes the control findable in a screenshot.
       Button($r('app.string.home_hint_dismiss'))
-        .height($r('app.float.control_height_compact'))
+        .height($r('app.float.control_height'))
         .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
         .fontSize($r('app.float.font_caption'))
         .fontColor($r('app.color.brand_text'))

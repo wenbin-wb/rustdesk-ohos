@@ -18,6 +18,7 @@ import { writeReportSnapshot } from '../platform/DiagnosticsReport';
 import {
   KEYBOARD_INSET_KEY, NAV_INDICATOR_INSET_KEY, STATUS_BAR_INSET_KEY, windowInsets
 } from '../common/WindowInsets';
+import { setAppActive } from '../common/AppLifecycle';
 
 const DOMAIN = 0x0000;
 const TAG = 'RustDeskCore';
@@ -110,6 +111,22 @@ export default class EntryAbility extends UIAbility {
           });
         });
       });
+  }
+
+  /**
+   * Tell the pages when the window is hidden.
+   *
+   * The continuous task keeps the session's connection alive in the background; without this
+   * notice the UI's own polls (the session's 20ms event loop, the address book's 15s presence
+   * question, the LAN scan) would keep waking the process for pages nobody can see. Timers are
+   * restored on the way back, so the session's picture resumes without a reconnect.
+   */
+  onForeground(): void {
+    setAppActive(true);
+  }
+
+  onBackground(): void {
+    setAppActive(false);
   }
 
   /**
