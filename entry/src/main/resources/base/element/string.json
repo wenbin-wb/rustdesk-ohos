@@ -267,6 +267,12 @@
     { "name": "files_status_done", "value": "传输完成" },
     { "name": "files_cancel_transfer", "value": "取消传输" },
     { "name": "files_status_cancelled", "value": "传输已取消" },
+    { "name": "files_status_deleting", "value": "正在删除…" },
+    { "name": "files_delete_dir_confirm", "value": "该目录包含 %d 个项目，确认全部删除？" },
+    { "name": "files_delete_dir_empty", "value": "这个目录是空的，确认删除？" },
+    { "name": "files_delete_done", "value": "已删除目录" },
+    { "name": "files_delete_cancelled", "value": "已取消删除" },
+    { "name": "files_error_delete", "value": "无法删除目录" },
     { "name": "files_error_open", "value": "无法打开文件传输会话" },
     { "name": "files_session_ended", "value": "连接已断开，请退出后重新进入" },
     { "name": "files_error_local", "value": "无法读取本地目录" },
@@ -460,6 +466,31 @@
     {
       "name": "address_book_tags",
       "value": "标签"
+    }
+  ,
+    {
+      "name": "home_file_transfer",
+      "value": "传输文件"
+    }
+  ,
+    {
+      "name": "peer_favourite",
+      "value": "收藏"
+    }
+  ,
+    {
+      "name": "peer_unfavourite",
+      "value": "取消收藏"
+    }
+  ,
+    {
+      "name": "peer_favourited",
+      "value": "已收藏"
+    }
+  ,
+    {
+      "name": "peer_unfavourited",
+      "value": "已取消收藏"
     }
   ]
 }

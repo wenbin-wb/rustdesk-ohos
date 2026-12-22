@@ -100,6 +100,8 @@ function splitIds(csv: string | undefined): string[] {
 export struct RemoteTab {
   /** Called when the user asks to connect to `targetId`. */
   @Event onConnect: (targetId: string) => void = () => {};
+  /** Called when the user asks for a file transfer to `targetId`. */
+  @Event onFileTransfer: (targetId: string) => void = () => {};
   /** Called to open the server settings dialog. */
   @Event onOpenServerSettings: () => void = () => {};
 
@@ -154,15 +156,7 @@ export struct RemoteTab {
   /** Called after a device is removed, so the page can tell the address book to reload. */
   @Event onPeerRemoved: () => void = () => {};
 
-  /**
-   * Room at the top of the list for the large title, and at the bottom for the floating bar.
-   *
-   * Supplied by the page because both depend on the layout band and on the shell's geometry, and
-   * applied INSIDE the list rather than by shrinking it: the list has to reach the screen edges so
-   * its cards scroll under the title bar and past the floating bar, which is what their
-   * transparency and blur are for.
-   */
-  @Param contentTopInset: number = 0;
+  /** Room at the bottom for the floating bar; the title bar's safe area is the navigation's own. */
   @Param contentBottomInset: number = 0;
   /**
    * The list's scroller, so the shell's title bar can follow it.
@@ -748,9 +742,7 @@ export struct RemoteTab {
     }
     .width('100%')
     .scrollBar(BarState.Off)
-    // Room for the title bar above and the floating tab bar below, inside the list so the cards
-    // keep scrolling under both.
-    .contentStartOffset(this.contentTopInset)
+    // Room for the floating tab bar below, inside the list so the cards keep scrolling under it.
     .contentEndOffset(this.contentBottomInset)
   }
 
@@ -864,14 +856,9 @@ export struct RemoteTab {
         }
         .width('100%')
 
-        // One action. A "传输文件" button sat beside this one and did nothing when tapped: its
-        // handler was an empty function, because no file-transfer UI was ever built behind it.
-        //
-        // The bridge itself is not the obstacle -- it already exposes the whole API
-        // (sessionAddFileTransfer, sessionSendFiles, sessionReadRemoteDir/Sync, sessionCreateDir,
-        // sessionRemoveFile, sessionRenameFile), and nothing calls any of it. What is missing is the
-        // screens. A button that appears to work and silently does not is worse than one that is
-        // not there, so it comes back with the feature rather than before it.
+        // Two ways to use the id above: a remote desktop, or a file transfer. The transfer used to
+        // be a button with an empty handler before the file page existed; it is back now that the
+        // page does, and calls the same password gate as connecting through onFileTransfer.
         Button($r('app.string.home_connect'))
           .width('100%')
           .height($r('app.float.control_height'))
@@ -887,6 +874,19 @@ export struct RemoteTab {
           .enabled(this.remoteIdInput.length > 0)
           .onClick(() => {
             this.submit();
+          })
+
+        Button($r('app.string.home_file_transfer'))
+          .width('100%')
+          .height($r('app.float.control_height'))
+          .fontSize($r('app.float.font_body'))
+          .fontColor(this.remoteIdInput.length > 0
+            ? $r('app.color.brand_text') : $r('app.color.text_hint'))
+          .backgroundColor($r('app.color.bg_subtle'))
+          .borderRadius($r('app.float.radius_control'))
+          .enabled(this.remoteIdInput.length > 0)
+          .onClick(() => {
+            this.onFileTransfer(this.remoteIdInput);
           })
 
         if (this.statusShown) {

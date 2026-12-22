@@ -267,6 +267,12 @@
     { "name": "files_status_done", "value": "Transfer finished" },
     { "name": "files_cancel_transfer", "value": "Cancel transfer" },
     { "name": "files_status_cancelled", "value": "Transfer cancelled" },
+    { "name": "files_status_deleting", "value": "Deleting…" },
+    { "name": "files_delete_dir_confirm", "value": "This folder contains %d items. Delete them all?" },
+    { "name": "files_delete_dir_empty", "value": "This folder is empty. Delete it?" },
+    { "name": "files_delete_done", "value": "Folder deleted" },
+    { "name": "files_delete_cancelled", "value": "Delete cancelled" },
+    { "name": "files_error_delete", "value": "Could not delete the folder" },
     { "name": "files_error_open", "value": "Could not open the file transfer" },
     { "name": "files_session_ended", "value": "The connection ended. Leave and reopen the transfer." },
     { "name": "files_error_local", "value": "Could not read the local folder" },
@@ -460,6 +466,31 @@
     {
       "name": "address_book_tags",
       "value": "Tags"
+    }
+  ,
+    {
+      "name": "home_file_transfer",
+      "value": "Transfer files"
+    }
+  ,
+    {
+      "name": "peer_favourite",
+      "value": "Add to favourites"
+    }
+  ,
+    {
+      "name": "peer_unfavourite",
+      "value": "Remove from favourites"
+    }
+  ,
+    {
+      "name": "peer_favourited",
+      "value": "Added to favourites"
+    }
+  ,
+    {
+      "name": "peer_unfavourited",
+      "value": "Removed from favourites"
     }
   ]
 }

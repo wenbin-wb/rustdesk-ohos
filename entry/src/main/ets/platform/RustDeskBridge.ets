@@ -161,6 +161,7 @@ interface RustDeskNative {
   sessionRemoveFile(sessionId: string, actId: number, path: string, fileNum: number, isRemote: boolean): void;
   sessionCancelJob(sessionId: string, actId: number): void;
   sessionRemoveDirAll(sessionId: string, actId: number, path: string, isRemote: boolean, showHidden: boolean): void;
+  sessionRemoveDir(sessionId: string, actId: number, path: string, isRemote: boolean): void;
   sessionRenameFile(sessionId: string, actId: number, path: string, newName: string, isRemote: boolean): void;
   sessionSetConfirmOverrideFile(sessionId: string, actId: number, fileNum: number,
                                 needOverride: boolean, remember: boolean, isUpload: boolean): void;
@@ -1140,6 +1141,15 @@ export function removeDirAll(sessionId: string, actId: number, path: string, isR
                              showHidden: boolean): void {
   try {
     native.sessionRemoveDirAll(sessionId, actId, path, isRemote, showHidden);
+  } catch (e) {
+    // As above.
+  }
+}
+
+/** Remove the directory itself once all of its scanned files are gone. */
+export function removeDir(sessionId: string, actId: number, path: string, isRemote: boolean): void {
+  try {
+    native.sessionRemoveDir(sessionId, actId, path, isRemote);
   } catch (e) {
     // As above.
   }

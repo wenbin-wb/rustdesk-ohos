@@ -139,17 +139,6 @@ export struct AddressBookTab {
   @Param contentBottomInset: number = 104;
 
   /**
-   * How much room to leave at the start of the list for the title bar.
-   *
-   * Applied as a list content offset rather than as padding on the container, for the same reason
-   * as the bottom inset: padding on the container holds the whole list below the bar, so nothing
-   * ever passes beneath it and the bar's translucent material has nothing to blur. As a content
-   * offset the list still reaches the top of the screen and its first rows slide under the bar as
-   * soon as it scrolls, which is what the other two tabs do.
-   */
-  @Param contentTopInset: number = 136;
-
-  /**
    * The page's scroller, so the title bar can follow this list.
    *
    * A @Param, and no longer the plain member it was: V2 does not let the page initialize a plain
@@ -198,6 +187,14 @@ export struct AddressBookTab {
 
   @Local private groups: PeerGroup[] = [];
   @Local private favourites: PeerRow[] = [];
+  /**
+   * Bumped whenever a favourite mark changes.
+   *
+   * The peer rows are keyed by id, so without it ForEach reuses the old node -- and the `menuItems`
+   * array handed to PeerCard still says "收藏" after the user has just added it. The same trick the
+   * recent list uses for online presence.
+   */
+  @Local private favouriteRevision: number = 0;
   @Local private recent: PeerRow[] = [];
   /**
    * Which list is showing.
@@ -717,21 +714,18 @@ export struct AddressBookTab {
                 },
                 swipeActionOptions: this.swipeActions(peer)
               })
-            }, (peer: PeerRow) => peer.id)
+            }, (peer: PeerRow) => peer.id + ':' + this.favouriteRevision)
           }
           .backgroundColor(Color.Transparent)
           .borderRadius($r('app.float.radius_control'))
           .clip(false)
-        }, (group: PeerGroup) => group.name + ':' + group.peers.length)
+        }, (group: PeerGroup) => group.name + ':' + group.peers.length
+          + ':' + this.favouriteRevision)
       }
     }
     .width('100%')
     .height('100%')
     .scrollBar(BarState.Off)
-    // Room for the large title, inside the list so the search field clears it at rest and then
-    // scrolls under the bar -- the offset is to the first item what contentEndOffset is to the
-    // last, and it keeps the list itself spanning the full height.
-    .contentStartOffset(this.contentTopInset)
     // The cards carry their own background, so the list must not paint over the gaps between
     // them -- a list background here is what turned the spacing invisible.
     .backgroundColor(Color.Transparent)
@@ -1287,6 +1281,16 @@ export struct AddressBookTab {
         }
       },
       {
+        // The favourites list is built from this same store, so toggling here is the only way
+        // to put a device into it (previously the list could only lose entries on removal).
+        value: this.isFavourite(peer.id)
+          ? $r('app.string.peer_unfavourite')
+          : $r('app.string.peer_favourite'),
+        action: () => {
+          this.toggleFavourite(peer);
+        }
+      },
+      {
         // Missing until now: the recent list offered it, this one did not, so a device that was
         // only in the account's book could not have its saved password cleared from either place.
         value: $r('app.string.peer_forget_password'),
@@ -1301,6 +1305,37 @@ export struct AddressBookTab {
         }
       }
     ];
+  }
+
+  /** Whether a device is in the local favourites list. */
+  private isFavourite(rawId: string): boolean {
+    const id = idKey(rawId);
+    try {
+      return loadFavouritePeerIds().some((fav: string) => idKey(fav) === id);
+    } catch (e) {
+      AppLog.w(TAG, 'could not read the favourite list: %{public}s', messageOf(e));
+      return false;
+    }
+  }
+
+  /** Add or remove one device from favourites, then re-read the three lists. */
+  private toggleFavourite(peer: PeerRow): void {
+    const id = idKey(peer.id);
+    try {
+      const current = loadFavouritePeerIds().map((fav: string) => idKey(fav));
+      const exists = current.indexOf(id) >= 0;
+      const next = exists
+        ? current.filter((fav: string) => fav !== id)
+        : current.concat([id]);
+      storeFavouritePeerIds(next);
+      this.favouriteRevision += 1;
+      promptAction.showToast({
+        message: exists ? $r('app.string.peer_unfavourited') : $r('app.string.peer_favourited')
+      });
+      this.reload();
+    } catch (e) {
+      AppLog.w(TAG, 'could not update the favourite mark: %{public}s', messageOf(e));
+    }
   }
 
   /**

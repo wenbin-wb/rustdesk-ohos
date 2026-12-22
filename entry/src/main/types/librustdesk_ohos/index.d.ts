@@ -183,6 +183,10 @@ export declare const sessionCancelJob: (sessionId: string, actId: number) => voi
 export declare const sessionRemoveDirAll: (
   sessionId: string, actId: number, path: string, isRemote: boolean, showHidden: boolean
 ) => void;
+/** Remove the directory itself once the scanned files have been deleted. */
+export declare const sessionRemoveDir: (
+  sessionId: string, actId: number, path: string, isRemote: boolean
+) => void;
 export declare const sessionRenameFile: (
   sessionId: string, actId: number, path: string, newName: string, isRemote: boolean
 ) => void;
