@@ -12,7 +12,7 @@ import { Breakpoint, observeBreakpoint, maxContentWidth } from '../common/Breakp
 import { WindowInsets, windowInsets } from '../common/WindowInsets';
 import {
   addFileTransferSession, readRemoteDir, readLocalDir, sendFiles,
-  createDir, removeFile, removeDirAll, renameFile, confirmOverrideFile, cancelJob,
+  createDir, removeFile, removeDirAll, removeDir, renameFile, confirmOverrideFile, cancelJob,
   sessionClose, sessionStart, nextTransferJobId, getHomeDir,
 } from '../platform/RustDeskBridge';
 import { messageOf } from '../common/errors';
@@ -46,8 +46,21 @@ interface FileEntry {
 
 /** One directory listing, as the core sends or returns it. */
 interface DirListing {
+  /** Present on the core's `file_dir` event; names the job that produced this listing. */
+  id?: number;
   path: string;
   entries: FileEntry[];
+}
+
+/** A directory delete whose scan has come back and is awaiting confirmation / file deletion. */
+interface PendingDirDelete {
+  id: number;
+  path: string;
+  isRemote: boolean;
+  names: string[];
+  done: number;
+  failed: boolean;
+  error: string;
 }
 
 /** What the core sends when it lists a directory on the peer. */
@@ -206,11 +219,21 @@ export struct FileTransferPage {
    */
   private pendingJobs: Set<number> = new Set();
   /**
-   * Job ids the user cancelled. A cancellation races with events already queued by the core, so a
-   * late `job_done`/`job_error` for one of these must not rename the result or clear a newer run's
-   * pending set. Entries are removed when such a late event arrives.
+   * Job ids whose late events must be ignored.
+   *
+   * A cancellation races with events already queued by the core, so a late `job_done` / `job_error`
+   * for one of these must not rename the result or clear a newer run's pending set. The id of a
+   * finished directory delete joins too: its RemoveDir step can answer under the same id. Kept for
+   * the page's lifetime because one job can still have several queued completions (one per file).
    */
-  private cancelledJobs: Set<number> = new Set();
+  private ignoredJobIds: Set<number> = new Set();
+  /**
+   * The directory delete waiting to continue after the core's scan.
+   *
+   * `removeDirAll` only asks the core to enumerate the directory; the actual deletion is driven by
+   * this page from the scanned list. Held apart from pendingJobs because nothing is transferred here.
+   */
+  private pendingDirDelete: PendingDirDelete | null = null;
 
   aboutToAppear(): void {
     this.openSession();
@@ -285,6 +308,7 @@ export struct FileTransferPage {
     // Cleared, not just closed: the id is what every later bridge call is keyed on, and a pick
     // resuming from the system modal would otherwise send files to a session that is gone.
     this.sessionId = '';
+    this.pendingDirDelete = null;
   }
 
   /** A fresh session id; see newUuid. */
@@ -361,6 +385,15 @@ export struct FileTransferPage {
     if (event === 'close') {
       this.sessionEnded = true;
       this.busy = false;
+      if (this.pendingDirDelete !== null) {
+        this.ignoredJobIds.add(this.pendingDirDelete.id);
+      }
+      this.pendingDirDelete = null;
+      this.pendingJobs.forEach((jobId: number) => {
+        this.ignoredJobIds.add(jobId);
+      });
+      this.pendingJobs.clear();
+      this.progress = null;
       this.status = $r('app.string.files_session_ended');
       this.statusIsError = true;
       return true;
@@ -387,7 +420,16 @@ export struct FileTransferPage {
       return true;
     }
     if (parsed.name === 'file_dir') {
-      this.applyRemoteListing(parsed.value ?? '');
+      const json = parsed.value ?? '';
+      const listing = this.parseListing(json);
+      // A scan requested by confirmDelete is not a navigation: do not replace the current pane's
+      // listing with the contents of the directory being deleted.
+      if (listing !== null && this.pendingDirDelete !== null
+        && listing.id === this.pendingDirDelete.id) {
+        this.askScannedDirDelete(listing);
+        return true;
+      }
+      this.applyRemoteListing(json);
       return true;
     }
     if (parsed.name === 'job_progress' || parsed.name === 'job_done' || parsed.name === 'job_error') {
@@ -523,10 +565,25 @@ export struct FileTransferPage {
     // Which job this is. The core sends one id per transfer and every event names it, so a page
     // that hands over several files at once has to tell them apart -- see pendingJobs.
     const jobId = Number(event.id ?? '0');
-    if (this.cancelledJobs.has(jobId)) {
-      // Already cancelled. Progress is dropped and the one terminating event consumes the marker.
-      if (event.name !== 'job_progress') {
-        this.cancelledJobs.delete(jobId);
+    if (this.ignoredJobIds.has(jobId)) {
+      // Already cancelled: ignore every late event for this job.
+      return;
+    }
+    if (this.pendingDirDelete !== null && jobId === this.pendingDirDelete.id) {
+      // A directory delete has its own counting: the generic last-job path would reload after the
+      // first file and would report "transfer finished" for a deletion.
+      if (event.name === 'job_done' || event.name === 'job_error') {
+        const pending = this.pendingDirDelete;
+        pending.done += 1;
+        if (event.name === 'job_error') {
+          pending.failed = true;
+          if (pending.error.length === 0) {
+            pending.error = event.err ?? '';
+          }
+        }
+        // Every file got a response (success or error) -- settle only then, so an error does not
+        // leave the rest of the job's completions to fall into the transfer path and overwrite it.
+        this.settleDirDelete();
       }
       return;
     }
@@ -775,14 +832,14 @@ export struct FileTransferPage {
    * One "cancel" for the whole run: the bar's other buttons are disabled while a transfer is in
    * flight and leaving the page closes the transfer session, so nothing short of this could stop
    * a large or wrong transfer. The core tells the peer to stop and drops the job; an event that
-   * was already queued for one of these ids is filtered by cancelledJobs in applyJobEvent.
+   * was already queued for one of these ids is filtered by ignoredJobIds in applyJobEvent.
    */
   private cancelTransfers(): void {
     if (this.sessionId.length === 0 || this.pendingJobs.size === 0) {
       return;
     }
     this.pendingJobs.forEach((jobId: number) => {
-      this.cancelledJobs.add(jobId);
+      this.ignoredJobIds.add(jobId);
       cancelJob(this.sessionId, jobId);
     });
     this.pendingJobs.clear();
@@ -911,6 +968,11 @@ export struct FileTransferPage {
    * removes it only once the front end confirms, and this is the first half of that.
    */
   private confirmDelete(entry: FileEntry): void {
+    if (this.pendingDirDelete !== null) {
+      // One directory delete at a time: its scan id drives the count and this page has state for
+      // only one of them.
+      return;
+    }
     const index = this.entries.indexOf(entry);
     if (index < 0) {
       return;
@@ -930,7 +992,13 @@ export struct FileTransferPage {
           // peer's; an OHOS path joined with a backslash is not a path at all.
           const full = joinPath(this.path, entry.name, this.separatorOf(this.path) === '\\');
           if (isDirectory(entry)) {
-            removeDirAll(this.sessionId, nextTransferJobId(), full, isRemote, true);
+            const jobId = nextTransferJobId();
+            this.pendingDirDelete = {
+              id: jobId, path: '', isRemote: isRemote, names: [], done: 0, failed: false, error: ''
+            };
+            this.busy = true;
+            this.setStatusAfterAction($r('app.string.files_status_deleting'));
+            removeDirAll(this.sessionId, jobId, full, isRemote, true);
           } else {
             removeFile(this.sessionId, nextTransferJobId(), full, index, isRemote);
           }
@@ -939,6 +1007,105 @@ export struct FileTransferPage {
       },
       cancel: () => {}
     });
+  }
+
+  /**
+   * The core has scanned the directory. Ask once more with the real count, then delete the files.
+   *
+   * The first dialog (confirmDelete) cannot know how many entries there are. This one is the
+   * bridge's "confirm the files in this directory" step: without it the scan was the last thing
+   * that ever happened and the delete job was left pending forever.
+   */
+  private askScannedDirDelete(listing: DirListing): void {
+    const pending = this.pendingDirDelete;
+    if (pending === null) {
+      return;
+    }
+    pending.path = listing.path;
+    pending.names = listing.entries.map((entry: FileEntry) => entry.name);
+    const count = pending.names.length;
+    AlertDialog.show({
+      title: $r('app.string.files_delete'),
+      message: count > 0
+        ? $r('app.string.files_delete_dir_confirm', count)
+        : $r('app.string.files_delete_dir_empty'),
+      primaryButton: {
+        value: $r('app.string.common_cancel'),
+        action: () => {
+          this.cancelDirDelete();
+        }
+      },
+      secondaryButton: {
+        value: $r('app.string.common_confirm'),
+        action: () => {
+          this.beginDirDelete();
+        }
+      },
+      cancel: () => {
+        this.cancelDirDelete();
+      }
+    });
+  }
+
+  /** Delete what the scan found, then remove the now-empty directory itself. */
+  private beginDirDelete(): void {
+    const pending = this.pendingDirDelete;
+    if (pending === null || this.sessionId.length === 0) {
+      return;
+    }
+    const windows = this.separatorOf(pending.path) === '\\';
+    for (let i = 0; i < pending.names.length; i++) {
+      removeFile(this.sessionId, pending.id,
+        joinPath(pending.path, pending.names[i], windows), i, pending.isRemote);
+    }
+    if (pending.names.length === 0) {
+      this.settleDirDelete();
+    } else {
+      this.setStatusAfterAction($r('app.string.files_status_deleting'));
+    }
+  }
+
+  /** All scanned entries have answered: finish, or report the first error and leave the directory. */
+  private settleDirDelete(): void {
+    const pending = this.pendingDirDelete;
+    if (pending === null || pending.done < pending.names.length) {
+      return;
+    }
+    this.pendingDirDelete = null;
+    this.busy = false;
+    this.progress = null;
+    if (pending.failed) {
+      this.fail(pending.error.length > 0
+        ? (pending.error as ResourceStr)
+        : $r('app.string.files_error_delete'));
+      return;
+    }
+    this.finishDirDelete(pending);
+  }
+
+  /** All scanned files are gone: remove the empty directory and refresh the listing we came from. */
+  private finishDirDelete(pending: PendingDirDelete): void {
+    this.selected = [];
+    // RemoveDir can answer under this same id; it is not a transfer completion.
+    this.ignoredJobIds.add(pending.id);
+    removeDir(this.sessionId, pending.id, pending.path, pending.isRemote);
+    this.setStatusAfterAction($r('app.string.files_delete_done'));
+    this.reload();
+  }
+
+  /** Dismissed the scanned-count dialog: drop the core's pending remove job too. */
+  private cancelDirDelete(): void {
+    const pending = this.pendingDirDelete;
+    if (pending === null) {
+      return;
+    }
+    this.pendingDirDelete = null;
+    this.busy = false;
+    if (this.sessionId.length > 0) {
+      this.ignoredJobIds.add(pending.id);
+      cancelJob(this.sessionId, pending.id);
+    }
+    this.setStatusAfterAction($r('app.string.files_delete_cancelled'));
   }
 
   /** Carry out whatever the name sheet was opened for. */

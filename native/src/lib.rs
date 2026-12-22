@@ -1013,6 +1013,17 @@ pub fn session_remove_dir_all(session_id: String, act_id: i32, path: String, is_
     }
 }
 
+/// Remove the now-empty directory after its scanned files have been deleted.
+///
+/// `sessionRemoveDirAll` only scans; the front end deletes each scanned file and calls this once
+/// they are gone. Remote peers receive a recursive RemoveDir; locally the empty tree is removed.
+#[napi(js_name = "sessionRemoveDir")]
+pub fn session_remove_dir(session_id: String, act_id: i32, path: String, is_remote: bool) {
+    if let Some(session_id) = parse_session(&session_id) {
+        librustdesk::flutter_ffi::session_remove_all_empty_dirs(session_id, act_id, path, is_remote);
+    }
+}
+
 /// Rename a file on the peer, or locally, depending on `isRemote`.
 #[napi(js_name = "sessionRenameFile")]
 pub fn session_rename_file(session_id: String, act_id: i32, path: String, new_name: String, is_remote: bool) {

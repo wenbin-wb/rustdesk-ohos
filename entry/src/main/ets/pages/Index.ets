@@ -53,20 +53,6 @@ const PAGE_TRANSITION_MS = 300;
 const TAG = 'RustDesk';
 
 /**
- * How much room the content leaves for the large title, in vp.
- *
- * Measured on device rather than derived: with 124vp the settings page's first row landed at y=595
- * and the address book's at y=609, both above the title bar's own bottom edge at y=616 -- so the
- * large title still overlapped them by 2 to 6vp. 136vp clears the tightest of the three pages by
- * about 6vp, and the extra reads as breathing room under a large title rather than as a gap.
- *
- * It is applied INSIDE the scrolling content, not by holding the content below the bar, so the
- * content still scrolls underneath it -- which is what the bar's transparency and its scroll blur
- * exist to show.
- */
-const CONTENT_TOP_INSET = 136;
-
-/**
  * The height of the bottom tab bar, in vp.
  *
  * A row of icon-and-label tabs. Only used in the horizontal layout: in the vertical one the bar
@@ -1781,12 +1767,12 @@ struct Index {
         originalStyle: this.titleBarOriginalStyle(),
         scrollEffectStyle: this.titleBarScrolledStyle()
       },
-      // enableComponentSafeArea is deliberately NOT set. It does stop the large title overlapping
-      // the first card -- by holding the content below the bar -- but it also means content can
-      // never pass under the bar, so the bar's transparency and its scroll blur have nothing to
-      // show and the whole area reads as a blank band. The room is reserved inside the content
-      // instead (CONTENT_TOP_INSET), which leaves the content free to scroll under the bar.
-      enableComponentSafeArea: false
+      // The official component safe area. It measures the title bar itself -- which grows with the
+      // system font scale and a long server subtitle -- and holds the content below it. The fixed
+      // inset this replaces (measured on one device at one font size) left the largest font
+      // overlapping the first card. The trade is that content no longer starts under the bar;
+      // correctness of the heading wins over letting the blur show through at rest.
+      enableComponentSafeArea: true
     })
     .width('100%')
     .height('100%')
@@ -2197,7 +2183,6 @@ struct Index {
           // than padded onto the container: the list has to reach the screen edge for its content
           // to pass under the bar, which is what the bar's translucent material is for.
           contentBottomInset: usesSideNavigation(this.breakpoint) ? 24 : 104,
-          contentTopInset: CONTENT_TOP_INSET,
           onConnect: (targetId: string) => {
             this.beginConnect(targetId);
           },
@@ -2220,10 +2205,12 @@ struct Index {
           peersRevision: this.peersRevision,
           attemptRevision: this.attemptRevision,
           scroller: this.remoteScroller,
-          contentTopInset: CONTENT_TOP_INSET,
           contentBottomInset: usesSideNavigation(this.breakpoint) ? 24 : 104,
           onConnect: (targetId: string) => {
             this.beginConnect(targetId);
+          },
+          onFileTransfer: (targetId: string) => {
+            this.beginFileTransfer(targetId);
           },
           onOpenServerSettings: () => {
             this.openServerSettings();
@@ -2258,11 +2245,6 @@ struct Index {
           .padding({
             left: pagePadding(this.breakpoint),
             right: pagePadding(this.breakpoint),
-            // Room for the large title, applied INSIDE the scroll rather than by holding the
-            // content below the bar: this way the first card clears the title at rest and the
-            // content scrolls under the bar as soon as the list moves, which is what the bar's
-            // transparency and its scroll blur are there to show.
-            top: CONTENT_TOP_INSET,
             // The bar floats over the content (barOverlap), so the content has to leave room for
             // it: the bar is 65vp tall with a 20vp lift, plus room to scroll past comfortably.
             bottom: usesSideNavigation(this.breakpoint) ? 24 : 104
@@ -2287,6 +2269,3 @@ struct Index {
     })
   }
 }
-
-
-
