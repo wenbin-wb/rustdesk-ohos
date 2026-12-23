@@ -885,11 +885,14 @@ export struct SettingsTab {
                 .alignItems(HorizontalAlign.Start)
                 .layoutWeight(1)
 
-                if (this.imageQuality === option.value) {
-                  SymbolGlyph($r('sys.symbol.checkmark'))
-                    .fontSize($r('app.float.font_body'))
-                    .fontColor([$r('app.color.brand_text')])
-                }
+                Radio({ value: option.value, group: 'settings-quality' })
+                  .checked(this.imageQuality === option.value)
+                  .radioStyle({ checkedBackgroundColor: $r('app.color.brand') })
+                  .onChange((isChecked: boolean) => {
+                    if (isChecked && this.imageQuality !== option.value) {
+                      this.chooseQuality(option.value);
+                    }
+                  })
               }
               .width('100%')
               .padding({
@@ -897,7 +900,9 @@ export struct SettingsTab {
                 top: $r('app.float.space_md'), bottom: $r('app.float.space_md')
               })
               .onClick(() => {
-                this.chooseQuality(option.value);
+                if (this.imageQuality !== option.value) {
+                  this.chooseQuality(option.value);
+                }
               })
             }
           }, (option: QualityOption) => option.value)
@@ -1045,18 +1050,23 @@ export struct SettingsTab {
               }
               .alignItems(HorizontalAlign.Start)
               .layoutWeight(1)
-              if (this.defaultPointer === POINTER_TRACKPAD) {
-                SymbolGlyph($r('sys.symbol.checkmark'))
-                  .fontSize($r('app.float.font_body'))
-                  .fontColor([$r('app.color.brand_text')])
-              }
+              Radio({ value: 'trackpad', group: 'settings-pointer' })
+                .checked(this.defaultPointer === POINTER_TRACKPAD)
+                .radioStyle({ checkedBackgroundColor: $r('app.color.brand') })
+                .onChange((isChecked: boolean) => {
+                  if (isChecked && this.defaultPointer !== POINTER_TRACKPAD) {
+                    this.chooseDefaultPointer(POINTER_TRACKPAD);
+                  }
+                })
             }
             .width('100%')
             .constraintSize({ minHeight: $r('app.float.row_height') })
             .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md'),
               top: $r('app.float.space_xs'), bottom: $r('app.float.space_xs') })
             .onClick(() => {
-              this.chooseDefaultPointer(POINTER_TRACKPAD);
+              if (this.defaultPointer !== POINTER_TRACKPAD) {
+                this.chooseDefaultPointer(POINTER_TRACKPAD);
+              }
             })
           }
           ListItem() {
@@ -1072,18 +1082,23 @@ export struct SettingsTab {
               }
               .alignItems(HorizontalAlign.Start)
               .layoutWeight(1)
-              if (this.defaultPointer !== POINTER_TRACKPAD) {
-                SymbolGlyph($r('sys.symbol.checkmark'))
-                  .fontSize($r('app.float.font_body'))
-                  .fontColor([$r('app.color.brand_text')])
-              }
+              Radio({ value: 'touchscreen', group: 'settings-pointer' })
+                .checked(this.defaultPointer !== POINTER_TRACKPAD)
+                .radioStyle({ checkedBackgroundColor: $r('app.color.brand') })
+                .onChange((isChecked: boolean) => {
+                  if (isChecked && this.defaultPointer === POINTER_TRACKPAD) {
+                    this.chooseDefaultPointer(POINTER_TOUCH);
+                  }
+                })
             }
             .width('100%')
             .constraintSize({ minHeight: $r('app.float.row_height') })
             .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md'),
               top: $r('app.float.space_xs'), bottom: $r('app.float.space_xs') })
             .onClick(() => {
-              this.chooseDefaultPointer(POINTER_TOUCH);
+              if (this.defaultPointer !== POINTER_TOUCH) {
+                this.chooseDefaultPointer(POINTER_TOUCH);
+              }
             })
           }
         }
@@ -1156,17 +1171,22 @@ export struct SettingsTab {
         .layoutWeight(1)
       // "Custom" is deliberately not offered here: it means "the scale I last pinched", which is a
       // property of a session and not something a new one can start from.
-      if (this.effectiveDefaultDisplay() === value) {
-        SymbolGlyph($r('sys.symbol.checkmark'))
-          .fontSize($r('app.float.font_body'))
-          .fontColor([$r('app.color.brand_text')])
-      }
+      Radio({ value: value, group: 'settings-display' })
+        .checked(this.effectiveDefaultDisplay() === value)
+        .radioStyle({ checkedBackgroundColor: $r('app.color.brand') })
+        .onChange((isChecked: boolean) => {
+          if (isChecked && this.effectiveDefaultDisplay() !== value) {
+            this.chooseDefaultDisplay(value);
+          }
+        })
     }
     .width('100%')
     .height($r('app.float.row_height'))
     .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
     .onClick(() => {
-      this.chooseDefaultDisplay(value);
+      if (this.effectiveDefaultDisplay() !== value) {
+        this.chooseDefaultDisplay(value);
+      }
     })
   }
 
@@ -1241,17 +1261,22 @@ export struct SettingsTab {
                   .fontSize($r('app.float.font_body'))
                   .fontColor($r('app.color.text_title'))
                   .layoutWeight(1)
-                if (this.themeChoice === option.value) {
-                  SymbolGlyph($r('sys.symbol.checkmark'))
-                    .fontSize($r('app.float.font_body'))
-                    .fontColor([$r('app.color.brand_text')])
-                }
+                Radio({ value: option.value.toString(), group: 'settings-theme' })
+                  .checked(this.themeChoice === option.value)
+                  .radioStyle({ checkedBackgroundColor: $r('app.color.brand') })
+                  .onChange((isChecked: boolean) => {
+                    if (isChecked && this.themeChoice !== option.value) {
+                      this.chooseTheme(option.value);
+                    }
+                  })
               }
               .width('100%')
               .height($r('app.float.row_height'))
               .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
               .onClick(() => {
-                this.chooseTheme(option.value);
+                if (this.themeChoice !== option.value) {
+                  this.chooseTheme(option.value);
+                }
               })
             }
           }, (option: ThemeOption) => option.value.toString())
