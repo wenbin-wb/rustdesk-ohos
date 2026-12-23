@@ -3512,13 +3512,31 @@ export struct RemoteSessionPage {
       autoCancel: true,
       cornerRadius: $r('app.float.radius_sheet'),
       backgroundColor: $r('app.color.bg_card'),
-      onWillDismiss: () => {
+      onWillDismiss: (action) => {
+        // Registering onWillDismiss stops the platform from dismissing the dialog itself after a
+        // tap on the mask/back key: the callback has to call dismiss(). Without it the state was
+        // cleared first (so the text vanished) while the empty white dialog stayed on top and
+        // blocked every touch.
+        action.dismiss();
+      },
+      onDidDisappear: () => {
+        // Reset only after the dialog has actually gone, so its content is not emptied while the
+        // dismissal is still animating. This also covers a programmatic closeCustomDialog.
         this.panelDialogId = -1;
         this.sheetOpen = false;
         this.activeSheet = 'none';
         this.panelPath.clear(false);
       }
     }).then((id: number) => {
+      if (this.activeSheet === 'none') {
+        // Dismissed before openCustomDialog() answered; make sure the dialog is not left behind.
+        try {
+          prompt.closeCustomDialog(id);
+        } catch (e) {
+          AppLog.w(TAG, 'could not close a dismissed panel dialog: %{public}s', messageOf(e));
+        }
+        return;
+      }
       this.panelDialogId = id;
     }).catch((e: Object) => {
       AppLog.w(TAG, 'could not open the panel dialog: %{public}s', messageOf(e));
@@ -5149,8 +5167,6 @@ export struct RemoteSessionPage {
   }
 
 }
-
-
 
 
 

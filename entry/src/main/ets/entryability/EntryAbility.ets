@@ -71,8 +71,7 @@ export default class EntryAbility extends UIAbility {
   private startCore(): void {
     try {
       const dir = this.context.filesDir;
-      const name = this.context.applicationInfo?.label ?? 'RustDesk';
-      initCore(dir, name);
+      initCore(dir, this.resolveDeviceName());
       const err = getLastError();
       if (err.length > 0) {
         AppLog.w(TAG, 'core reported an error after init: %{public}s', err);
@@ -80,6 +79,36 @@ export default class EntryAbility extends UIAbility {
     } catch (e) {
       AppLog.e(TAG, 'core init failed: %{public}s', messageOf(e));
     }
+  }
+
+  /**
+   * The name this device advertises to a peer.
+   *
+   * `applicationInfo.label` is only the resource reference ("$string:app_name") on this platform,
+   * not its text. Passing that straight to the core is what made the remote side show
+   * `$string:app_name (id)` as the connected client's name. Resolve the label through the
+   * resource manager; a missing/unreadable resource still falls back to a real name, never the
+   * reference text.
+   */
+  private resolveDeviceName(): string {
+    const info = this.context.applicationInfo;
+    if (info) {
+      try {
+        if (info.labelId > 0) {
+          const resolved = this.context.resourceManager.getStringSync(info.labelId);
+          if (resolved.length > 0 && !resolved.startsWith('$string:')) {
+            return resolved;
+          }
+        }
+      } catch (e) {
+        AppLog.w(TAG, 'could not resolve the app label: %{public}s', messageOf(e));
+      }
+      const label = info.label ?? '';
+      if (label.length > 0 && !label.startsWith('$string:')) {
+        return label;
+      }
+    }
+    return 'RD远控助手';
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {

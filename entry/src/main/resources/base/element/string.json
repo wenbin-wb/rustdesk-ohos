@@ -492,5 +492,20 @@
       "name": "peer_unfavourited",
       "value": "已取消收藏"
     }
+  ,
+    {
+      "name": "peer_copy_id",
+      "value": "复制设备 ID"
+    }
+  ,
+    {
+      "name": "peer_copy_id_done",
+      "value": "已复制设备 ID"
+    }
+  ,
+    {
+      "name": "peer_copy_id_failed",
+      "value": "复制失败"
+    }
   ]
 }

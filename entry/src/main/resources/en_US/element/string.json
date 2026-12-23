@@ -492,5 +492,20 @@
       "name": "peer_unfavourited",
       "value": "Removed from favourites"
     }
+  ,
+    {
+      "name": "peer_copy_id",
+      "value": "Copy device ID"
+    }
+  ,
+    {
+      "name": "peer_copy_id_done",
+      "value": "Device ID copied"
+    }
+  ,
+    {
+      "name": "peer_copy_id_failed",
+      "value": "Could not copy"
+    }
   ]
 }
