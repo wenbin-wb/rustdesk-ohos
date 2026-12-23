@@ -3458,18 +3458,31 @@ export struct RemoteSessionPage {
    */
   /** Id of the panel dialog on a wide window, or -1; needed to close it. */
   private panelDialogId: number = -1;
+  /** A wide-mode panel asked for while the previous dialog was still dismissing. */
+  private pendingPanelKind: string = '';
 
   private openSheet(kind: string): void {
-    // A panel opened from the bar is the root of its own hierarchy.
-    this.panelPath.clear(false);
-    this.activeSheet = kind;
     if (usesSideNavigation(this.breakpoint)) {
       // Beside a rail the system sheet is a phone-shaped drawer pinned to the bottom edge, and it
       // covers the picture being controlled. The panels are therefore opened with the official
       // dialog API, whose BaseDialogOptions carries a width -- the sheet options do not.
+      if (this.panelDialogId >= 0) {
+        // One platform dialog at a time. A row such as 操作 → 留言 changes the panel kind without
+        // going through closeSheet; opening a second dialog on top left the first behind, and its
+        // onDidDisappear then wiped the new one (another blank, unclosable panel). Close first,
+        // then open the requested panel from onDidDisappear.
+        this.pendingPanelKind = kind;
+        this.closePanelDialog();
+        return;
+      }
+      this.panelPath.clear(false);
+      this.activeSheet = kind;
       this.openPanelDialog();
       return;
     }
+    // A panel opened from the bar is the root of its own hierarchy.
+    this.panelPath.clear(false);
+    this.activeSheet = kind;
     this.sheetOpen = true;
     this.sheetOpenedAtMs = Date.now();
   }
@@ -3512,13 +3525,44 @@ export struct RemoteSessionPage {
       autoCancel: true,
       cornerRadius: $r('app.float.radius_sheet'),
       backgroundColor: $r('app.color.bg_card'),
-      onWillDismiss: () => {
+      onWillDismiss: (action) => {
+        // Registering onWillDismiss stops the platform from dismissing the dialog itself after a
+        // tap on the mask/back key: the callback has to call dismiss(). Without it the state was
+        // cleared first (so the text vanished) while the empty white dialog stayed on top and
+        // blocked every touch.
+        action.dismiss();
+      },
+      onDidDisappear: () => {
+        // Reset only after the dialog has actually gone, so its content is not emptied while the
+        // dismissal is still animating. This also covers a programmatic closeCustomDialog.
+        const closing = this.activeSheet;
         this.panelDialogId = -1;
         this.sheetOpen = false;
         this.activeSheet = 'none';
         this.panelPath.clear(false);
+        const next = this.pendingPanelKind;
+        this.pendingPanelKind = '';
+        if (next.length > 0) {
+          this.openSheet(next);
+          return;
+        }
+        // Same rule as the phone sheet: only the flag can tell a dismissal by the user apart from
+        // the page closing the prompt itself after an answer. Without this the wide path closed
+        // the dialog while the core kept waiting for a password that was never going to be sent.
+        if (closing === 'password' && this.passwordPromptOpen) {
+          this.cancelPrompt();
+        }
       }
     }).then((id: number) => {
+      if (this.activeSheet === 'none') {
+        // Dismissed before openCustomDialog() answered; make sure the dialog is not left behind.
+        try {
+          prompt.closeCustomDialog(id);
+        } catch (e) {
+          AppLog.w(TAG, 'could not close a dismissed panel dialog: %{public}s', messageOf(e));
+        }
+        return;
+      }
       this.panelDialogId = id;
     }).catch((e: Object) => {
       AppLog.w(TAG, 'could not open the panel dialog: %{public}s', messageOf(e));
@@ -5149,9 +5193,6 @@ export struct RemoteSessionPage {
   }
 
 }
-
-
-
 
 
 

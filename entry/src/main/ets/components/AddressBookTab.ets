@@ -22,6 +22,7 @@ import { EmptyState } from './ui/EmptyState';
 import { bookDisplayName } from '../common/BookNames';
 import { formatId, idKey } from '../common/PeerId';
 import { onAppLifecycleChange } from '../common/AppLifecycle';
+import { ClipboardBridge } from '../platform/ClipboardBridge';
 
 const DOMAIN = 0x0000;
 const EVENT_OWNER = 'address-book';
@@ -156,6 +157,8 @@ export struct AddressBookTab {
    * member, and a callback the page supplies is exactly what @Event is for.
    */
   @Event onConnect: (targetId: string) => void = () => {};
+  /** Called when the user asks for a file transfer to `targetId`. */
+  @Event onFileTransfer: (targetId: string) => void = () => {};
 
   /**
    * Called when a device has been removed, so the page can tell the other tab.
@@ -1281,6 +1284,18 @@ export struct AddressBookTab {
         }
       },
       {
+        value: $r('app.string.home_file_transfer'),
+        action: () => {
+          this.onFileTransfer(peer.id);
+        }
+      },
+      {
+        value: $r('app.string.peer_copy_id'),
+        action: () => {
+          this.copyPeerId(peer.id);
+        }
+      },
+      {
         // The favourites list is built from this same store, so toggling here is the only way
         // to put a device into it (previously the list could only lose entries on removal).
         value: this.isFavourite(peer.id)
@@ -1336,6 +1351,19 @@ export struct AddressBookTab {
     } catch (e) {
       AppLog.w(TAG, 'could not update the favourite mark: %{public}s', messageOf(e));
     }
+  }
+
+  /** Put this device's id on the pasteboard so it can be handed to another machine. */
+  private copyPeerId(rawId: string): void {
+    const id = idKey(rawId);
+    ClipboardBridge.getInstance().setText(id).then((ok: boolean) => {
+      promptAction.showToast({
+        message: ok ? $r('app.string.peer_copy_id_done') : $r('app.string.peer_copy_id_failed')
+      });
+    }).catch((e: Object) => {
+      AppLog.w(TAG, 'could not copy the peer id: %{public}s', messageOf(e));
+      promptAction.showToast({ message: $r('app.string.peer_copy_id_failed') });
+    });
   }
 
   /**

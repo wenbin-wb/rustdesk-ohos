@@ -2186,6 +2186,9 @@ struct Index {
           onConnect: (targetId: string) => {
             this.beginConnect(targetId);
           },
+          onFileTransfer: (targetId: string) => {
+            this.beginFileTransfer(targetId);
+          },
           // The remote tab's recent list reads the same local store the address book just
           // cleared, and a TabContent stays alive after its first build.
           onPeerRemoved: () => {

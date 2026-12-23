@@ -31,6 +31,7 @@ import { record } from '../common/Diagnostics';
 import { presence } from '../common/Presence';
 import { messageOf } from '../common/errors';
 import { onAppLifecycleChange } from '../common/AppLifecycle';
+import { ClipboardBridge } from '../platform/ClipboardBridge';
 
 const DOMAIN = 0x0000;
 const TAG = 'RustDeskRemote';
@@ -730,7 +731,7 @@ export struct RemoteTab {
       }
 
       ListItem() {
-        this.sectionHeader($r('app.string.home_connect_title'))
+        this.connectHeader()
       }
       // Not ListItemGroup(CARD): that style insets its own surface on a wide window, which made this
       // card narrower than the hint card directly above it. It draws its own card surface instead.
@@ -812,6 +813,37 @@ export struct RemoteTab {
         bottom: $r('app.float.space_xs') })
   }
 
+  /**
+   * The connect section's heading, with a small file-transfer link at the right.
+   *
+   * It used to be a full-width button under "连接" and dominated the first screen. The same
+   * action is still one tap away for an ID typed here, without competing with the primary button.
+   */
+  @Builder
+  private connectHeader() {
+    Row() {
+      Text($r('app.string.home_connect_title'))
+        .fontSize($r('app.float.font_caption'))
+        .fontColor($r('app.color.text_secondary'))
+        .layoutWeight(1)
+      Text($r('app.string.home_file_transfer'))
+        .fontSize($r('app.float.font_caption'))
+        .fontColor(this.remoteIdInput.length > 0
+          ? $r('app.color.brand_text') : $r('app.color.text_hint'))
+        .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_xs'),
+          top: $r('app.float.space_xs'), bottom: $r('app.float.space_xs') })
+        .onClick(() => {
+          if (this.remoteIdInput.length > 0) {
+            this.onFileTransfer(this.remoteIdInput);
+          }
+        })
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Center)
+    .padding({ left: $r('app.float.space_xs'), right: $r('app.float.space_xs'),
+      top: $r('app.float.space_sm'), bottom: $r('app.float.space_xs') })
+  }
+
 
   @Builder
   private buildConnectCard() {
@@ -856,9 +888,8 @@ export struct RemoteTab {
         }
         .width('100%')
 
-        // Two ways to use the id above: a remote desktop, or a file transfer. The transfer used to
-        // be a button with an empty handler before the file page existed; it is back now that the
-        // page does, and calls the same password gate as connecting through onFileTransfer.
+        // The primary action. File transfer is a small link beside this section's heading and an
+        // entry in every device menu: it does not deserve a second full-width button here.
         Button($r('app.string.home_connect'))
           .width('100%')
           .height($r('app.float.control_height'))
@@ -874,19 +905,6 @@ export struct RemoteTab {
           .enabled(this.remoteIdInput.length > 0)
           .onClick(() => {
             this.submit();
-          })
-
-        Button($r('app.string.home_file_transfer'))
-          .width('100%')
-          .height($r('app.float.control_height'))
-          .fontSize($r('app.float.font_body'))
-          .fontColor(this.remoteIdInput.length > 0
-            ? $r('app.color.brand_text') : $r('app.color.text_hint'))
-          .backgroundColor($r('app.color.bg_subtle'))
-          .borderRadius($r('app.float.radius_control'))
-          .enabled(this.remoteIdInput.length > 0)
-          .onClick(() => {
-            this.onFileTransfer(this.remoteIdInput);
           })
 
         if (this.statusShown) {
@@ -1073,6 +1091,18 @@ export struct RemoteTab {
         this.onNote(id);
       }
     });
+    items.push({
+      value: $r('app.string.home_file_transfer'),
+      action: () => {
+        this.onFileTransfer(id);
+      }
+    });
+    items.push({
+      value: $r('app.string.peer_copy_id'),
+      action: () => {
+        this.copyPeerId(id);
+      }
+    });
     // Always offered, rather than only when the core reports a stored password.
     //
     // The core's answer is not the whole picture: this app keeps its own copy under a preferences
@@ -1092,6 +1122,18 @@ export struct RemoteTab {
       }
     });
     return items;
+  }
+
+  /** Put this device's id on the pasteboard so it can be handed to another machine. */
+  private copyPeerId(id: string): void {
+    ClipboardBridge.getInstance().setText(id).then((ok: boolean) => {
+      promptAction.showToast({
+        message: ok ? $r('app.string.peer_copy_id_done') : $r('app.string.peer_copy_id_failed')
+      });
+    }).catch((e: Object) => {
+      AppLog.w(TAG, 'could not copy the peer id: %{public}s', messageOf(e));
+      promptAction.showToast({ message: $r('app.string.peer_copy_id_failed') });
+    });
   }
 
   /** Remove a recent device, after asking. Local only: this list has no server side. */
