@@ -478,18 +478,6 @@ interface StatRow {
   value: string;
 }
 
-/** One row of a sheet that chooses between named things. */
-interface ChoiceRow {
-  key: string;
-  label: ResourceStr;
-  chosen: boolean;
-  /** Optional leading glyph. The reference client puts one on every command row, and a row with a
-   *  glyph is scanned faster than a row of text alone. Panels that list modes rather than commands
-   *  (quality, keys) leave it out, so the difference means something. */
-  icon?: Resource;
-  action: () => void;
-}
-
 /**
  * One row of a panel that groups the session's commands by what they act on.
  *
@@ -511,8 +499,6 @@ interface PanelRow {
   action?: () => void;
   /** Opens a deeper panel, and the row says so with a chevron. */
   opens?: () => void;
-  /** Marks the row as the current choice. */
-  chosen?: boolean;
   /**
    * Render the row as the system's PasteButton.
    *
@@ -523,10 +509,8 @@ interface PanelRow {
   /**
    * The row is an on/off setting, and this is its state.
    *
-   * A switch instead of a tick because the two say different things: a tick answers "which one is
-   * chosen" for a list of alternatives, a switch says "this setting is on". The platform's own
-   * settings use both, and using a tick for a setting made the panels look like one long list of
-   * choices where some were not choices at all.
+   * Single-choice lists use the platform's Radio now (pointer mode, quality, fit, resolution,
+   * codec); this row type is only for on/off settings and commands.
    */
   on?: boolean;
 }
@@ -4261,54 +4245,6 @@ export struct RemoteSessionPage {
   }
 
   /**
-   * A sheet that chooses one of a few named things.
-   *
-   * A List for the same reason the options sheet is one: a Column does not scroll, and the display
-   * sheet is already at the height where that starts to matter.
-   */
-  @Builder
-  private buildChoiceSheet(rows: ChoiceRow[]) {
-    // Plain rows in a Column, not a List.
-    //
-    // A List builds and measures its items as they come into view, so dragging the sheet showed the
-    // rows at intermediate heights, filled in piecemeal -- reported as the panel looking half loaded
-    // and torn. A Column lays every row out once at its final size; the sheet's own Scroll (see
-    // buildActiveSheet) is what moves the finished content.
-    Column({ space: $r('app.float.space_sm') }) {
-        ForEach(rows, (row: ChoiceRow) => {
-          Row({ space: $r('app.float.space_md') }) {
-            if (row.icon !== undefined) {
-              SymbolGlyph(row.icon)
-                .fontSize($r('app.float.font_subtitle'))
-                .fontColor([$r('app.color.text_body')])
-            }
-            Text(row.label)
-              .fontSize($r('app.float.font_body'))
-              .fontColor($r('app.color.text_body'))
-              .layoutWeight(1)
-            if (row.chosen) {
-              // The platform's own checkmark rather than a character that looks like one.
-              SymbolGlyph($r('sys.symbol.checkmark'))
-                .fontSize($r('app.float.font_body'))
-                .fontColor([$r('app.color.brand_text')])
-            }
-          }
-          .width('100%')
-          .height($r('app.float.row_height'))
-          .padding({ left: 16, right: 16 })
-          // Each row is its own card on the page-coloured sheet, which is how the platform's own
-          // settings lists read.
-          .backgroundColor($r('app.color.bg_card'))
-          .borderRadius($r('app.float.radius_control'))
-          .onClick(() => {
-            row.action();
-          })
-        }, (row: ChoiceRow) => row.key)
-    }
-    .width('100%')
-  }
-
-  /**
    * A panel of grouped rows.
    *
    * Sections and cards are the settings tab's arrangement, because these panels sit in the same kind
@@ -4343,10 +4279,10 @@ export struct RemoteSessionPage {
                 })
             }
           }, (row: PanelRow) => row.key
-            // The row content is built from state (a switch position, a chosen tick). A stable key
-            // makes ForEach reuse the old node and never re-evaluate it, so the tick stayed on the
-            // old mode after it was tapped. Include the state in the key so a change rebuilds it.
-            + ':' + (row.on === true ? '1' : '0') + (row.chosen === true ? '1' : '0'))
+            // The switch position is part of the row content. Include it in the key so a change
+            // made outside the Toggle (e.g. the pointer mode syncing show-remote-cursor) rebuilds
+            // the node instead of leaving the old switch on screen.
+            + ':' + (row.on === true ? '1' : '0'))
         }
         .width('100%')
         // The card surface the platform's own settings lists are painted on.
@@ -4428,10 +4364,6 @@ export struct RemoteSessionPage {
               row.action();
             }
           })
-      } else if (row.chosen) {
-        SymbolGlyph($r('sys.symbol.checkmark'))
-          .fontSize($r('app.float.font_body'))
-          .fontColor([$r('app.color.brand_text')])
       } else if (row.paste === true) {
         // The system's own paste control: tapping it is what grants the one-shot clipboard read.
         // No child content -- the component draws its own label.
@@ -4484,20 +4416,10 @@ export struct RemoteSessionPage {
   @Builder
   private buildQualitySheet() {
     Column({ space: $r('app.float.space_xs') }) {
-      this.buildChoiceSheet([
-        { key: QUALITY_BEST, label: $r('app.string.quality_best'),
-          chosen: this.imageQuality === QUALITY_BEST,
-          action: () => { this.chooseQuality(QUALITY_BEST); } },
-        { key: QUALITY_BALANCED, label: $r('app.string.quality_balanced'),
-          chosen: this.imageQuality === QUALITY_BALANCED,
-          action: () => { this.chooseQuality(QUALITY_BALANCED); } },
-        { key: QUALITY_LOW, label: $r('app.string.quality_low'),
-          chosen: this.imageQuality === QUALITY_LOW,
-          action: () => { this.chooseQuality(QUALITY_LOW); } },
-        { key: QUALITY_CUSTOM, label: $r('app.string.quality_custom'),
-          chosen: this.imageQuality === QUALITY_CUSTOM,
-          action: () => { this.chooseQuality(QUALITY_CUSTOM); } }
-      ])
+      this.buildQualityOption($r('app.string.quality_best'), QUALITY_BEST)
+      this.buildQualityOption($r('app.string.quality_balanced'), QUALITY_BALANCED)
+      this.buildQualityOption($r('app.string.quality_low'), QUALITY_LOW)
+      this.buildQualityOption($r('app.string.quality_custom'), QUALITY_CUSTOM)
 
       // The custom pair, shown only when custom is the one in use: two sliders that do nothing are
       // worse than no sliders.
@@ -4606,18 +4528,24 @@ export struct RemoteSessionPage {
               .fontSize($r('app.float.font_body'))
               .fontColor($r('app.color.text_body'))
               .layoutWeight(1)
-            if (this.isCurrentResolution(size)) {
-              SymbolGlyph($r('sys.symbol.checkmark'))
-                .fontSize($r('app.float.font_body'))
-                .fontColor([$r('app.color.brand_text')])
-            }
+              .onClick(() => {
+                this.chooseResolution(size);
+              })
+            Radio({
+              value: size.width.toString() + 'x' + size.height.toString(),
+              group: 'session-resolution'
+            })
+              .checked(this.isCurrentResolution(size))
+              .radioStyle({ checkedBackgroundColor: $r('app.color.brand') })
+              .onChange((isChecked: boolean) => {
+                if (isChecked) {
+                  this.chooseResolution(size);
+                }
+              })
           }
           .width('100%')
           .height($r('app.float.row_height'))
           .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
-          .onClick(() => {
-            this.chooseResolution(size);
-          })
           if (sizeIndex < this.resolutions.length - 1) {
             Divider()
               .strokeWidth(0.5)
@@ -4835,30 +4763,8 @@ export struct RemoteSessionPage {
   /** 键鼠: pointer mode as a single choice, plus the cursor / wheel / key switches. */
   @Builder
   private buildInputSheet() {
+    this.buildPointerModeChoices()
     this.buildPanel([
-      {
-        title: $r('app.string.settings_default_pointer'),
-        rows: [
-          {
-            key: 'pointer-trackpad', icon: $r('sys.symbol.mouse'),
-            label: $r('app.string.pointer_trackpad'),
-            hint: $r('app.string.pointer_trackpad_desc'),
-            chosen: this.trackpad,
-            action: () => {
-              this.setPointerMode(true);
-            }
-          },
-          {
-            key: 'pointer-touch', icon: $r('sys.symbol.hand_tap'),
-            label: $r('app.string.pointer_touch'),
-            hint: $r('app.string.pointer_touch_desc'),
-            chosen: !this.trackpad,
-            action: () => {
-              this.setPointerMode(false);
-            }
-          }
-        ]
-      },
       {
         title: $r('app.string.session_panel_cursor'),
         rows: [
@@ -4928,6 +4834,102 @@ export struct RemoteSessionPage {
     ])
   }
 
+  /**
+   * Pointer mode as the platform's own Radio buttons.
+   *
+   * These rows are built directly here instead of going through buildPanel(): that helper takes a
+   * value array, and an @Builder's by-value parameter does not re-evaluate when @Local state
+   * changes, so the old checkmark stayed on the first row after a tap. Reading this.trackpad
+   * directly on the Radio nodes gives each node its own dependency on the state.
+   */
+  @Builder
+  private buildPointerModeChoices() {
+    Column({ space: 0 }) {
+      Text($r('app.string.settings_default_pointer'))
+        .fontSize($r('app.float.font_caption'))
+        .fontColor($r('app.color.text_secondary'))
+        .width('100%')
+        .padding({
+          left: $r('app.float.space_xs'),
+          top: $r('app.float.space_md'),
+          bottom: $r('app.float.space_xs')
+        })
+      Column({ space: 0 }) {
+        Row({ space: $r('app.float.space_md') }) {
+          Radio({ value: 'trackpad', group: 'session-pointer-mode' })
+            .checked(this.trackpad)
+            .radioStyle({
+              checkedBackgroundColor: $r('app.color.brand')
+            })
+            .onChange((isChecked: boolean) => {
+              if (isChecked) {
+                this.setPointerMode(true);
+              }
+            })
+          Column({ space: $r('app.float.space_xxs') }) {
+            Text($r('app.string.pointer_trackpad'))
+              .fontSize($r('app.float.font_body'))
+              .fontColor($r('app.color.text_title'))
+            Text($r('app.string.pointer_trackpad_desc'))
+              .fontSize($r('app.float.font_caption'))
+              .fontColor($r('app.color.text_secondary'))
+              .maxLines(2)
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+        }
+        .width('100%')
+        .padding({
+          left: $r('app.float.space_md'), right: $r('app.float.space_md'),
+          top: $r('app.float.space_xs'), bottom: $r('app.float.space_xs')
+        })
+        .onClick(() => {
+          this.setPointerMode(true);
+        })
+        Divider()
+          .strokeWidth(0.5)
+          .color($r('app.color.divider'))
+          .margin({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
+        Row({ space: $r('app.float.space_md') }) {
+          Radio({ value: 'touchscreen', group: 'session-pointer-mode' })
+            .checked(!this.trackpad)
+            .radioStyle({
+              checkedBackgroundColor: $r('app.color.brand')
+            })
+            .onChange((isChecked: boolean) => {
+              if (isChecked) {
+                this.setPointerMode(false);
+              }
+            })
+          Column({ space: $r('app.float.space_xxs') }) {
+            Text($r('app.string.pointer_touch'))
+              .fontSize($r('app.float.font_body'))
+              .fontColor($r('app.color.text_title'))
+            Text($r('app.string.pointer_touch_desc'))
+              .fontSize($r('app.float.font_caption'))
+              .fontColor($r('app.color.text_secondary'))
+              .maxLines(2)
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+        }
+        .width('100%')
+        .padding({
+          left: $r('app.float.space_md'), right: $r('app.float.space_md'),
+          top: $r('app.float.space_xs'), bottom: $r('app.float.space_xs')
+        })
+        .onClick(() => {
+          this.setPointerMode(false);
+        })
+      }
+      .width('100%')
+      .backgroundColor($r('app.color.bg_card'))
+      .borderRadius($r('app.float.radius_card'))
+    }
+    .width('100%')
+    .padding({ bottom: $r('app.float.space_sm') })
+  }
+
   /** 互动: everything that moves something between the two devices. */
   @Builder
   private buildInteractSheet() {
@@ -4990,39 +4992,8 @@ export struct RemoteSessionPage {
         this.buildDisplayChooser()
       }
 
+      this.buildDisplayModeChoices()
       this.buildPanel([
-        {
-          title: $r('app.string.session_panel_fit'),
-          rows: [
-            {
-              key: 'fit', icon: $r('sys.symbol.rectangle_on_rectangle'),
-              label: $r('app.string.display_fit'),
-              chosen: this.displayMode === DISPLAY_FIT,
-              action: () => { this.chooseDisplayMode(DISPLAY_FIT); }
-            },
-            {
-              key: 'fill', icon: $r('sys.symbol.rectangle_split_2x1'),
-              label: $r('app.string.display_fill'),
-              chosen: this.displayMode === DISPLAY_FILL,
-              action: () => { this.chooseDisplayMode(DISPLAY_FILL); }
-            },
-            {
-              key: 'original', icon: $r('sys.symbol.square_grid_2x2'),
-              label: $r('app.string.display_original'),
-              chosen: this.displayMode === DISPLAY_ORIGINAL,
-              action: () => { this.chooseDisplayMode(DISPLAY_ORIGINAL); }
-            },
-            {
-              key: 'custom', icon: $r('sys.symbol.arrow_up_left_and_arrow_down_right'),
-              label: $r('app.string.display_custom'),
-              chosen: this.displayMode === DISPLAY_CUSTOM,
-              action: () => {
-                this.chooseDisplayMode(DISPLAY_CUSTOM);
-                this.pushPanel('scale');
-              }
-            }
-          ]
-        },
         {
           title: $r('app.string.session_panel_encoding'),
           rows: [
@@ -5070,6 +5041,117 @@ export struct RemoteSessionPage {
       ])
     }
     .width('100%')
+  }
+
+  /** One fit choice, using the platform Radio rather than a hand-drawn tick. */
+  @Builder
+  private buildDisplayModeOption(icon: Resource, label: ResourceStr, value: number) {
+    Row({ space: $r('app.float.space_md') }) {
+      Row({ space: $r('app.float.space_md') }) {
+        SymbolGlyph(icon)
+          .fontSize($r('app.float.font_subtitle'))
+          .fontColor([$r('app.color.text_body')])
+        Text(label)
+          .fontSize($r('app.float.font_body'))
+          .fontColor($r('app.color.text_body'))
+          .layoutWeight(1)
+      }
+      .layoutWeight(1)
+      .onClick(() => {
+        this.activateDisplayMode(value);
+      })
+      Radio({ value: value.toString(), group: 'session-display-mode' })
+        .checked(this.displayMode === value)
+        .radioStyle({ checkedBackgroundColor: $r('app.color.brand') })
+        .onChange((isChecked: boolean) => {
+          if (isChecked) {
+            this.activateDisplayMode(value);
+          }
+        })
+    }
+    .width('100%')
+    .height($r('app.float.row_height'))
+    .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
+  }
+
+  /** Pick a fit; choosing the custom one also opens its scale panel. */
+  private activateDisplayMode(mode: number): void {
+    this.chooseDisplayMode(mode);
+    if (mode === DISPLAY_CUSTOM) {
+      this.pushPanel('scale');
+    }
+  }
+
+  /** The fit choices as one Radio group, above the rest of the screen panel. */
+  @Builder
+  private buildDisplayModeChoices() {
+    Column({ space: 0 }) {
+      Text($r('app.string.session_panel_fit'))
+        .fontSize($r('app.float.font_caption'))
+        .fontColor($r('app.color.text_secondary'))
+        .width('100%')
+        .padding({
+          left: $r('app.float.space_xs'),
+          top: $r('app.float.space_md'),
+          bottom: $r('app.float.space_xs')
+        })
+      Column({ space: 0 }) {
+        this.buildDisplayModeOption($r('sys.symbol.rectangle_on_rectangle'),
+          $r('app.string.display_fit'), DISPLAY_FIT)
+        Divider()
+          .strokeWidth(0.5)
+          .color($r('app.color.divider'))
+          .margin({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
+        this.buildDisplayModeOption($r('sys.symbol.rectangle_split_2x1'),
+          $r('app.string.display_fill'), DISPLAY_FILL)
+        Divider()
+          .strokeWidth(0.5)
+          .color($r('app.color.divider'))
+          .margin({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
+        this.buildDisplayModeOption($r('sys.symbol.square_grid_2x2'),
+          $r('app.string.display_original'), DISPLAY_ORIGINAL)
+        Divider()
+          .strokeWidth(0.5)
+          .color($r('app.color.divider'))
+          .margin({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
+        this.buildDisplayModeOption($r('sys.symbol.arrow_up_left_and_arrow_down_right'),
+          $r('app.string.display_custom'), DISPLAY_CUSTOM)
+      }
+      .width('100%')
+      .backgroundColor($r('app.color.bg_card'))
+      .borderRadius($r('app.float.radius_card'))
+    }
+    .width('100%')
+    .padding({ bottom: $r('app.float.space_sm') })
+  }
+
+  /** One quality choice, using the platform Radio rather than a hand-drawn tick. */
+  @Builder
+  private buildQualityOption(label: ResourceStr, value: string) {
+    Row({ space: $r('app.float.space_md') }) {
+      Text(label)
+        .fontSize($r('app.float.font_body'))
+        .fontColor($r('app.color.text_body'))
+        .layoutWeight(1)
+      Radio({ value: value, group: 'session-quality' })
+        .checked(this.imageQuality === value)
+        .radioStyle({ checkedBackgroundColor: $r('app.color.brand') })
+        .onChange((isChecked: boolean) => {
+          if (isChecked) {
+            this.chooseQuality(value);
+          }
+        })
+    }
+    .width('100%')
+    .height($r('app.float.row_height'))
+    .padding({ left: 16, right: 16 })
+    .backgroundColor($r('app.color.bg_card'))
+    .borderRadius($r('app.float.radius_control'))
+    .onClick(() => {
+      if (this.imageQuality !== value) {
+        this.chooseQuality(value);
+      }
+    })
   }
 
   /**
@@ -5142,11 +5224,17 @@ export struct RemoteSessionPage {
               .fontSize($r('app.float.font_body'))
               .fontColor(this.codec === 'auto' ? $r('app.color.brand_text') : $r('app.color.text_body'))
               .layoutWeight(1)
-            if (this.codec === 'auto') {
-              SymbolGlyph($r('sys.symbol.checkmark'))
-                .fontSize($r('app.float.font_body'))
-                .fontColor([$r('app.color.brand_text')])
-            }
+              .onClick(() => {
+                this.chooseCodec('auto');
+              })
+            Radio({ value: 'auto', group: 'session-codec' })
+              .checked(this.codec === 'auto')
+              .radioStyle({ checkedBackgroundColor: $r('app.color.brand') })
+              .onChange((isChecked: boolean) => {
+                if (isChecked) {
+                  this.chooseCodec('auto');
+                }
+              })
           }
           .width('100%')
           .height($r('app.float.row_height'))
@@ -5154,9 +5242,6 @@ export struct RemoteSessionPage {
           .backgroundColor($r('app.color.bg_card'))
           .borderRadius($r('app.float.radius_control'))
           .margin({ bottom: $r('app.float.space_sm') })
-          .onClick(() => {
-            this.chooseCodec('auto');
-          })
         }
         ForEach(this.codecs, (name: string) => {
           ListItem() {
@@ -5165,11 +5250,17 @@ export struct RemoteSessionPage {
                 .fontSize($r('app.float.font_body'))
                 .fontColor(this.codec === name ? $r('app.color.brand_text') : $r('app.color.text_body'))
                 .layoutWeight(1)
-              if (this.codec === name) {
-                SymbolGlyph($r('sys.symbol.checkmark'))
-                  .fontSize($r('app.float.font_body'))
-                  .fontColor([$r('app.color.brand_text')])
-              }
+                .onClick(() => {
+                  this.chooseCodec(name);
+                })
+              Radio({ value: name, group: 'session-codec' })
+                .checked(this.codec === name)
+                .radioStyle({ checkedBackgroundColor: $r('app.color.brand') })
+                .onChange((isChecked: boolean) => {
+                  if (isChecked) {
+                    this.chooseCodec(name);
+                  }
+                })
             }
             .width('100%')
             .height($r('app.float.row_height'))
@@ -5177,9 +5268,6 @@ export struct RemoteSessionPage {
             .backgroundColor($r('app.color.bg_card'))
             .borderRadius($r('app.float.radius_control'))
             .margin({ bottom: $r('app.float.space_sm') })
-            .onClick(() => {
-              this.chooseCodec(name);
-            })
           }
         }, (name: string) => 'codec-' + name)
       }
