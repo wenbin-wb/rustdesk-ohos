@@ -986,6 +986,10 @@ export struct RemoteSessionPage {
   @Local private viewOnly: boolean = false;
   /** Whether the pointer is drawn enlarged. Read from the core alongside viewOnly. */
   @Local private zoomCursor: boolean = false;
+  /** Whether the peer's pointer data is requested instead of painted into the picture. */
+  @Local private showRemoteCursor: boolean = false;
+  @Local private reverseWheel: boolean = false;
+  @Local private swapMouseButtons: boolean = false;
   /** Whether the peer's own numbers are shown over the picture. */
   @Local private showQualityMonitor: boolean = false;
   @Local private stats: QualityStats = {
@@ -1294,6 +1298,36 @@ export struct RemoteSessionPage {
   }
 
   /**
+   * Flip one on/off option from the keyboard/mouse panel.
+   *
+   * Mirrors the options sheet's toggle semantics: the core's toggle always inverts the current
+   * value, so it is called only when the switch now shows something else. The local fields keep
+   * the panel's switches in step without waiting for the next 200ms poll.
+   */
+  private setInputOption(name: string, on: boolean): void {
+    try {
+      if (this.optionState(name) === on) {
+        return;
+      }
+      if (name === 'reverse-mouse-wheel') {
+        setReverseMouseWheel(this.sessionId, on);
+        this.reverseWheel = on;
+        return;
+      }
+      toggleOption(this.sessionId, name);
+      if (name === OPTION_SHOW_REMOTE_CURSOR) {
+        this.showRemoteCursor = on;
+      } else if (name === 'zoom-cursor') {
+        this.zoomCursor = on;
+      } else if (name === 'swap-left-right-mouse') {
+        this.swapMouseButtons = on;
+      }
+    } catch (e) {
+      AppLog.w(TAG, 'could not change input option %{public}s: %{public}s', name, messageOf(e));
+    }
+  }
+
+  /**
    * Ask the peer to paint its own pointer, or to stop painting it.
    *
    * This client does not draw a pointer of its own: a Windows peer paints one into the picture
@@ -1317,6 +1351,7 @@ export struct RemoteSessionPage {
       if (getToggleOption(this.sessionId, OPTION_SHOW_REMOTE_CURSOR) !== want) {
         toggleOption(this.sessionId, OPTION_SHOW_REMOTE_CURSOR);
       }
+      this.showRemoteCursor = want;
     } catch (e) {
       AppLog.w(TAG, 'could not switch the remote cursor: %{public}s', messageOf(e));
     }
@@ -1749,6 +1784,9 @@ export struct RemoteSessionPage {
       ClipboardSync.getInstance().setLocalPushEnabled(
         !getToggleOption(this.sessionId, 'disable-clipboard'));
       this.zoomCursor = getToggleOption(this.sessionId, 'zoom-cursor');
+      this.showRemoteCursor = getToggleOption(this.sessionId, OPTION_SHOW_REMOTE_CURSOR);
+      this.reverseWheel = getReverseMouseWheel(this.sessionId);
+      this.swapMouseButtons = getToggleOption(this.sessionId, 'swap-left-right-mouse');
       this.showQualityMonitor = getToggleOption(this.sessionId, 'show-quality-monitor');
       // The menu marks the quality in force and is built from this page's state, so the state has
       // to be the core's answer rather than whatever was last chosen here.
@@ -4779,24 +4817,78 @@ export struct RemoteSessionPage {
     ])
   }
 
-  /** 键鼠: how the next touch behaves, and the two input aids. */
+  /** 键鼠: pointer mode as a single choice, plus the cursor / wheel / key switches. */
   @Builder
   private buildInputSheet() {
     this.buildPanel([
       {
-        title: $r('app.string.session_panel_pointer'),
+        title: $r('app.string.settings_default_pointer'),
         rows: [
           {
-            key: 'trackpad', icon: $r('sys.symbol.mouse'),
-            label: $r('app.string.action_trackpad'),
-            hint: this.trackpad
-              ? $r('app.string.pointer_trackpad_desc')
-              : $r('app.string.pointer_touch_desc'),
-            on: this.trackpad,
+            key: 'pointer-trackpad', icon: $r('sys.symbol.mouse'),
+            label: $r('app.string.pointer_trackpad'),
+            hint: $r('app.string.pointer_trackpad_desc'),
+            chosen: this.trackpad,
             action: () => {
-              this.setPointerMode(!this.trackpad);
+              this.setPointerMode(true);
             }
           },
+          {
+            key: 'pointer-touch', icon: $r('sys.symbol.hand_tap'),
+            label: $r('app.string.pointer_touch'),
+            hint: $r('app.string.pointer_touch_desc'),
+            chosen: !this.trackpad,
+            action: () => {
+              this.setPointerMode(false);
+            }
+          }
+        ]
+      },
+      {
+        title: $r('app.string.session_panel_cursor'),
+        rows: [
+          {
+            key: OPTION_SHOW_REMOTE_CURSOR, icon: $r('sys.symbol.eye'),
+            label: $r('app.string.option_show_remote_cursor'),
+            on: this.showRemoteCursor,
+            action: () => {
+              this.setInputOption(OPTION_SHOW_REMOTE_CURSOR, !this.showRemoteCursor);
+            }
+          },
+          {
+            key: 'zoom-cursor', icon: $r('sys.symbol.magnifyingglass'),
+            label: $r('app.string.option_zoom_cursor'),
+            on: this.zoomCursor,
+            action: () => {
+              this.setInputOption('zoom-cursor', !this.zoomCursor);
+            }
+          }
+        ]
+      },
+      {
+        title: $r('app.string.session_panel_wheel_buttons'),
+        rows: [
+          {
+            key: 'reverse-mouse-wheel', icon: $r('sys.symbol.repeat'),
+            label: $r('app.string.option_reverse_wheel'),
+            on: this.reverseWheel,
+            action: () => {
+              this.setInputOption('reverse-mouse-wheel', !this.reverseWheel);
+            }
+          },
+          {
+            key: 'swap-left-right-mouse', icon: $r('sys.symbol.arrow_left_arrow_right'),
+            label: $r('app.string.option_swap_mouse'),
+            on: this.swapMouseButtons,
+            action: () => {
+              this.setInputOption('swap-left-right-mouse', !this.swapMouseButtons);
+            }
+          }
+        ]
+      },
+      {
+        title: $r('app.string.session_panel_input'),
+        rows: [
           {
             key: 'keyboard', icon: $r('sys.symbol.keyboard'),
             label: $r('app.string.session_keyboard_show'),
@@ -4805,12 +4897,7 @@ export struct RemoteSessionPage {
               this.closeSheet();
               this.toggleKeyboard();
             }
-          }
-        ]
-      },
-      {
-        title: $r('app.string.session_panel_help'),
-        rows: [
+          },
           {
             key: 'gestures', icon: $r('sys.symbol.hand_tap'),
             label: $r('app.string.session_gesture_hint_title'),
@@ -5208,8 +5295,6 @@ export struct RemoteSessionPage {
   }
 
 }
-
-
 
 
 

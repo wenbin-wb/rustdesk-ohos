@@ -331,6 +331,8 @@
     { "name": "session_panel_device", "value": "设备" },
     { "name": "session_panel_session", "value": "会话" },
     { "name": "session_panel_pointer", "value": "指针" },
+    { "name": "session_panel_cursor", "value": "光标" },
+    { "name": "session_panel_wheel_buttons", "value": "滚轮与按键" },
     { "name": "session_panel_help", "value": "帮助" },
     { "name": "session_panel_collab", "value": "协作" },
     { "name": "session_panel_fit", "value": "适配方式" },
