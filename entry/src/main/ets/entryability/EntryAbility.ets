@@ -6,6 +6,7 @@
 import { AppLog } from '../common/AppLog';
 import { UIAbility, AbilityConstant, Want } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
+import { deviceInfo, settings } from '@kit.BasicServicesKit';
 import { ClipboardBridge } from '../platform/ClipboardBridge';
 import { FilePickerBridge } from '../platform/FilePickerBridge';
 import { ScreenCaptureBridge } from '../platform/ScreenCaptureBridge';
@@ -84,13 +85,30 @@ export default class EntryAbility extends UIAbility {
   /**
    * The name this device advertises to a peer.
    *
-   * `applicationInfo.label` is only the resource reference ("$string:app_name") on this platform,
-   * not its text. Passing that straight to the core is what made the remote side show
-   * `$string:app_name (id)` as the connected client's name. Resolve the label through the
-   * resource manager; a missing/unreadable resource still falls back to a real name, never the
-   * reference text.
+   * This is the device's own name, not the app's: the name the user gave the phone in Settings,
+   * then the market name ("HUAWEI Pura 80 Pro+"), then the product model. The app label is only a
+   * last resort -- and never the raw `$string:app_name` resource reference, which is what the
+   * platform's `applicationInfo.label` actually holds.
    */
   private resolveDeviceName(): string {
+    try {
+      const configured = settings.getValueSync(this.context, settings.general.DEVICE_NAME, '');
+      if (configured.trim().length > 0 && !configured.startsWith('$string:')) {
+        return configured.trim();
+      }
+    } catch (e) {
+      AppLog.w(TAG, 'could not read the system device name: %{public}s', messageOf(e));
+    }
+    try {
+      if (deviceInfo.marketName.length > 0) {
+        return deviceInfo.marketName;
+      }
+      if (deviceInfo.productModel.length > 0) {
+        return deviceInfo.productModel;
+      }
+    } catch (e) {
+      AppLog.w(TAG, 'could not read the device model: %{public}s', messageOf(e));
+    }
     const info = this.context.applicationInfo;
     if (info) {
       try {
