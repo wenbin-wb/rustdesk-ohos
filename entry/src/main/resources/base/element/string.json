@@ -346,6 +346,7 @@
     { "name": "pointer_touch", "value": "触摸屏" },
     { "name": "pointer_trackpad_desc", "value": "相当于鼠标：滑动只移动光标，轻点才点击" },
     { "name": "pointer_touch_desc", "value": "点哪指哪：轻点直接左键，滑动滚动页面" },
+    { "name": "pointer_touch_cursor_hidden", "value": "触摸屏模式不显示光标；切到触控板后生效" },
     { "name": "settings_default_cursor_hint", "value": "新会话显示对方的鼠标指针" },
     { "name": "settings_default_zoom_cursor_hint", "value": "新会话把对方的指针放大显示" },
     { "name": "settings_default_mute", "value": "静音远端声音" },

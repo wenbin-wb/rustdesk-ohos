@@ -346,6 +346,7 @@
     { "name": "pointer_touch", "value": "Touchscreen" },
     { "name": "pointer_trackpad_desc", "value": "Acts like a mouse: swipe moves the pointer, tap clicks" },
     { "name": "pointer_touch_desc", "value": "Point where you touch: tap to click, swipe to scroll" },
+    { "name": "pointer_touch_cursor_hidden", "value": "Hidden in touchscreen mode; switch to trackpad to show it" },
     { "name": "settings_default_cursor_hint", "value": "Show the peer pointer in a new session" },
     { "name": "settings_default_zoom_cursor_hint", "value": "Draw the peer pointer larger in a new session" },
     { "name": "settings_default_mute", "value": "Mute remote audio" },
