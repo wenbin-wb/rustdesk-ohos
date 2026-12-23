@@ -686,20 +686,16 @@ struct Index {
   }
 
   /**
-   * The line under the page title: the ID server, else the relay server, else the public one.
+   * The line under the page title: a generic label, never the configured host:port.
    *
-   * A function rather than state so the resource is resolved at the point of display, and so the
-   * empty case has one meaning: no custom server.
+   * The ID/relay address used to be printed here, which meant a screenshot or screen share exposed
+   * a self-hosted server's IP and port. A label ("self-hosted server") tells the user which kind of
+   * server they are on; the real address stays only in the server-config dialog fields.
    */
   private serverLabelValue(): ResourceStr {
     if (this.serverLabelText.length === 0) {
       return $r('app.string.home_public_relay');
     }
-    if (!usesSideNavigation(this.breakpoint)) {
-      return this.serverLabelText;
-    }
-    // Beside a rail there is no room for a host:port, and a subtitle is a label rather than a value.
-    // The address itself is one tap away, on the server row in Settings.
     return $r('app.string.server_custom_label');
   }
 

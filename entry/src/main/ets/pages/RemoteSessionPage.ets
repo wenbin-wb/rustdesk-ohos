@@ -501,6 +501,8 @@ interface ChoiceRow {
 interface PanelRow {
   key: string;
   label: ResourceStr;
+  /** Optional second line: what a switch/choice actually means. */
+  hint?: ResourceStr;
   /** Leading glyph for command rows. */
   icon?: Resource;
   /** Right-hand detail: the current value of a choice, or empty. */
@@ -4338,12 +4340,22 @@ export struct RemoteSessionPage {
           .fontSize($r('app.float.font_subtitle'))
           .fontColor([$r('app.color.text_body')])
       }
-      Text(row.label)
-        .fontSize($r('app.float.font_body'))
-        .fontColor($r('app.color.text_title'))
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .layoutWeight(1)
+      Column({ space: $r('app.float.space_xxs') }) {
+        Text(row.label)
+          .fontSize($r('app.float.font_body'))
+          .fontColor($r('app.color.text_title'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        if (row.hint !== undefined) {
+          Text(row.hint)
+            .fontSize($r('app.float.font_caption'))
+            .fontColor($r('app.color.text_secondary'))
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
       if (row.value !== undefined) {
         Text(row.value)
           .fontSize($r('app.float.font_body'))
@@ -4777,6 +4789,9 @@ export struct RemoteSessionPage {
           {
             key: 'trackpad', icon: $r('sys.symbol.mouse'),
             label: $r('app.string.action_trackpad'),
+            hint: this.trackpad
+              ? $r('app.string.pointer_trackpad_desc')
+              : $r('app.string.pointer_touch_desc'),
             on: this.trackpad,
             action: () => {
               this.setPointerMode(!this.trackpad);
@@ -5193,7 +5208,6 @@ export struct RemoteSessionPage {
   }
 
 }
-
 
 
 
