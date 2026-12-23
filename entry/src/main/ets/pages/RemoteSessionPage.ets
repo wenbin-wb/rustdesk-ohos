@@ -1301,7 +1301,6 @@ export struct RemoteSessionPage {
     }
     this.trackpad = mouse;
     AppLog.i(TAG, 'pointer mode -> %{public}s', mouse ? 'trackpad' : 'touchscreen');
-    this.syncRemoteCursor(mouse);
     if (mouse && !this.cursorKnown && this.displayWidth > 0 && this.displayHeight > 0) {
       this.cursorX = Math.floor(this.displayWidth / 2);
       this.cursorY = Math.floor(this.displayHeight / 2);
@@ -1338,36 +1337,6 @@ export struct RemoteSessionPage {
       }
     } catch (e) {
       AppLog.w(TAG, 'could not change input option %{public}s: %{public}s', name, messageOf(e));
-    }
-  }
-
-  /**
-   * Ask the peer to paint its own pointer, or to stop painting it.
-   *
-   * This client does not draw a pointer of its own: a Windows peer paints one into the picture
-   * whatever it reports in `cursor_embedded`, and drawing a second one on top gives two pointers
-   * that drift apart -- which is exactly what was reported, twice. So the only question left is
-   * whether the peer should show one at all, and that is what `show-remote-cursor` answers: Yes
-   * means "the client draws it, keep it out of the picture", No means "put it in the picture".
-   *
-   * In mouse mode the pointer is the thing being steered, so the peer draws it. In touch mode the
-   * finger is the pointer and a peer cursor under it is just something to look at, so it is asked
-   * to stay out of the picture. The core only exposes a toggle, so the current value is read first
-   * and the toggle only fires when it differs.
-   */
-  private syncRemoteCursor(mouse: boolean): void {
-    if (this.sessionId.length === 0) {
-      return;
-    }
-    try {
-      // "the client draws it" is the opposite of "the peer paints it".
-      const want = !mouse;
-      if (getToggleOption(this.sessionId, OPTION_SHOW_REMOTE_CURSOR) !== want) {
-        toggleOption(this.sessionId, OPTION_SHOW_REMOTE_CURSOR);
-      }
-      this.showRemoteCursor = want;
-    } catch (e) {
-      AppLog.w(TAG, 'could not switch the remote cursor: %{public}s', messageOf(e));
     }
   }
 
@@ -1747,8 +1716,6 @@ export struct RemoteSessionPage {
       // is what stops the system freezing this process as soon as the user switches apps.
       beginBackgroundSession(this.getUIContext().getHostContext() as common.UIAbilityContext);
       this.rememberAcceptedPassword();
-      // The mode outlives the session, so the peer is told again on every connect.
-      this.syncRemoteCursor(this.trackpad);
       // Once, when the session is up: the system rotates on request, and asking every poll
       // would fight a user who turned the device over.
       if (!this.orientationApplied) {
@@ -3017,9 +2984,11 @@ export struct RemoteSessionPage {
         displayMode: this.displayMode,
         displayScale: this.customScale,
         zoom: this.zoomCursor,
-        // Never: the peer already paints its pointer into the picture, and a second one drawn
-        // here sits somewhere else. See syncRemoteCursor for what is asked of the peer instead.
-        visible: false
+        // The session's show-remote-cursor switch: when the peer sends its pointer separately,
+        // draw it here. It used to be hard-wired false on the assumption every peer paints the
+        // pointer into the picture; Windows captures do not, so turning the switch on did nothing
+        // and a trackpad user had no pointer at all.
+        visible: this.showRemoteCursor
       })
         .width('100%')
         .height('100%')
