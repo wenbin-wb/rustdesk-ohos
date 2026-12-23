@@ -29,7 +29,7 @@ import {
   privacyAvailable, privacyState, privacyStateLabel, privacyStatementUrl, userAgreementUrl
 } from '../platform/PrivacyService';
 import {
-  getCoreVersion, getBridgeVersion, getCoreBuildDate, getApiServer, getMyId,
+  getCoreVersion, getBridgeVersion, getCoreBuildDate, getMyId,
   getUserDefaultOption, setUserDefaultOption,
   QUALITY_BEST, QUALITY_BALANCED, QUALITY_LOW, QUALITY_CUSTOM
 } from '../platform/RustDeskBridge';
@@ -138,7 +138,6 @@ export struct SettingsTab {
   @Local private coreVersion: string = '';
   @Local private bridgeVersion: string = '';
   @Local private buildDate: string = '';
-  @Local private apiServer: string = '';
   /** This device's own id, shown here now that the remote tab no longer carries a card for it. */
   @Local private myId: string = '';
 
@@ -255,7 +254,6 @@ export struct SettingsTab {
       this.coreVersion = getCoreVersion();
       this.bridgeVersion = getBridgeVersion();
       this.buildDate = getCoreBuildDate();
-      this.apiServer = getApiServer();
       this.myId = getMyId();
     } catch (e) {
       AppLog.w(TAG, 'core versions unavailable: %{public}s', messageOf(e));
@@ -605,11 +603,9 @@ export struct SettingsTab {
             this.infoRow($r('app.string.settings_build'), this.buildDate)
           }
         }
-        if (this.apiServer.length > 0) {
-          ListItem() {
-            this.infoRow($r('app.string.dialog_server_api'), this.apiServer)
-          }
-        }
+        // The API server's host:port is deliberately not printed on this page: it can be a
+        // self-hosted address, and a screenshot would leak it. It stays in the server settings
+        // dialog's fields, where the user entered it.
         // This device's own id is shown above, as a copyable row rather than a service: the app is
         // a client only, so the id identifies this device on the other side and nothing can reach
         // it here. See FEATURE_PARITY.md.
@@ -1038,10 +1034,17 @@ export struct SettingsTab {
         ListItemGroup({ style: ListItemGroupStyle.NONE }) {
           ListItem() {
             Row({ space: $r('app.float.space_md') }) {
-              Text($r('app.string.pointer_trackpad'))
-                .fontSize($r('app.float.font_body'))
-                .fontColor($r('app.color.text_title'))
-                .layoutWeight(1)
+              Column({ space: $r('app.float.space_xxs') }) {
+                Text($r('app.string.pointer_trackpad'))
+                  .fontSize($r('app.float.font_body'))
+                  .fontColor($r('app.color.text_title'))
+                Text($r('app.string.pointer_trackpad_desc'))
+                  .fontSize($r('app.float.font_caption'))
+                  .fontColor($r('app.color.text_secondary'))
+                  .maxLines(2)
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
               if (this.defaultPointer === POINTER_TRACKPAD) {
                 SymbolGlyph($r('sys.symbol.checkmark'))
                   .fontSize($r('app.float.font_body'))
@@ -1049,18 +1052,26 @@ export struct SettingsTab {
               }
             }
             .width('100%')
-            .height($r('app.float.row_height'))
-            .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
+            .constraintSize({ minHeight: $r('app.float.row_height') })
+            .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md'),
+              top: $r('app.float.space_xs'), bottom: $r('app.float.space_xs') })
             .onClick(() => {
               this.chooseDefaultPointer(POINTER_TRACKPAD);
             })
           }
           ListItem() {
             Row({ space: $r('app.float.space_md') }) {
-              Text($r('app.string.pointer_touch'))
-                .fontSize($r('app.float.font_body'))
-                .fontColor($r('app.color.text_title'))
-                .layoutWeight(1)
+              Column({ space: $r('app.float.space_xxs') }) {
+                Text($r('app.string.pointer_touch'))
+                  .fontSize($r('app.float.font_body'))
+                  .fontColor($r('app.color.text_title'))
+                Text($r('app.string.pointer_touch_desc'))
+                  .fontSize($r('app.float.font_caption'))
+                  .fontColor($r('app.color.text_secondary'))
+                  .maxLines(2)
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
               if (this.defaultPointer !== POINTER_TRACKPAD) {
                 SymbolGlyph($r('sys.symbol.checkmark'))
                   .fontSize($r('app.float.font_body'))
@@ -1068,8 +1079,9 @@ export struct SettingsTab {
               }
             }
             .width('100%')
-            .height($r('app.float.row_height'))
-            .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
+            .constraintSize({ minHeight: $r('app.float.row_height') })
+            .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md'),
+              top: $r('app.float.space_xs'), bottom: $r('app.float.space_xs') })
             .onClick(() => {
               this.chooseDefaultPointer(POINTER_TOUCH);
             })
