@@ -2984,11 +2984,11 @@ export struct RemoteSessionPage {
         displayMode: this.displayMode,
         displayScale: this.customScale,
         zoom: this.zoomCursor,
-        // The session's show-remote-cursor switch: when the peer sends its pointer separately,
-        // draw it here. It used to be hard-wired false on the assumption every peer paints the
-        // pointer into the picture; Windows captures do not, so turning the switch on did nothing
-        // and a trackpad user had no pointer at all.
-        visible: this.showRemoteCursor
+        // The session's show-remote-cursor switch, in trackpad mode only: when the peer sends its
+        // pointer separately, draw it here. In touchscreen mode the finger is the pointer, so a
+        // second pointer under it is only in the way -- the switch is kept, but the overlay is not.
+        // (It used to be hard-wired false, which made the switch do nothing in either mode.)
+        visible: this.showRemoteCursor && this.trackpad
       })
         .width('100%')
         .height('100%')
@@ -4740,6 +4740,9 @@ export struct RemoteSessionPage {
           {
             key: OPTION_SHOW_REMOTE_CURSOR, icon: $r('sys.symbol.eye'),
             label: $r('app.string.option_show_remote_cursor'),
+            hint: this.trackpad
+              ? undefined
+              : $r('app.string.pointer_touch_cursor_hidden'),
             on: this.showRemoteCursor,
             action: () => {
               this.setInputOption(OPTION_SHOW_REMOTE_CURSOR, !this.showRemoteCursor);

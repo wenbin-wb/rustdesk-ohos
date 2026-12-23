@@ -174,9 +174,10 @@ export struct RemoteCursor {
   /**
    * Whether the pointer is drawn at all.
    *
-   * Mirrors the session's show-remote-cursor option. When the peer sends its pointer separately
-   * (instead of embedding it in the picture), draw it here. It used to be hard-wired false, which
-   * made the switch do nothing and left trackpad mode without a visible pointer.
+   * Mirrors the session's show-remote-cursor option in trackpad mode. When the peer sends its
+   * pointer separately (instead of embedding it in the picture), draw it here. In touchscreen mode
+   * the finger is the pointer, so the page keeps this false; it used to be hard-wired false in
+   * both modes, which made the switch do nothing and left trackpad mode without a visible pointer.
    */
   @Param visible: boolean = false;
 
@@ -355,5 +356,4 @@ export struct RemoteCursor {
     ctx.stroke();
   }
 }
-
 
