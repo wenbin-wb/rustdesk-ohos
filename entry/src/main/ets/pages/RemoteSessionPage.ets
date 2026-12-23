@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: AGPL-3.0
  */
 import { AppLog } from '../common/AppLog';
-import { window, KeyboardAvoidMode, promptAction } from '@kit.ArkUI';
+import { window, KeyboardAvoidMode, promptAction, display } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { image } from '@kit.ImageKit';
 import { VideoSurface } from '../components/VideoSurface';
@@ -620,6 +620,8 @@ export struct RemoteSessionPage {
    * when the box is ticked. A one-time password is never kept, whatever the box says.
    */
   @Param rememberPassword: boolean = true;
+  /** Bumped by the page above when the system back key should close an open panel first. */
+  @Param panelCloseTick: number = 0;
   @Event onDisconnect: () => void = () => {};
   /**
    * Open a file transfer to this peer.
@@ -628,6 +630,8 @@ export struct RemoteSessionPage {
    * it asks the page above, which owns the routing.
    */
   @Event onFileTransfer: () => void = () => {};
+  /** Tells the page above whether a panel is open, so back closes the panel before the session. */
+  @Event onPanelVisibilityChange: (open: boolean) => void = () => {};
 
   /**
    * Identifies this session to the core. Generated here and kept for the session's life, because
@@ -812,6 +816,20 @@ export struct RemoteSessionPage {
   }
 
   /**
+   * System back while a panel is open.
+   *
+   * The wide panel is this page's own overlay, so the back key reaches the page above us. It bumps
+   * panelCloseTick; close the panel and leave the session alone. (The narrow bindSheet path still
+   * dismisses itself first; if the tick arrives there, closeSheet() is equally correct.)
+   */
+  @Monitor('panelCloseTick')
+  onPanelCloseRequested(monitor: IMonitor): void {
+    if (this.activeSheet !== 'none') {
+      this.closeSheet();
+    }
+  }
+
+  /**
    * Whether the keyboard button's last gesture was a long press.
    *
    * Set by the long press that opens the keys sheet and consumed by the click that follows it, so
@@ -877,6 +895,16 @@ export struct RemoteSessionPage {
    * `activeSheet` is cleared in onDisappear, once nothing is drawing it any more.
    */
   @Local private sheetOpen: boolean = false;
+  /**
+   * Wide panels (tablet / phone landscape) are an in-page overlay, not a prompt dialog.
+   *
+   * openCustomDialog's builder did not re-render when @Local state changed: selecting a pointer
+   * mode left the tick on the old row until the dialog was closed and reopened (which flashed).
+   * An overlay inside this page's own Stack updates normally and can be capped to the real screen
+   * height, which the old fixed 640vp dialog could not on a landscape phone (its bottom rows were
+   * below the display and the Scroll could not reach them).
+   */
+  @Local private widePanelOpen: boolean = false;
 
   /**
    * The panel hierarchy: the root panel is the Navigation's own page, every deeper panel is a
@@ -1054,6 +1082,7 @@ export struct RemoteSessionPage {
   aboutToDisappear(): void {
     // The page going away is the end of the session as far as the system is concerned.
     endBackgroundSession();
+    this.onPanelVisibilityChange(false);
     this.stopLifecycleWatch();
     this.stopLifecycleWatch = () => {};
     EventBus.getInstance().unsubscribe(EVENT_OWNER);
@@ -1287,6 +1316,7 @@ export struct RemoteSessionPage {
       return;
     }
     this.trackpad = mouse;
+    AppLog.i(TAG, 'pointer mode -> %{public}s', mouse ? 'trackpad' : 'touchscreen');
     this.syncRemoteCursor(mouse);
     if (mouse && !this.cursorKnown && this.displayWidth > 0 && this.displayHeight > 0) {
       this.cursorX = Math.floor(this.displayWidth / 2);
@@ -3200,6 +3230,34 @@ export struct RemoteSessionPage {
 
       // The handle, last so that nothing is over it -- see buildHandle.
       this.buildHandle()
+
+      // Wide panels are part of this page, not a separate prompt dialog. A dialog builder did not
+      // re-render when @Local state changed (the pointer-mode tick stayed on the old row until the
+      // dialog was closed and reopened, which flashed); in the page's own Stack a state change
+      // redraws in place. Its height is also capped to the real screen, which a fixed 640vp dialog
+      // was not on a landscape phone: the bottom rows sat below the display and could not scroll.
+      if (this.widePanelOpen) {
+        Stack() {
+          Column()
+            .width('100%')
+            .height('100%')
+            .backgroundColor($r('app.color.mask'))
+            .onClick(() => {
+              this.dismissWidePanel();
+            })
+          Column() {
+            this.buildActiveSheet()
+          }
+          .width(this.panelDialogWidth())
+          .height(this.panelDialogHeight())
+          .backgroundColor($r('app.color.bg_card'))
+          .borderRadius($r('app.float.radius_sheet'))
+          .clip(true)
+        }
+        .width('100%')
+        .height('100%')
+        .zIndex(10)
+      }
     }
     .width('100%')
     .height('100%')
@@ -3244,6 +3302,7 @@ export struct RemoteSessionPage {
         // did not cover). Both leave a page that believes a panel is up, so both end here.
         this.sheetOpen = false;
         this.activeSheet = 'none';
+        this.onPanelVisibilityChange(false);
         // The hierarchy goes with it: the next open must start at a root panel.
         this.panelPath.clear(false);
         // The password prompt is the core waiting for an answer, so dismissing it is not the same
@@ -3496,35 +3555,23 @@ export struct RemoteSessionPage {
    * setting only one is how a sheet opens with the wrong content, or with none at all. See the note
    * on `sheetOpen` for why they are two values rather than one.
    */
-  /** Id of the panel dialog on a wide window, or -1; needed to close it. */
-  private panelDialogId: number = -1;
-  /** A wide-mode panel asked for while the previous dialog was still dismissing. */
-  private pendingPanelKind: string = '';
-
   private openSheet(kind: string): void {
+    this.panelPath.clear(false);
+    this.activeSheet = kind;
     if (usesSideNavigation(this.breakpoint)) {
       // Beside a rail the system sheet is a phone-shaped drawer pinned to the bottom edge, and it
-      // covers the picture being controlled. The panels are therefore opened with the official
-      // dialog API, whose BaseDialogOptions carries a width -- the sheet options do not.
-      if (this.panelDialogId >= 0) {
-        // One platform dialog at a time. A row such as 操作 → 留言 changes the panel kind without
-        // going through closeSheet; opening a second dialog on top left the first behind, and its
-        // onDidDisappear then wiped the new one (another blank, unclosable panel). Close first,
-        // then open the requested panel from onDidDisappear.
-        this.pendingPanelKind = kind;
-        this.closePanelDialog();
-        return;
-      }
-      this.panelPath.clear(false);
-      this.activeSheet = kind;
-      this.openPanelDialog();
+      // covers the picture being controlled. Use this page's own overlay instead: it is reactive
+      // (a state change redraws it in place) and its height follows the actual screen.
+      this.sheetOpen = false;
+      this.widePanelOpen = true;
+      this.onPanelVisibilityChange(true);
       return;
     }
     // A panel opened from the bar is the root of its own hierarchy.
-    this.panelPath.clear(false);
-    this.activeSheet = kind;
+    this.widePanelOpen = false;
     this.sheetOpen = true;
     this.sheetOpenedAtMs = Date.now();
+    this.onPanelVisibilityChange(true);
   }
 
   /**
@@ -3548,78 +3595,30 @@ export struct RemoteSessionPage {
    * sheet flash an empty white card.
    */
   private closeSheet(): void {
-    this.sheetOpen = false;
-    this.closePanelDialog();
-  }
-
-  /** Open the active panel in the official dialog, sized for the window. */
-  private openPanelDialog(): void {
-    const prompt = this.getUIContext().getPromptAction();
-    prompt.openCustomDialog({
-      builder: () => {
-        this.buildActiveSheet()
-      },
-      width: this.panelDialogWidth(),
-      height: this.panelDialogHeight(),
-      alignment: DialogAlignment.Center,
-      autoCancel: true,
-      cornerRadius: $r('app.float.radius_sheet'),
-      backgroundColor: $r('app.color.bg_card'),
-      onWillDismiss: (action) => {
-        // Registering onWillDismiss stops the platform from dismissing the dialog itself after a
-        // tap on the mask/back key: the callback has to call dismiss(). Without it the state was
-        // cleared first (so the text vanished) while the empty white dialog stayed on top and
-        // blocked every touch.
-        action.dismiss();
-      },
-      onDidDisappear: () => {
-        // Reset only after the dialog has actually gone, so its content is not emptied while the
-        // dismissal is still animating. This also covers a programmatic closeCustomDialog.
-        const closing = this.activeSheet;
-        this.panelDialogId = -1;
-        this.sheetOpen = false;
-        this.activeSheet = 'none';
-        this.panelPath.clear(false);
-        const next = this.pendingPanelKind;
-        this.pendingPanelKind = '';
-        if (next.length > 0) {
-          this.openSheet(next);
-          return;
-        }
-        // Same rule as the phone sheet: only the flag can tell a dismissal by the user apart from
-        // the page closing the prompt itself after an answer. Without this the wide path closed
-        // the dialog while the core kept waiting for a password that was never going to be sent.
-        if (closing === 'password' && this.passwordPromptOpen) {
-          this.cancelPrompt();
-        }
-      }
-    }).then((id: number) => {
-      if (this.activeSheet === 'none') {
-        // Dismissed before openCustomDialog() answered; make sure the dialog is not left behind.
-        try {
-          prompt.closeCustomDialog(id);
-        } catch (e) {
-          AppLog.w(TAG, 'could not close a dismissed panel dialog: %{public}s', messageOf(e));
-        }
-        return;
-      }
-      this.panelDialogId = id;
-    }).catch((e: Object) => {
-      AppLog.w(TAG, 'could not open the panel dialog: %{public}s', messageOf(e));
+    if (this.widePanelOpen) {
+      this.widePanelOpen = false;
       this.activeSheet = 'none';
-    });
-  }
-
-  private closePanelDialog(): void {
-    if (this.panelDialogId < 0) {
+      this.panelPath.clear(false);
+      this.onPanelVisibilityChange(false);
       return;
     }
-    const id = this.panelDialogId;
-    this.panelDialogId = -1;
-    try {
-      this.getUIContext().getPromptAction().closeCustomDialog(id);
-    } catch (e) {
-      AppLog.w(TAG, 'could not close the panel dialog: %{public}s', messageOf(e));
+    this.sheetOpen = false;
+    this.onPanelVisibilityChange(false);
+  }
+
+  /** A tap on the wide overlay's scrim: same rules as dismissing a system sheet. */
+  private dismissWidePanel(): void {
+    if (!this.widePanelOpen) {
+      return;
+    }
+    const closing = this.activeSheet;
+    this.widePanelOpen = false;
+    this.activeSheet = 'none';
+    this.panelPath.clear(false);
+    this.onPanelVisibilityChange(false);
+    // Dismissing the password prompt without answering is a cancel, exactly as for bindSheet.
+    if (closing === 'password' && this.passwordPromptOpen) {
+      this.cancelPrompt();
     }
   }
 
@@ -3629,7 +3628,19 @@ export struct RemoteSessionPage {
   }
 
   private panelDialogHeight(): number {
-    return this.breakpoint === Breakpoint.Xl ? 720 : 640;
+    const desired = this.breakpoint === Breakpoint.Xl ? 720 : 640;
+    try {
+      // A phone in landscape has only ~400vp of height. The old fixed 640vp dialog was taller than
+      // the screen: its lower part lay below the display and its Scroll still believed it had
+      // 640vp, so nothing could scroll the last rows into view. Cap the dialog to the screen.
+      const screenHeightVp = this.getUIContext().px2vp(display.getDefaultDisplaySync().height);
+      if (screenHeightVp > 0) {
+        return Math.max(240, Math.min(desired, Math.floor(screenHeightVp - 32)));
+      }
+    } catch (e) {
+      AppLog.w(TAG, 'could not read the screen height: %{public}s', messageOf(e));
+    }
+    return desired;
   }
 
   private sheetHeight(): SheetSize {
@@ -4331,7 +4342,11 @@ export struct RemoteSessionPage {
                   left: $r('app.float.space_md'), right: $r('app.float.space_md')
                 })
             }
-          }, (row: PanelRow) => row.key)
+          }, (row: PanelRow) => row.key
+            // The row content is built from state (a switch position, a chosen tick). A stable key
+            // makes ForEach reuse the old node and never re-evaluate it, so the tick stayed on the
+            // old mode after it was tapped. Include the state in the key so a change rebuilds it.
+            + ':' + (row.on === true ? '1' : '0') + (row.chosen === true ? '1' : '0'))
         }
         .width('100%')
         // The card surface the platform's own settings lists are painted on.
@@ -5295,8 +5310,3 @@ export struct RemoteSessionPage {
   }
 
 }
-
-
-
-
-

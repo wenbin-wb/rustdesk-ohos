@@ -195,6 +195,9 @@ struct Index {
    */
   @Local private isInFileTransfer: boolean = false;
   @Local private connectedTargetId: string = '';
+  /** Whether the session page's panel is open, so system back closes the panel first. */
+  @Local private sessionPanelOpen: boolean = false;
+  @Local private sessionPanelCloseTick: number = 0;
 
   /** Which tab is showing, so the title bar can name the page it is over. */
   @Local private currentTab: number = 0;
@@ -656,6 +659,12 @@ struct Index {
       return true;
     }
     if (this.isInRemoteSession) {
+      if (this.sessionPanelOpen) {
+        // A wide panel is an in-page overlay now, so the back key reaches this page. Close the
+        // panel instead of ending the session.
+        this.sessionPanelCloseTick++;
+        return true;
+      }
       this.setSessionOpen(false);
       return true;
     }
@@ -1504,6 +1513,9 @@ struct Index {
    * and settle, rather than ease in the way a longer, self-paced animation does.
    */
   private setSessionOpen(open: boolean): void {
+    if (!open) {
+      this.sessionPanelOpen = false;
+    }
     this.getUIContext().animateTo({ curve: curves.springMotion(0.38, 0.86) }, () => {
       this.isInRemoteSession = open;
     });
@@ -1661,6 +1673,10 @@ struct Index {
           targetId: this.connectedTargetId,
           password: this.sessionPassword,
           rememberPassword: this.sessionPasswordRemember,
+          panelCloseTick: this.sessionPanelCloseTick,
+          onPanelVisibilityChange: (open: boolean) => {
+            this.sessionPanelOpen = open;
+          },
           onDisconnect: () => {
             this.setSessionOpen(false);
             this.attemptRevision++;
