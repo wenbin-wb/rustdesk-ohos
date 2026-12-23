@@ -174,9 +174,9 @@ export struct RemoteCursor {
   /**
    * Whether the pointer is drawn at all.
    *
-   * Mouse mode only. In touch mode the finger *is* the pointer and is already where it is, so a
-   * second pointer drawn underneath says nothing and covers what the user is aiming at -- the
-   * official client draws its overlay in the one mode for the same reason.
+   * Mirrors the session's show-remote-cursor option. When the peer sends its pointer separately
+   * (instead of embedding it in the picture), draw it here. It used to be hard-wired false, which
+   * made the switch do nothing and left trackpad mode without a visible pointer.
    */
   @Param visible: boolean = false;
 
@@ -355,6 +355,5 @@ export struct RemoteCursor {
     ctx.stroke();
   }
 }
-
 
 
