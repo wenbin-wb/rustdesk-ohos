@@ -331,6 +331,8 @@
     { "name": "session_panel_device", "value": "Device" },
     { "name": "session_panel_session", "value": "Session" },
     { "name": "session_panel_pointer", "value": "Pointer" },
+    { "name": "session_panel_cursor", "value": "Cursor" },
+    { "name": "session_panel_wheel_buttons", "value": "Wheel & buttons" },
     { "name": "session_panel_help", "value": "Help" },
     { "name": "session_panel_collab", "value": "Collaboration" },
     { "name": "session_panel_fit", "value": "Fit" },
