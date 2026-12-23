@@ -87,7 +87,9 @@
 - 会话发给对端的设备名不再显示 `$string:app_name` 占位符：先按 `labelId` 从资源管理器解析
   应用名，再交给核心。
 - 横屏/宽屏会话面板点遮罩或返回后，弹窗不再停在空白白板：`onWillDismiss` 必须调用
-  `action.dismiss()`，状态改在 `onDidDisappear` 里收尾。
+  `action.dismiss()`，状态改在 `onDidDisappear` 里收尾。同一轮还修了宽屏从一个面板切到
+  另一个时先关旧弹窗再开新弹窗（旧弹窗的 `onDidDisappear` 会清空新面板），以及遮罩关闭
+  密码提示时按取消处理（不再让核心一直等密码）。
 
 ### 工程
 - 新增 `check_ui_consistency.ps1`：样式字面量/`JSON.stringify(e)`/`Text('英文')` 归零断言。
