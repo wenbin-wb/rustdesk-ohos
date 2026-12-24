@@ -1142,6 +1142,11 @@ export struct SettingsTab {
           ListItem() {
             this.defaultDisplayOption($r('app.string.display_original'), '2')
           }
+          ListItem() {
+            // The last custom scale the user pinched to; the session page stores it alongside
+            // this mode. It is a real choice now, not a mode a new session could not start from.
+            this.defaultDisplayOption($r('app.string.display_custom'), '3')
+          }
         }
         .margin({ left: 0, right: 0 })
         .backgroundColor($r('app.color.bg_card'))
@@ -1169,8 +1174,7 @@ export struct SettingsTab {
         .fontSize($r('app.float.font_body'))
         .fontColor($r('app.color.text_title'))
         .layoutWeight(1)
-      // "Custom" is deliberately not offered here: it means "the scale I last pinched", which is a
-      // property of a session and not something a new one can start from.
+      // "Custom" uses the scale the last session was pinched to; see buildDefaultDisplayPicker.
       Radio({ value: value, group: 'settings-display' })
         .checked(this.effectiveDefaultDisplay() === value)
         .radioStyle({ checkedBackgroundColor: $r('app.color.brand') })
@@ -1237,6 +1241,7 @@ export struct SettingsTab {
     switch (this.effectiveDefaultDisplay()) {
       case '1': return $r('app.string.display_fill');
       case '2': return $r('app.string.display_original');
+      case '3': return $r('app.string.display_custom');
       default: return $r('app.string.display_fit');
     }
   }

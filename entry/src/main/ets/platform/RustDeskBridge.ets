@@ -134,6 +134,7 @@ interface RustDeskNative {
   videoStart(sessionId: string, display: number): string;
   videoSetDisplayMode(mode: number): void;
   videoSetDisplayScale(percent: number): void;
+  videoSetDisplayPan(x: number, y: number): void;
   videoDrawnScalePercent(): number;
   sessionForget(sessionId: string): void;
   videoSurfaceDetach(): void;
@@ -835,6 +836,20 @@ export const DISPLAY_CUSTOM = 3;
 export function setDisplayScale(percent: number): void {
   try {
     native.videoSetDisplayScale(percent);
+  } catch (e) {
+    // As above.
+  }
+}
+
+/**
+ * Shift the visible window over a custom-zoomed desktop by surface pixels.
+ *
+ * Only meaningful in DISPLAY_CUSTOM: the renderer ignores it in the other fits and clamps it to
+ * the picture's own edges. The cached frame is redrawn, so no frame has to arrive from the peer.
+ */
+export function setDisplayPan(x: number, y: number): void {
+  try {
+    native.videoSetDisplayPan(Math.round(x), Math.round(y));
   } catch (e) {
     // As above.
   }

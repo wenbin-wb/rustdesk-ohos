@@ -61,14 +61,43 @@ impl ViewRect {
         dst_h: usize,
         scale: f64,
     ) -> Option<ViewRect> {
+        Self::new_with_pan(src_w, src_h, dst_w, dst_h, scale, 0, 0)
+    }
+
+    /// Like [`ViewRect::new`], but shifts the visible window over the picture by `(pan_x, pan_y)`
+    /// surface pixels. Positive values move the window right/down, i.e. show more of the picture
+    /// on the left/top. The window is clamped so that no blank margin can be exposed: a desktop
+    /// larger than the surface stops at its own edges, and one smaller stays centred.
+    pub fn new_with_pan(
+        src_w: usize,
+        src_h: usize,
+        dst_w: usize,
+        dst_h: usize,
+        scale: f64,
+        pan_x: i32,
+        pan_y: i32,
+    ) -> Option<ViewRect> {
         if src_w == 0 || src_h == 0 || dst_w == 0 || dst_h == 0 || !scale.is_finite() || scale <= 0.0
         {
             return None;
         }
         let view_w = ((src_w as f64 * scale).round() as usize).max(1);
         let view_h = ((src_h as f64 * scale).round() as usize).max(1);
-        let off_x = (dst_w as isize - view_w as isize) / 2;
-        let off_y = (dst_h as isize - view_h as isize) / 2;
+        // Where the picture's left/top edge would sit with no pan. When the picture is wider
+        // than the surface this is negative (centred crop); the pan may only move it between
+        // `dst - view` (right/bottom edge showing) and 0 (left/top edge showing).
+        let base_x = (dst_w as isize - view_w as isize) / 2;
+        let base_y = (dst_h as isize - view_h as isize) / 2;
+        let off_x = if view_w > dst_w {
+            (base_x + pan_x as isize).clamp(dst_w as isize - view_w as isize, 0)
+        } else {
+            base_x
+        };
+        let off_y = if view_h > dst_h {
+            (base_y + pan_y as isize).clamp(dst_h as isize - view_h as isize, 0)
+        } else {
+            base_y
+        };
         let dst_x = off_x.max(0) as usize;
         let dst_y = off_y.max(0) as usize;
         let dst_x1 = (off_x + view_w as isize).clamp(0, dst_w as isize) as usize;
@@ -578,6 +607,40 @@ mod tests {
     }
 
     #[test]
+    fn panning_moves_the_visible_window_within_the_picture() {
+        // 256x144 at 2x is 512x288 into a 100x100 surface. Centred, the window starts at
+        // (206, 94). A positive pan shifts the window right/down, showing the picture further
+        // towards its right/bottom edge.
+        let centred = ViewRect::new(256, 144, 100, 100, 2.0).expect("a view rect");
+        let right = ViewRect::new_with_pan(256, 144, 100, 100, 2.0, 40, 20).expect("a view rect");
+        assert_eq!(right.dst_x, 0);
+        assert_eq!(right.dst_y, 0);
+        assert_eq!(right.span_w, 100);
+        assert_eq!(right.view_w, 512);
+        // A positive pan moves the picture's left/top edge right/down in the surface, which
+        // shows an earlier picture pixel in the first visible column: src_x goes down by the pan,
+        // the opposite of what the offset itself does.
+        assert_eq!(right.src_x, centred.src_x - 40);
+        assert_eq!(right.src_y, centred.src_y - 20);
+        // Never exposes a blank margin: the picture's left/top edge can be brought to the
+        // surface's left/top, but no further (a positive pan is clamped at offset 0, which
+        // shows picture pixel 0 first), and a negative pan stops with the picture's right/bottom
+        // edge flush with the surface's.
+        let clamped = ViewRect::new_with_pan(256, 144, 100, 100, 2.0, 100_000, -100_000)
+            .expect("a view rect");
+        assert_eq!(clamped.src_x, 0);
+        assert_eq!(clamped.src_y, (288 - 100) as usize);
+    }
+
+    #[test]
+    fn panning_does_nothing_when_the_picture_fits() {
+        // 64x36 at 1x fits in 128x72; its margins stay symmetrical whatever pan is asked for.
+        let centred = ViewRect::new(64, 36, 128, 72, 1.0).expect("a view rect");
+        let panned = ViewRect::new_with_pan(64, 36, 128, 72, 1.0, 30, -30).expect("a view rect");
+        assert_eq!(panned, centred);
+    }
+
+    #[test]
     fn a_picture_narrower_than_a_row_of_threads_is_still_whole() {
         // One row is less than two threads can usefully split, and the split must not lose it.
         check(64, 36, 256, 3, 4.0);
@@ -617,8 +680,3 @@ mod tests {
         assert!(dst.iter().all(|b| *b == 0));
     }
 }
-
-
-
-
-

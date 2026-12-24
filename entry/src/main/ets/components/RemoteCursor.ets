@@ -163,6 +163,9 @@ export struct RemoteCursor {
    */
   @Param displayMode: number = 0;
   @Param displayScale: number = 100;
+  /** Pan of the zoomed desktop in vp, the same shift the renderer applies in pixels. */
+  @Param panX: number = 0;
+  @Param panY: number = 0;
   /**
    * Whether the pointer is drawn enlarged.
    *
@@ -192,7 +195,8 @@ export struct RemoteCursor {
    * `monitor` is unused on purpose: the repaint reads the current values, it does not need the
    * before/after pair.
    */
-  @Monitor('displayMode', 'displayWidth', 'displayHeight', 'areaWidth', 'areaHeight', 'displayScale', 'visible', 'zoom')
+  @Monitor('displayMode', 'displayWidth', 'displayHeight', 'areaWidth', 'areaHeight', 'displayScale',
+    'visible', 'zoom', 'panX', 'panY')
   onGeometryChanged(monitor: IMonitor): void {
     this.repaint();
   }
@@ -292,7 +296,8 @@ export struct RemoteCursor {
     // canvas draws is in vp, and the pointer is only in the right place at the right size when the
     // two are reconciled here.
     const pxToVp = this.getUIContext().px2vp(1);
-    const desktop = desktopRect(width, height, display, this.displayMode, this.displayScale, pxToVp);
+    const desktop = desktopRect(width, height, display, this.displayMode, this.displayScale, pxToVp,
+      this.panX, this.panY);
     const scale = desktopScale(width, height, display, this.displayMode, this.displayScale, pxToVp);
     if (scale <= 0 || desktop.w <= 0 || desktop.h <= 0) {
       return;
@@ -356,4 +361,3 @@ export struct RemoteCursor {
     ctx.stroke();
   }
 }
-
