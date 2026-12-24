@@ -22,12 +22,12 @@ import {
   forgetSession,
   getLastRemoteId, translateCore, DisplaySize
 } from '../platform/RustDeskBridge';
-import { RemoteInput, noModifiers, Modifiers, desktopScale } from '../platform/RemoteInput';
+import { RemoteInput, noModifiers, Modifiers, desktopScale, desktopRect } from '../platform/RemoteInput';
 import {
   getToggleOption, toggleOption,
   getImageQuality, setImageQuality, getCustomQuality, setCustomQuality, setCustomFps,
   QUALITY_BEST, QUALITY_BALANCED, QUALITY_LOW, QUALITY_CUSTOM,
-  setDisplayMode, setDisplayScale,
+  setDisplayMode, setDisplayScale, setDisplayPan,
   DISPLAY_FIT, DISPLAY_FILL, DISPLAY_ORIGINAL, DISPLAY_CUSTOM,
   switchDisplay, refreshVideo, setCodecPreference, restartRemoteDevice, changeResolution,
   lockRemoteScreen, takeScreenshot, switchSides, sendNote, sendCtrlAltDel,
@@ -72,6 +72,14 @@ const EVENT_POLL_MS = 20;
 const SETTINGS_POLL_MS = 200;
 /** How long the chrome stays up after the last interaction before it hides itself. */
 const CHROME_IDLE_MS = 4000;
+/** Fraction of the viewport at each edge that starts an edge pan of a zoomed desktop. */
+const PAN_EDGE_BAND = 0.08;
+/** Largest pan step per pointer report, in vp. */
+const PAN_STEP_VP = 28;
+/** A minimum edge band, so the gesture still works on a very short viewport. */
+const PAN_EDGE_MIN_VP = 12;
+/** A pan this small is not worth a renderer update. */
+const PAN_EPSILON_VP = 0.01;
 /**
  * How long after the last pinch report the zoom is written down.
  *
@@ -206,7 +214,11 @@ const KEYBOARD_FOCUS_DELAY_MS = 120;
  * this build applies it to a session, so the page that opens one reads them itself.
  */
 const DEFAULT_DISPLAY_KEY = 'display-mode';
+const DEFAULT_SCALE_KEY = 'display-scale';
 const DEFAULT_POINTER_KEY = 'pointer-mode';
+const DEFAULT_QUALITY_KEY = 'image-quality';
+const DEFAULT_RESOLUTION_KEY = 'resolution';
+const DEFAULT_CODEC_KEY = 'codec';
 /**
  * The session toggles the settings tab can start a session with.
  *
@@ -214,8 +226,16 @@ const DEFAULT_POINTER_KEY = 'pointer-mode';
  * so applying a default here and changing one there cannot disagree.
  */
 const DEFAULT_TOGGLE_KEYS: string[] = [
-  'show-remote-cursor', 'zoom-cursor', 'show-quality-monitor', 'disable-audio'
+  'show-remote-cursor', 'zoom-cursor', 'show-quality-monitor', 'disable-audio',
+  'reverse-mouse-wheel', 'swap-left-right-mouse'
 ];
+
+/** Persist a session toggle as the value the next session starts from. */
+function saveSessionToggleDefault(name: string, on: boolean): void {
+  ConfigManager.getInstance().setSessionDefault(name, on ? '1' : '0').catch((e: Object) => {
+    AppLog.w(TAG, 'could not save the default %{public}s: %{public}s', name, messageOf(e));
+  });
+}
 
 /**
  * How long after a sheet is opened its predecessor's onDisappear still counts as a hand-over.
@@ -981,6 +1001,9 @@ export struct RemoteSessionPage {
 
   /** Which of the renderer's three fits is in use. See setDisplayMode. */
   @Local private displayMode: number = DISPLAY_FIT;
+  /** How far the visible window has panned over a zoomed desktop, in vp. */
+  @Local private panX: number = 0;
+  @Local private panY: number = 0;
   /** Whether the system bars are hidden. */
   @Local private fullscreen: boolean = false;
   /** The quality name in force, and the custom pair when it is the one in use. */
@@ -1256,9 +1279,24 @@ export struct RemoteSessionPage {
       if (stored.length === 0 || Number.isNaN(mode)) {
         return;
       }
-      if (mode !== DISPLAY_FIT && mode !== DISPLAY_FILL && mode !== DISPLAY_ORIGINAL) {
-        // Custom is not offered as a default: it means "the scale I last pinched", which a new
-        // session has nothing to start from.
+      if (mode !== DISPLAY_FIT && mode !== DISPLAY_FILL && mode !== DISPLAY_ORIGINAL
+        && mode !== DISPLAY_CUSTOM) {
+        return;
+      }
+      if (mode === DISPLAY_CUSTOM) {
+        // The scale is remembered alongside the custom mode; without it a custom start would
+        // mean the built-in 100%.
+        config.getSessionDefault(DEFAULT_SCALE_KEY).then((raw: string) => {
+          const scale = parseInt(raw, 10);
+          if (!Number.isNaN(scale) && scale >= SCALE_MIN && scale <= SCALE_MAX) {
+            this.customScale = scale;
+            this.zoomLivePercent = scale;
+          }
+          this.chooseDisplayMode(DISPLAY_CUSTOM);
+        }).catch((e: Object) => {
+          AppLog.w(TAG, 'could not read the default scale: %{public}s', messageOf(e));
+          this.chooseDisplayMode(DISPLAY_CUSTOM);
+        });
         return;
       }
       this.chooseDisplayMode(mode);
@@ -1270,28 +1308,103 @@ export struct RemoteSessionPage {
       if (stored.length === 0) {
         return;
       }
-      this.setPointerMode(stored === 'trackpad');
+      this.applyDefaultPointerMode(stored === 'trackpad');
     }).catch((e: Object) => {
       AppLog.w(TAG, 'could not read the default pointer mode: %{public}s', messageOf(e));
     });
 
     for (const name of DEFAULT_TOGGLE_KEYS) {
       config.getSessionDefault(name).then((stored: string) => {
-        if (stored !== '1') {
+        if (stored.length === 0) {
           return;
         }
-        // Turned on through the core's own toggle, not by writing this page's state: the slow poll
-        // reads the option back and assigns it here every half second, so a default that only
-        // changed the local value would be switched off again on the next tick.
-        if (!getToggleOption(this.sessionId, name)) {
-          toggleOption(this.sessionId, name);
-        }
-        if (name === 'show-quality-monitor') {
-          this.showQualityMonitor = true;
-        }
+        this.applyDefaultToggle(name, stored === '1');
       }).catch((e: Object) => {
         AppLog.w(TAG, 'could not read a session default: %{public}s', messageOf(e));
       });
+    }
+
+    config.getSessionDefault(DEFAULT_QUALITY_KEY).then((stored: string) => {
+      if (stored.length === 0) {
+        return;
+      }
+      if (stored === QUALITY_BEST || stored === QUALITY_BALANCED || stored === QUALITY_LOW
+        || stored === QUALITY_CUSTOM) {
+        this.imageQuality = stored;
+        setImageQuality(this.sessionId, stored);
+      }
+    }).catch((e: Object) => {
+      AppLog.w(TAG, 'could not read the quality default: %{public}s', messageOf(e));
+    });
+
+    config.getSessionDefault(DEFAULT_RESOLUTION_KEY).then((stored: string) => {
+      if (stored.length === 0) {
+        return;
+      }
+      const parts = stored.split('x');
+      const width = parseInt(parts[0], 10);
+      const height = parseInt(parts[1], 10);
+      if (!Number.isNaN(width) && !Number.isNaN(height) && width > 0 && height > 0) {
+        changeResolution(this.sessionId, this.currentDisplay, width, height);
+      }
+    }).catch((e: Object) => {
+      AppLog.w(TAG, 'could not read the resolution default: %{public}s', messageOf(e));
+    });
+
+    config.getSessionDefault(DEFAULT_CODEC_KEY).then((stored: string) => {
+      if (stored.length === 0) {
+        return;
+      }
+      this.codec = stored;
+      setCodecPreference(this.sessionId, stored);
+    }).catch((e: Object) => {
+      AppLog.w(TAG, 'could not read the codec default: %{public}s', messageOf(e));
+    });
+  }
+
+  /**
+   * Apply a stored pointer mode without writing it back.
+   *
+   * The initial read must not count as a user change, or the stored default would be re-saved
+   * every time a session opens and the settings page could never change it.
+   */
+  private applyDefaultPointerMode(trackpad: boolean): void {
+    if (this.trackpad === trackpad) {
+      return;
+    }
+    this.trackpad = trackpad;
+    if (trackpad && !this.cursorKnown && this.displayWidth > 0 && this.displayHeight > 0) {
+      this.cursorX = Math.floor(this.displayWidth / 2);
+      this.cursorY = Math.floor(this.displayHeight / 2);
+      this.cursorKnown = true;
+      this.cursorFeed.move(this.cursorX, this.cursorY);
+    }
+  }
+
+  /** Apply one stored session toggle to the core and this page's mirror of it. */
+  private applyDefaultToggle(name: string, on: boolean): void {
+    try {
+      if (name === 'reverse-mouse-wheel') {
+        if (getReverseMouseWheel(this.sessionId) !== on) {
+          setReverseMouseWheel(this.sessionId, on);
+        }
+        this.reverseWheel = on;
+        return;
+      }
+      if (getToggleOption(this.sessionId, name) !== on) {
+        toggleOption(this.sessionId, name);
+      }
+      if (name === OPTION_SHOW_REMOTE_CURSOR) {
+        this.showRemoteCursor = on;
+      } else if (name === 'zoom-cursor') {
+        this.zoomCursor = on;
+      } else if (name === 'swap-left-right-mouse') {
+        this.swapMouseButtons = on;
+      } else if (name === 'show-quality-monitor') {
+        this.showQualityMonitor = on;
+      }
+    } catch (e) {
+      AppLog.w(TAG, 'could not apply session default %{public}s: %{public}s', name, messageOf(e));
     }
   }
 
@@ -1300,6 +1413,12 @@ export struct RemoteSessionPage {
       return;
     }
     this.trackpad = mouse;
+    // The toolbar's choice is the one the next session starts with. The settings page's default
+    // row reads the same key, so the two can never disagree.
+    ConfigManager.getInstance().setSessionDefault(DEFAULT_POINTER_KEY,
+      mouse ? 'trackpad' : 'touch').catch((e: Object) => {
+      AppLog.w(TAG, 'could not save the pointer default: %{public}s', messageOf(e));
+    });
     AppLog.i(TAG, 'pointer mode -> %{public}s', mouse ? 'trackpad' : 'touchscreen');
     if (mouse && !this.cursorKnown && this.displayWidth > 0 && this.displayHeight > 0) {
       this.cursorX = Math.floor(this.displayWidth / 2);
@@ -1325,6 +1444,7 @@ export struct RemoteSessionPage {
       if (name === 'reverse-mouse-wheel') {
         setReverseMouseWheel(this.sessionId, on);
         this.reverseWheel = on;
+        saveSessionToggleDefault(name, on);
         return;
       }
       toggleOption(this.sessionId, name);
@@ -1335,6 +1455,7 @@ export struct RemoteSessionPage {
       } else if (name === 'swap-left-right-mouse') {
         this.swapMouseButtons = on;
       }
+      saveSessionToggleDefault(name, on);
     } catch (e) {
       AppLog.w(TAG, 'could not change input option %{public}s: %{public}s', name, messageOf(e));
     }
@@ -2350,8 +2471,15 @@ export struct RemoteSessionPage {
     }
   }
 
-  /** Whether the bar was asked for by hand, and so must not time out. */
-  @Local private chromePinned: boolean = true;
+  /**
+   * Whether the bar was asked for by hand, and so must not time out.
+   *
+   * Starts false: a session that opens with the toolbar up must still let it leave once the user
+   * starts working on the picture. Before this it was initialised true and nothing ever cleared
+   * it except tapping the capsule, so `tickChrome` returned early forever and the toolbar covered
+   * the bottom of the desktop for the whole session.
+   */
+  @Local private chromePinned: boolean = false;
 
   /**
    * Bring the chrome up, or take it away.
@@ -2500,6 +2628,13 @@ export struct RemoteSessionPage {
     this.customScale = percent;
     this.displayMode = DISPLAY_CUSTOM;
     this.pushDisplayScale(percent);
+    const config = ConfigManager.getInstance();
+    config.setSessionDefault(DEFAULT_DISPLAY_KEY, DISPLAY_CUSTOM.toString()).catch((e: Object) => {
+      AppLog.w(TAG, 'could not save the display default: %{public}s', messageOf(e));
+    });
+    config.setSessionDefault(DEFAULT_SCALE_KEY, percent.toString()).catch((e: Object) => {
+      AppLog.w(TAG, 'could not save the scale default: %{public}s', messageOf(e));
+    });
   }
 
   /**
@@ -2566,11 +2701,35 @@ export struct RemoteSessionPage {
    * what the official client does for the same reason.
    */
   private pushDisplayScale(percent: number): void {
+    this.resetPan();
     if (this.pushedDisplayMode !== DISPLAY_CUSTOM) {
       this.pushedDisplayMode = DISPLAY_CUSTOM;
       setDisplayMode(DISPLAY_CUSTOM);
     }
     setDisplayScale(percent);
+  }
+
+  /**
+   * The user is operating the picture instead of the chrome.
+   *
+   * The toolbar covers part of what they are aiming at, so it leaves at once (same motion as the
+   * idle timeout) and stays away until the capsule or bar asks for it again. The idle countdown
+   * alone never fired while the session was busy: `showChrome` reset it on every key press, and
+   * `chromePinned` was on from the start. Exceptions: an error message, an open keyboard, or a
+   * bar the user pinned -- all chrome the user is reading or typing into.
+   */
+  private onDesktopTouched(): void {
+    if (!this.chromeVisible || this.statusIsError || this.keyboardOpen) {
+      return;
+    }
+    if (this.activeSheet !== 'none' || this.sheetOpen || this.widePanelOpen) {
+      return;
+    }
+    // A bar the user pulled up is still just a bar over the desktop: once they go back to using
+    // the picture it should get out of the way, even though the idle timer alone would keep it.
+    this.chromePinned = false;
+    this.chromeIdleMs = 0;
+    this.setChromeVisible(false);
   }
 
   private showChrome(): void {
@@ -2599,6 +2758,90 @@ export struct RemoteSessionPage {
       }
     }
     return SCALE_MIN;
+  }
+
+  /** Centre the picture again and tell the renderer. */
+  private resetPan(): void {
+    if (this.panX === 0 && this.panY === 0) {
+      return;
+    }
+    this.panX = 0;
+    this.panY = 0;
+    setDisplayPan(0, 0);
+  }
+
+  /**
+   * Pan a zoomed desktop when the trackpad pointer reaches a viewport edge.
+   *
+   * Only custom zoom can be larger than the screen. The pointer is in desktop pixels; this maps
+   * its position through the same rectangle the renderer uses and, once it is inside the edge
+   * band, shifts the window by up to a fixed step. The pointer stays at its desktop coordinate --
+   * only the window moves -- so continued finger movement walks the view along.
+   */
+  private onTrackpadPointer(x: number, y: number): void {
+    if (this.displayMode !== DISPLAY_CUSTOM || this.displayWidth <= 0 || this.displayHeight <= 0
+      || this.surfaceW <= 0 || this.surfaceH <= 0) {
+      return;
+    }
+    const pxToVp = this.getUIContext().px2vp(1);
+    const display: DisplaySize = { width: this.displayWidth, height: this.displayHeight };
+    const rect = desktopRect(this.surfaceW, this.surfaceH, display, this.displayMode,
+      this.customScale, pxToVp, this.panX, this.panY);
+    if (rect.w <= 0 || rect.h <= 0) {
+      return;
+    }
+    const sx = rect.x + x / this.displayWidth * rect.w;
+    const sy = rect.y + y / this.displayHeight * rect.h;
+    // A band relative to the viewport, so it works on a phone and a tablet alike.
+    const bandX = Math.max(this.surfaceW * PAN_EDGE_BAND, PAN_EDGE_MIN_VP);
+    const bandY = Math.max(this.surfaceH * PAN_EDGE_BAND, PAN_EDGE_MIN_VP);
+    let dx = 0;
+    let dy = 0;
+    if (sx < bandX) {
+      dx = -PAN_STEP_VP * (1 - Math.max(sx, 0) / bandX);
+    } else if (sx > this.surfaceW - bandX) {
+      dx = PAN_STEP_VP * (1 - Math.max(this.surfaceW - sx, 0) / bandX);
+    }
+    if (sy < bandY) {
+      dy = -PAN_STEP_VP * (1 - Math.max(sy, 0) / bandY);
+    } else if (sy > this.surfaceH - bandY) {
+      dy = PAN_STEP_VP * (1 - Math.max(this.surfaceH - sy, 0) / bandY);
+    }
+    // An axis whose picture already fits has nowhere to pan; leaving dx/dy there would move the
+    // pointer overlay away from a picture the renderer keeps centred.
+    if (rect.w <= this.surfaceW) {
+      dx = 0;
+    }
+    if (rect.h <= this.surfaceH) {
+      dy = 0;
+    }
+    if (dx === 0 && dy === 0) {
+      return;
+    }
+    // The window may move by the part of the desktop outside the viewport on each side.
+    let minX = 0;
+    let maxX = 0;
+    let minY = 0;
+    let maxY = 0;
+    if (rect.w > this.surfaceW) {
+      const halfX = (this.surfaceW - rect.w) / 2;
+      minX = (this.surfaceW - rect.w) - halfX;
+      maxX = -halfX;
+    }
+    if (rect.h > this.surfaceH) {
+      const halfY = (this.surfaceH - rect.h) / 2;
+      minY = (this.surfaceH - rect.h) - halfY;
+      maxY = -halfY;
+    }
+    const nx = Math.min(Math.max(this.panX + dx, Math.min(minX, maxX)), Math.max(minX, maxX));
+    const ny = Math.min(Math.max(this.panY + dy, Math.min(minY, maxY)), Math.max(minY, maxY));
+    if (Math.abs(nx - this.panX) < PAN_EPSILON_VP && Math.abs(ny - this.panY) < PAN_EPSILON_VP) {
+      return;
+    }
+    this.panX = nx;
+    this.panY = ny;
+    // The renderer works in surface pixels; the state is in vp.
+    setDisplayPan(this.getUIContext().vp2px(nx), this.getUIContext().vp2px(ny));
   }
 
   /**
@@ -2683,6 +2926,8 @@ export struct RemoteSessionPage {
 
   /** A bar entry was pressed. */
   private onBarItem(key: string): void {
+    // The bar is in use: keep it for the idle period so it does not vanish mid-tap.
+    this.showChrome();
     if (key === 'keyboard') {
       this.toggleKeyboard();
       return;
@@ -2875,6 +3120,14 @@ export struct RemoteSessionPage {
           // The pointer the gesture itself is driving: it moves under the finger, immediately.
           this.lastLocalPointerAtMs = Date.now();
           this.cursorFeed.move(x, y);
+          // A trackpad pointer at the edge of a zoomed desktop walks the view along.
+          if (this.trackpad) {
+            this.onTrackpadPointer(x, y);
+          }
+        },
+        // A touch anywhere on the picture is using it, not asking for the toolbar: let the bar go.
+        onTouchStarted: () => {
+          this.onDesktopTouched();
         },
         pointerX: this.cursorX,
         pointerY: this.cursorY,
@@ -2891,6 +3144,8 @@ export struct RemoteSessionPage {
         // assuming the default one.
         displayMode: this.displayMode,
         displayScale: this.customScale,
+        panX: this.panX,
+        panY: this.panY,
         onAreaSize: (width: number, height: number) => {
           this.surfaceW = width;
           this.surfaceH = height;
@@ -2983,6 +3238,8 @@ export struct RemoteSessionPage {
         // The pointer is drawn at the picture's scale, so it follows the same fit.
         displayMode: this.displayMode,
         displayScale: this.customScale,
+        panX: this.panX,
+        panY: this.panY,
         zoom: this.zoomCursor,
         // The session's show-remote-cursor switch, in trackpad mode only: when the peer sends its
         // pointer separately, draw it here. In touchscreen mode the finger is the pointer, so a
@@ -3933,6 +4190,7 @@ export struct RemoteSessionPage {
       Slider({ value: this.customScale, min: this.fitScalePercent(), max: SCALE_MAX, step: 5 })
         .width('100%')
         .onChange((value: number, mode: SliderChangeMode) => {
+          this.resetPan();
           this.customScale = Math.round(value);
           this.zoomLivePercent = this.customScale;
           setDisplayScale(this.customScale);
@@ -4009,6 +4267,9 @@ export struct RemoteSessionPage {
   private chooseQuality(value: string): void {
     this.imageQuality = value;
     setImageQuality(this.sessionId, value);
+    ConfigManager.getInstance().setSessionDefault(DEFAULT_QUALITY_KEY, value).catch((e: Object) => {
+      AppLog.w(TAG, 'could not save the quality default: %{public}s', messageOf(e));
+    });
     if (value === QUALITY_CUSTOM) {
       // The dialog that follows edits the pair; the sheet stays open behind it.
       this.customQuality = getCustomQuality(this.sessionId)[0] || QUALITY_DEFAULT;
@@ -4021,6 +4282,8 @@ export struct RemoteSessionPage {
   }
 
   private chooseDisplayMode(mode: number): void {
+    // A fit change re-centres the picture; a pan from the old zoom would leave it off-centre.
+    this.resetPan();
     this.displayMode = mode;
     this.pushedDisplayMode = mode;
     if (mode === DISPLAY_CUSTOM) {
@@ -4030,6 +4293,16 @@ export struct RemoteSessionPage {
     }
     setDisplayMode(mode);
     setDisplayScale(this.customScale);
+    // Remember the fit (and the custom scale) as the next session's starting point.
+    const config = ConfigManager.getInstance();
+    config.setSessionDefault(DEFAULT_DISPLAY_KEY, mode.toString()).catch((e: Object) => {
+      AppLog.w(TAG, 'could not save the display default: %{public}s', messageOf(e));
+    });
+    if (mode === DISPLAY_CUSTOM) {
+      config.setSessionDefault(DEFAULT_SCALE_KEY, this.customScale.toString()).catch((e: Object) => {
+        AppLog.w(TAG, 'could not save the scale default: %{public}s', messageOf(e));
+      });
+    }
   }
 
   /**
@@ -4562,6 +4835,10 @@ export struct RemoteSessionPage {
    */
   private chooseResolution(size: PeerResolution): void {
     changeResolution(this.sessionId, this.currentDisplay, size.width, size.height);
+    ConfigManager.getInstance().setSessionDefault(DEFAULT_RESOLUTION_KEY,
+      size.width.toString() + 'x' + size.height.toString()).catch((e: Object) => {
+      AppLog.w(TAG, 'could not save the resolution default: %{public}s', messageOf(e));
+    });
     this.closeSheet();
     this.showChrome();
   }
@@ -5254,6 +5531,9 @@ export struct RemoteSessionPage {
   private chooseCodec(name: string): void {
     this.codec = name;
     setCodecPreference(this.sessionId, name);
+    ConfigManager.getInstance().setSessionDefault(DEFAULT_CODEC_KEY, name).catch((e: Object) => {
+      AppLog.w(TAG, 'could not save the codec default: %{public}s', messageOf(e));
+    });
     this.closeSheet();
   }
 

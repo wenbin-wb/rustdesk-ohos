@@ -133,11 +133,17 @@ export function desktopScale(surfaceWidth: number, surfaceHeight: number, displa
 }
 
 export function desktopRect(surfaceWidth: number, surfaceHeight: number, display: DisplaySize,
-                            mode: number, customScale: number, pxToVp: number = 1): DesktopRect {
+                            mode: number, customScale: number, pxToVp: number = 1,
+                            panX: number = 0, panY: number = 0): DesktopRect {
   const scale = desktopScale(surfaceWidth, surfaceHeight, display, mode, customScale, pxToVp);
   const w = display.width * scale;
   const h = display.height * scale;
-  return { x: (surfaceWidth - w) / 2, y: (surfaceHeight - h) / 2, w: w, h: h };
+  return {
+    x: (surfaceWidth - w) / 2 + panX,
+    y: (surfaceHeight - h) / 2 + panY,
+    w: w,
+    h: h
+  };
 }
 
 /**
@@ -340,4 +346,3 @@ export class RemoteInput {
     }
   }
 }
-

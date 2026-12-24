@@ -196,9 +196,37 @@ static DISPLAY_MODE: AtomicUsize = AtomicUsize::new(DisplayMode::Fit as usize);
 /// The user's scale for `DisplayMode::Custom`, as a percentage. 100 is one to one.
 static DISPLAY_SCALE_PERCENT: AtomicUsize = AtomicUsize::new(100);
 
+/// Pan of the custom-zoomed desktop in surface pixels, as signed x and y.
+///
+/// The picture is centred and this shifts the visible window over it so that a trackpad user can
+/// walk to the edge of a zoomed desktop and keep going. It is ignored outside the custom mode:
+/// the other modes are shapes fitted to the screen and have nothing to pan.
+static DISPLAY_PAN_X: AtomicUsize = AtomicUsize::new(0);
+static DISPLAY_PAN_Y: AtomicUsize = AtomicUsize::new(0);
+
+/// Shift the visible window over the zoomed desktop by this many surface pixels.
+pub fn set_display_pan(x: i32, y: i32) {
+    DISPLAY_PAN_X.store(x as isize as usize, Ordering::SeqCst);
+    DISPLAY_PAN_Y.store(y as isize as usize, Ordering::SeqCst);
+}
+
+fn display_pan() -> (i32, i32) {
+    if display_mode() != DisplayMode::Custom {
+        return (0, 0);
+    }
+    (
+        DISPLAY_PAN_X.load(Ordering::SeqCst) as isize as i32,
+        DISPLAY_PAN_Y.load(Ordering::SeqCst) as isize as i32,
+    )
+}
+
 /// Set how the desktop is fitted. Takes effect on the next frame.
 pub fn set_display_mode(mode: usize) {
     DISPLAY_MODE.store(mode.min(3), Ordering::SeqCst);
+    if display_mode() != DisplayMode::Custom {
+        DISPLAY_PAN_X.store(0, Ordering::SeqCst);
+        DISPLAY_PAN_Y.store(0, Ordering::SeqCst);
+    }
 }
 
 /// The scale, as a percentage of one to one, that the last drawn frame was converted at.
@@ -463,9 +491,10 @@ fn render_loop(session_id: uuid::Uuid, mut display: usize) {
     let mut skipped_for_size = 0usize;
     let mut drawn = 0usize;
     let mut next_display_check = std::time::Instant::now();
-    // The (mode, scale) the picture on screen was converted with. A change can be drawn from the
-    // cached frame alone, which is what makes a pinch appear at once and stay sharp.
-    let mut drawn_with: (usize, usize) = (usize::MAX, usize::MAX);
+    // The (mode, scale, pan x, pan y) the picture on screen was converted with. A change can be
+    // drawn from the cached frame alone, which is what makes a pinch or an edge pan appear at once
+    // and stay sharp.
+    let mut drawn_with: (usize, usize, (i32, i32)) = (usize::MAX, usize::MAX, (0, 0));
     // Grows while the queue stays empty; see POLL_MAX.
     let mut idle_wait: Duration = POLL_INTERVAL;
     while RENDERING.load(Ordering::SeqCst) {
@@ -486,15 +515,16 @@ fn render_loop(session_id: uuid::Uuid, mut display: usize) {
                 }
             }
         }
-        let scale_now = (
+        let view_now = (
             DISPLAY_MODE.load(Ordering::SeqCst),
             DISPLAY_SCALE_PERCENT.load(Ordering::SeqCst),
+            display_pan(),
         );
         // A new scale or fit with no new picture: convert the one that is already here. This is the
         // whole point of caching a frame -- a pinch no longer has to wait for the peer to send
         // anything, so it does not go stretched-and-blurred and then snap sharp.
-        if scale_now != drawn_with && redraw_cached() {
-            drawn_with = scale_now;
+        if view_now != drawn_with && redraw_cached() {
+            drawn_with = view_now;
             // A repaint is a picture too, and a pinch must not follow a backed-off cadence.
             idle_wait = POLL_INTERVAL;
         }
@@ -554,7 +584,11 @@ fn render_loop(session_id: uuid::Uuid, mut display: usize) {
                         DISPLAY_SCALE_PERCENT.load(Ordering::SeqCst),
                         Ordering::SeqCst,
                     );
-                    drawn_with = scale_now;
+                    // What this frame was actually stored as -- NOT the view_now read before the
+                    // draw: a pan can move while the blit is running. Recording that newer value
+                    // would lose the move and leave the picture at the previous offset. Keeping
+                    // view_now makes the next iteration see the difference and redraw from cache.
+                    drawn_with = view_now;
                 }
                 // How long one frame costs on this device. It is the ceiling on how fast the picture
                 // can follow a pinch, since every new scale is a full conversion -- so it is the
@@ -821,7 +855,8 @@ fn write_frame(acq: &Acquired, data: &[u8], width: usize, height: usize) -> Resu
     SURFACE_H.store(acq.height, Ordering::SeqCst);
     let scale = display_scale(width, height, acq.width, acq.height)
         .ok_or("the surface has no usable size")?;
-    let view = ViewRect::new(width, height, acq.width, acq.height, scale)
+    let pan = display_pan();
+    let view = ViewRect::new_with_pan(width, height, acq.width, acq.height, scale, pan.0, pan.1)
         .ok_or_else(|| {
             format!(
                 "cannot place a {}x{} picture at scale {}",
@@ -879,4 +914,3 @@ fn render_threads() -> usize {
             .unwrap_or(1)
     })
 }
-

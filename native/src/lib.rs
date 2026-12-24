@@ -710,6 +710,15 @@ pub fn video_drawn_scale_percent() -> u32 {
     surface::drawn_scale_percent().min(u32::MAX as usize) as u32
 }
 
+/// Shift the visible window over a custom-zoomed desktop by `(x, y)` surface pixels.
+///
+/// Ignored outside the custom display mode. The renderer clamps the offset to the picture's own
+/// edges and redraws the cached frame, so panning costs no network round trip.
+#[napi(js_name = "videoSetDisplayPan")]
+pub fn video_set_display_pan(x: i32, y: i32) {
+    surface::set_display_pan(x, y);
+}
+
 /// Render the session's display into the attached surface until stopped.
 ///
 /// Empty string on success. Frames are not returned to ArkTS: the render loop lives in Rust so

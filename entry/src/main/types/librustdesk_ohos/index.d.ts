@@ -129,6 +129,9 @@ export declare const videoStart: (sessionId: string, display: number) => string;
 export declare const videoSetDisplayMode: (mode: number) => void;
 /// The scale for mode 3, as a percentage. Clamped to 10..400 by the renderer.
 export declare const videoSetDisplayScale: (percent: number) => void;
+/// Shift the visible window over a custom-zoomed desktop by surface pixels (ignored outside mode
+/// 3; clamped so the picture's own edges stop the pan).
+export declare const videoSetDisplayPan: (x: number, y: number) => void;
 /// The scale the last drawn frame was converted at, as a percentage of one to one. The front end
 /// waits for this to become the scale it asked for before taking a pinch preview off.
 export declare const videoDrawnScalePercent: () => number;

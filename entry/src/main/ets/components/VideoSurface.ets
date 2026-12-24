@@ -126,6 +126,12 @@ export struct VideoSurface {
    * preview has to come off in the same update, or the fresh render would be stretched as well.
    */
   @Param displayScale: number = 100;
+  /**
+   * Pan of the zoomed desktop, in vp: the same shift `desktopRect` adds for the pointer overlay.
+   * Only meaningful in DISPLAY_CUSTOM (the renderer ignores it elsewhere).
+   */
+  @Param panX: number = 0;
+  @Param panY: number = 0;
   /** The surface's own size in vp, reported so the page can place something over it. */
   @Event onAreaSize: (width: number, height: number) => void = () => {};
   /** A pinch started; the page records the scale it started from. */
@@ -157,6 +163,8 @@ export struct VideoSurface {
    * it is one callback rather than one per mode.
    */
   @Event onPointerMoved: (x: number, y: number) => void = () => {};
+  /** A finger has landed on the desktop. The page uses this to get its toolbar out of the way. */
+  @Event onTouchStarted: () => void = () => {};
   /**
    * Bumped by the page whenever the peer has named the pointer's position.
    *
@@ -811,6 +819,9 @@ export struct VideoSurface {
       debugLog('touch: input is not allowed (view-only)');
       return;
     }
+    if (event.type === TouchType.Down) {
+      this.onTouchStarted();
+    }
     // The peer's size, read once per gesture rather than once per event: it is a synchronous N-API
     // call, and a screen does not change shape in the middle of a drag. A new gesture asks again,
     // which is what picks up a resolution change made between two of them.
@@ -866,7 +877,7 @@ export struct VideoSurface {
     }
     // The area is vp and the custom scale is stated in frame pixels -- see desktopScale.
     const rect: DesktopRect = desktopRect(width, height, size, this.displayMode, this.displayScale,
-      this.getUIContext().px2vp(1));
+      this.getUIContext().px2vp(1), this.panX, this.panY);
 
     // Which finger to read depends on the event.
     //
@@ -1194,8 +1205,6 @@ export struct VideoSurface {
     }
   }
 }
-
-
 
 
 
