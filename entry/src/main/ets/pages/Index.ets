@@ -24,6 +24,7 @@ import {
 } from '@kit.UIDesignKit';
 import { curves, CustomContentDialog, SymbolGlyphModifier } from '@kit.ArkUI';
 import { WindowInsets, windowInsets } from '../common/WindowInsets';
+import { TITLE_BAR_HEIGHT_FULL } from '../common/NavigationMetrics';
 import {
   Breakpoint, observeBreakpoint, usesSideNavigation, pagePadding, maxContentWidth, sideRailWidth
 } from '../common/Breakpoint';
@@ -1713,15 +1714,14 @@ struct Index {
    * This replaced a Column holding a title bar above a Tabs component. Two things come with the
    * container that neither of those could do:
    *
-   *   - The title is a LARGE title that collapses as the content scrolls. It is one component
-   *     throughout -- it shrinks and takes a material as it goes -- so there is no second, small
-   *     title to hand over to and nothing to keep in sync. That hand-off is what made the previous
-   *     bar look like a header that merely sat at the top.
+   *   - The title is a LARGE title that collapses as the content scrolls. The collapsed area is
+   *     also genuinely removed: the title's height lives as a spacer inside each tab's scroll (see
+   *     NavigationMetrics), not as the old component safe area outside it that kept a blank block.
    *   - The bar can carry the system's immersive material, which a hand-built Row cannot: the
    *     system renders it in a navigation title bar and nowhere else.
    *
-   * The scroll distance comes from the scroller bound below. enableComponentSafeArea is what keeps
-   * the large title and the first row of content from drawing over each other.
+   * The scroll distance comes from the scrollers bound below; the per-tab spacer keeps the first
+   * row clear of the large title at rest.
    */
   @Builder
   private buildShell() {
@@ -1732,14 +1732,6 @@ struct Index {
     .mode(NavigationMode.Stack)
     .titleMode(HdsNavigationTitleMode.FULL)
     .bindToScrollable([this.shellScroller, this.bookScroller, this.settingsScroller, this.remoteScroller])
-    // The collapse the platform provides: the title area hides while the content is scrolled up and
-    // returns when the list is back at the top.
-    //
-    // SCROLL_UP_TO, not the blend mode. Blend interpolates the title against the scroll offset on
-    // every frame, so a hand that wobbles by a few vp -- which a thumb on a phone does constantly --
-    // drags the title back in and out; that is what was read as the title "bouncing open". With
-    // SCROLL_UP_TO the state changes once per gesture direction, and hideOffset keeps the first
-    // few vp of movement from counting at all.
     .dynamicHideTitleBar({
       hideTitleArea: true,
       hideBottomBuilder: true,
@@ -1779,12 +1771,12 @@ struct Index {
         originalStyle: this.titleBarOriginalStyle(),
         scrollEffectStyle: this.titleBarScrolledStyle()
       },
-      // The official component safe area. It measures the title bar itself -- which grows with the
-      // system font scale and a long server subtitle -- and holds the content below it. The fixed
-      // inset this replaces (measured on one device at one font size) left the largest font
-      // overlapping the first card. The trade is that content no longer starts under the bar;
-      // correctness of the heading wins over letting the blur show through at rest.
-      enableComponentSafeArea: true
+      // No component safe area. It is a fixed padding OUTSIDE the scroll, so when the large title
+      // hides dynamically its space remains as an empty quarter-screen block above the list -- the
+      // exact "blank white board" report. Each tab instead starts its scroll with a Blank of the
+      // title height; it scrolls away with the content, exactly as the official dynamic-hide
+      // sample does. See common/NavigationMetrics.ets.
+      enableComponentSafeArea: false
     })
     .width('100%')
     .height('100%')
@@ -2237,6 +2229,7 @@ struct Index {
       } else {
         Scroll(this.shellScroller) {
           Column() {
+            Blank().height(TITLE_BAR_HEIGHT_FULL).width('100%')
             SettingsTab({
               userProfile: this.userProfile,
               serverLabel: this.serverLabelValue(),
@@ -2268,6 +2261,7 @@ struct Index {
         .width('100%')
         .layoutWeight(1)
         .align(Alignment.Top)
+        .clip(false)
         .scrollBar(BarState.Off)
       }
     }

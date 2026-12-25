@@ -48,6 +48,7 @@
     { "name": "status_ready", "value": "Ready" },
 
     { "name": "home_connect_title", "value": "Control remote device" },
+    { "name": "home_connect_hint", "value": "Enter the other device's ID to connect and control it" },
     { "name": "home_id_placeholder", "value": "Enter remote device ID" },
     { "name": "home_connect", "value": "Connect" },
     { "name": "home_refresh", "value": "Refresh" },
@@ -148,6 +149,7 @@
     { "name": "ab_remove_done", "value": "Removed" },
     { "name": "ab_remove_failed", "value": "Could not remove" },
     { "name": "peer_actions", "value": "More actions" },
+    { "name": "peer_action_sheet_title", "value": "Device actions" },
     { "name": "peer_remove", "value": "Remove" },
     { "name": "peer_rename", "value": "Rename" },
     { "name": "peer_rename_hint", "value": "Enter a new name" },
