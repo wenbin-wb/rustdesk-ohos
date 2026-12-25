@@ -2812,15 +2812,18 @@ export struct RemoteSessionPage {
     const bandY = Math.max(this.surfaceH * PAN_EDGE_BAND, PAN_EDGE_MIN_VP);
     let dx = 0;
     let dy = 0;
+    // A positive pan moves the picture right/down, showing more of its left/top (see
+    // ViewRect::new_with_pan in blit.rs: src_x decreases). So a pointer at the left edge needs a
+    // positive pan to bring the hidden left part in, and one at the right edge a negative pan.
     if (sx < bandX) {
-      dx = -PAN_STEP_VP * (1 - Math.max(sx, 0) / bandX);
+      dx = PAN_STEP_VP * (1 - Math.max(sx, 0) / bandX);
     } else if (sx > this.surfaceW - bandX) {
-      dx = PAN_STEP_VP * (1 - Math.max(this.surfaceW - sx, 0) / bandX);
+      dx = -PAN_STEP_VP * (1 - Math.max(this.surfaceW - sx, 0) / bandX);
     }
     if (sy < bandY) {
-      dy = -PAN_STEP_VP * (1 - Math.max(sy, 0) / bandY);
+      dy = PAN_STEP_VP * (1 - Math.max(sy, 0) / bandY);
     } else if (sy > this.surfaceH - bandY) {
-      dy = PAN_STEP_VP * (1 - Math.max(this.surfaceH - sy, 0) / bandY);
+      dy = -PAN_STEP_VP * (1 - Math.max(this.surfaceH - sy, 0) / bandY);
     }
     // An axis whose picture already fits has nowhere to pan; leaving dx/dy there would move the
     // pointer overlay away from a picture the renderer keeps centred.
