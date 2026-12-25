@@ -987,12 +987,11 @@ export struct VideoSurface {
 
     // Two fingers: a pinch or a slide, and in mouse mode also the right button.
     //
-    // The pinch and the pan are already running in parallel, so anything that reaches here with
-    // two down has not been recognised as either yet, and treating it as a single-finger gesture
-    // would click in the middle of a pinch. What is left is a tap -- both fingers down and up
-    // without travelling -- and the official client reserves that for the right button in this
-    // mode, which is where a trackpad puts it. In touch mode there is no such gesture: a hold is
-    // the right button there, and it is handled below.
+    // The pinch recogniser runs in parallel, so anything that reaches here with two down has not
+    // been claimed as a pinch yet. Two fingers that travel together are a scroll; two that go down
+    // and up without travelling are the right button in trackpad mode (a hold is the right button
+    // in touch mode, handled below). Both need this branch to see the whole sequence: without it
+    // the trackpad's single-finger path turned the second finger into a left click.
     // twoHeld is part of the condition, not just fingersDown >= 2, because the fingers do not
     // leave together: the count goes two, then one, then zero. Without it the remaining finger
     // fell through to the trackpad and its release became a LEFT click -- so a two-finger tap,
@@ -1006,10 +1005,24 @@ export struct VideoSurface {
         this.twoDownAtMs = Date.now();
         this.twoDownX = x;
         this.twoDownY = y;
+        this.lastX = x;
+        this.lastY = y;
+        this.scrollRemainderPx = 0;
+        this.scrollRemainderX = 0;
+        input.releaseAll(this.modifiers);
       } else if (event.type === TouchType.Move) {
         if (Math.abs(x - this.twoDownX) > TAP_SLOP_VP || Math.abs(y - this.twoDownY) > TAP_SLOP_VP) {
           this.twoMoved = true;
         }
+        // Two fingers moving together are a scroll. This branch used to absorb every two-finger
+        // event just to tell a tap from a drag for the right button, so the scroll documented for
+        // this gesture never ran: in trackpad mode one finger moves the pointer and two fingers
+        // did nothing at all. Scrolling is a trackpad's second finger, not its first.
+        if (this.twoMoved && fingersDown >= 2) {
+          this.accumulateScroll(input, this.lastX - x, this.lastY - y);
+        }
+        this.lastX = x;
+        this.lastY = y;
       } else if (event.type === TouchType.Up && fingersDown === 0) {
         // The last finger has lifted, and only now is the gesture complete.
         if (!this.twoMoved && this.trackpad &&
@@ -1205,7 +1218,5 @@ export struct VideoSurface {
     }
   }
 }
-
-
 
 
