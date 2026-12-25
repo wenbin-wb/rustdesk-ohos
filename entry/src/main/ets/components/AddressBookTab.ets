@@ -6,7 +6,7 @@
 import { AppLog } from '../common/AppLog';
 import { AccessibilitySelectedType, Chip, ChipGroup, ChipSize,
   CustomContentDialog, SymbolGlyphModifier, promptAction } from '@kit.ArkUI';
-import { HdsListItem, HdsSwipeActionOptions, SwipeIconConfigurations } from '@kit.UIDesignKit';
+import { PeerActionSheet } from './PeerActionSheet';
 import {
   loadAddressBook, loadFavouritePeerIds, loadStoredPeers, queryOnlines,
   removePeer, storeFavouritePeerIds, forgetPeerPassword,
@@ -23,6 +23,7 @@ import { bookDisplayName } from '../common/BookNames';
 import { formatId, idKey } from '../common/PeerId';
 import { onAppLifecycleChange } from '../common/AppLifecycle';
 import { ClipboardBridge } from '../platform/ClipboardBridge';
+import { TITLE_BAR_HEIGHT_FULL, SWIPE_ACTION_WIDTH } from '../common/NavigationMetrics';
 
 const DOMAIN = 0x0000;
 const EVENT_OWNER = 'address-book';
@@ -198,6 +199,11 @@ export struct AddressBookTab {
    * recent list uses for online presence.
    */
   @Local private favouriteRevision: number = 0;
+  /** The device whose action sheet is open; null when none. */
+  private peerSheet: PeerRow | null = null;
+  @Local private peerSheetOpen: boolean = false;
+  /** Run after the sheet has actually gone (opening a dialog while it is still animating is racy). */
+  private pendingPeerAction: (() => void) | null = null;
   @Local private recent: PeerRow[] = [];
   /**
    * Which list is showing.
@@ -660,6 +666,11 @@ export struct AddressBookTab {
     // which is what the bar's transparency and its blur are there to show -- and it needs no
     // scroll bookkeeping, because the platform is already doing the scrolling.
     List({ scroller: this.bookScroller }) {
+      // See common/NavigationMetrics: this is the large title's space, inside the scroll so it
+      // leaves with the title instead of becoming a blank band above the list.
+      ListItem() {
+        Row().height(TITLE_BAR_HEIGHT_FULL).width('100%')
+      }
       ListItem() {
         Column({ space: $r('app.float.space_md') }) {
           this.buildSearchField()
@@ -704,19 +715,13 @@ export struct AddressBookTab {
           // while hvigor compiled it. One order is accepted by both tools; this is it.
           ListItemGroup({ header: this.buildGroupHeader(group.name), space: ROW_GAP }) {
             ForEach(group.peers, (peer: PeerRow) => {
-              // The platform's list item, with the row's own content handed to it.
-              //
-              // `customItemBuilder` keeps every part of the card as it was -- the tag dots, the
-              // password mark, the presence dot -- and `swipeActionOptions` replaces the hand-built
-              // Row of coloured Text that used to sit behind it. What comes with the platform
-              // version is the reveal curve, the drag tracking, the sizing of each action against
-              // the row, and the accessibility the hand-built one never had.
-              HdsListItem({
-                customItemBuilder: () => {
-                  this.buildRow(peer)
-                },
-                swipeActionOptions: this.swipeActions(peer)
-              })
+              // The platform's own swipe area, but with written labels. HDS's icon-only swipe
+              // actions were impossible to tell apart at a glance (doc vs doc_text read as two
+              // blank squares); a text + symbol button says what it does without guessing.
+              ListItem() {
+                this.buildRow(peer)
+              }
+              .swipeAction({ end: this.buildSwipeActions(peer) })
             }, (peer: PeerRow) => peer.id + ':' + this.favouriteRevision)
           }
           .backgroundColor(Color.Transparent)
@@ -729,6 +734,8 @@ export struct AddressBookTab {
     .width('100%')
     .height('100%')
     .scrollBar(BarState.Off)
+    // Draw rows under the transparent title bar; the first item is the title's own blank.
+    .clip(false)
     // The cards carry their own background, so the list must not paint over the gaps between
     // them -- a list background here is what turned the spacing invisible.
     .backgroundColor(Color.Transparent)
@@ -737,6 +744,20 @@ export struct AddressBookTab {
     // material has content to blur -- which is the whole point of a floating bar. Insetting the
     // container instead left the bar sitting over empty background, where it read as a solid band.
     .contentEndOffset(this.contentBottomInset)
+    .bindSheet(this.peerSheetOpen, this.buildPeerActionSheet(), {
+      height: SheetSize.FIT_CONTENT,
+      dragBar: true,
+      preferType: SheetType.POPUP,
+      showClose: true,
+      onDisappear: () => {
+        this.peerSheetOpen = false;
+        const action = this.pendingPeerAction;
+        this.pendingPeerAction = null;
+        if (action !== null) {
+          action();
+        }
+      }
+    })
   }
 
   /**
@@ -1141,35 +1162,49 @@ export struct AddressBookTab {
 
 
   /**
-   * The actions revealed by sliding a row.
+   * The two actions revealed by sliding a row: rename and remove.
    *
-   * The platform's swipe configuration rather than a Row of coloured Text behind the card: it
-   * sizes each action to the row, animates the reveal, and reports each one as a button to a
-   * screen reader. The two actions are the same two the hand-built version offered.
+   * The previous HDS swipe actions were symbols only (doc / doc_text); in use they were two
+   * monochrome squares with no way to tell which was which. Written labels make both actions
+   * readable before tapping, and the destructive one is red.
    */
-  private swipeActions(peer: PeerRow): HdsSwipeActionOptions {
-    const rename: SwipeIconConfigurations = {
-      // Both actions carry a word and a symbol rather than a coloured text label. `doc` for the
-      // alias, `doc_text` for the note -- the two symbols this project already uses elsewhere and
-      // that are certain to exist on the device, which `character_cursor_ibeam` was not.
-      icon: new SymbolGlyphModifier($r('sys.symbol.doc'))
-        .fontColor([$r('app.color.on_brand')]),
-      backgroundColor: $r('app.color.brand'),
-      iconOptions: { accessibilityText: $r('app.string.address_book_rename') },
-      onAction: () => {
-        this.openRename(peer);
-      }
-    };
-    const note: SwipeIconConfigurations = {
-      icon: new SymbolGlyphModifier($r('sys.symbol.doc_text'))
-        .fontColor([$r('app.color.on_brand')]),
-      backgroundColor: $r('app.color.text_secondary'),
-      iconOptions: { accessibilityText: $r('app.string.address_book_note') },
-      onAction: () => {
-        this.openNote(peer);
-      }
-    };
-    return { icons: [rename, note] };
+  @Builder
+  private buildSwipeActions(peer: PeerRow) {
+    Row({ space: $r('app.float.space_sm') }) {
+      this.buildSwipeButton($r('app.string.address_book_rename'), $r('sys.symbol.square_and_pencil'),
+        $r('app.color.brand'), () => {
+          this.openRename(peer);
+        })
+      this.buildSwipeButton($r('app.string.peer_remove'), $r('sys.symbol.xmark'),
+        $r('app.color.danger'), () => {
+          this.confirmRemove(peer);
+        })
+    }
+    .height('100%')
+    .padding({ left: $r('app.float.space_sm') })
+  }
+
+  @Builder
+  private buildSwipeButton(label: Resource, icon: Resource, color: Resource,
+                           action: () => void) {
+    Column({ space: $r('app.float.space_xxs') }) {
+      SymbolGlyph(icon)
+        .fontSize($r('app.float.font_body'))
+        .fontColor([$r('app.color.on_brand')])
+      Text(label)
+        .fontSize($r('app.float.font_caption'))
+        .fontColor($r('app.color.on_brand'))
+        .maxLines(1)
+    }
+    .width(SWIPE_ACTION_WIDTH)
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor(color)
+    .borderRadius($r('app.float.radius_control'))
+    .accessibilityText(label)
+    .onClick(() => {
+      action();
+    })
   }
 
   @Builder
@@ -1222,9 +1257,90 @@ export struct AddressBookTab {
       // separate Texts otherwise, and a reader would stop between each of them.
       a11yText: this.peerA11y(peer),
       onConnect: () => {
-        this.onConnect(peer.id);
+        this.openPeerSheet(peer);
       }
     })
+  }
+
+  /**
+   * Show the device's action sheet instead of connecting on the first tap.
+   *
+   * A row tap used to dial the peer immediately. A finger that landed a row too high, or a glance
+   * at the id, could start a session; this is the second level the list needs. Connect, file
+   * transfer and the management actions all live on the sheet with the device's name in front.
+   */
+  private openPeerSheet(peer: PeerRow): void {
+    this.peerSheet = peer;
+    this.peerSheetOpen = true;
+  }
+
+  /** Close the sheet, then run the action once it is gone (dialogs and sheets cannot overlap). */
+  private dismissPeerSheetThen(action: () => void): void {
+    this.pendingPeerAction = action;
+    this.peerSheetOpen = false;
+  }
+
+  @Builder
+  private buildPeerActionSheet() {
+    if (this.peerSheet !== null) {
+      PeerActionSheet({
+        title: this.peerSheet.title,
+        subtitle: this.peerSheet.hostname.length > 0 && this.peerSheet.hostname !== this.peerSheet.title
+          ? this.peerSheet.hostname : '',
+        idText: formatId(this.peerSheet.id),
+        platform: this.peerSheet.platform,
+        online: presence().isOnline(this.peerSheet.id),
+        showPresence: true,
+        hasPassword: this.peerSheet.hasPassword,
+        onConnect: () => {
+          this.dismissPeerSheetThen(() => {
+            if (this.peerSheet !== null) {
+              this.onConnect(this.peerSheet.id);
+            }
+          });
+        },
+        onFileTransfer: () => {
+          this.dismissPeerSheetThen(() => {
+            if (this.peerSheet !== null) {
+              this.onFileTransfer(this.peerSheet.id);
+            }
+          });
+        },
+        onRename: () => {
+          this.dismissPeerSheetThen(() => {
+            if (this.peerSheet !== null) {
+              this.openRename(this.peerSheet);
+            }
+          });
+        },
+        onNote: () => {
+          this.dismissPeerSheetThen(() => {
+            if (this.peerSheet !== null) {
+              this.openNote(this.peerSheet);
+            }
+          });
+        },
+        onCopyId: () => {
+          if (this.peerSheet !== null) {
+            this.copyPeerId(this.peerSheet.id);
+          }
+        },
+        onForgetPassword: () => {
+          this.dismissPeerSheetThen(() => {
+            if (this.peerSheet !== null) {
+              this.forgetPassword(this.peerSheet);
+            }
+          });
+        },
+        onRemove: () => {
+          this.dismissPeerSheetThen(() => {
+            if (this.peerSheet !== null) {
+              this.confirmRemove(this.peerSheet);
+            }
+          });
+        }
+      })
+    }
   }
 
   /**

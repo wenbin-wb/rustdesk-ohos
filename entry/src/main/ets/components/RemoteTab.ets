@@ -14,6 +14,7 @@
 
 import { AppLog } from '../common/AppLog';
 import { PeerCard } from './PeerCard';
+import { PeerActionSheet } from './PeerActionSheet';
 import { ChipGroup, ChipGroupItemOptions, CustomContentDialog, promptAction } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { scanBarcode, scanCore } from '@kit.ScanKit';
@@ -32,6 +33,7 @@ import { presence } from '../common/Presence';
 import { messageOf } from '../common/errors';
 import { onAppLifecycleChange } from '../common/AppLifecycle';
 import { ClipboardBridge } from '../platform/ClipboardBridge';
+import { TITLE_BAR_HEIGHT_FULL, SWIPE_ACTION_WIDTH } from '../common/NavigationMetrics';
 
 const DOMAIN = 0x0000;
 const TAG = 'RustDeskRemote';
@@ -71,6 +73,18 @@ interface RecentSection {
   /** Empty for the single section a one-day list has. */
   title: ResourceStr;
   devices: StoredPeer[];
+}
+
+/** The fields the shared device action sheet needs, from either a recent entry or a LAN peer. */
+interface RemotePeerSheetTarget {
+  id: string;
+  title: string;
+  subtitle: string;
+  platform: string;
+  online: boolean;
+  showPresence: boolean;
+  hasPassword: boolean;
+  showManagement: boolean;
 }
 
 /** The presence answer the core queues, as `callback_query_onlines`. */
@@ -124,6 +138,10 @@ export struct RemoteTab {
   private connecting: boolean = false;
   @Local private subTab: number = 0;
   @Local private recentDevices: StoredPeer[] = [];
+  /** The device whose action sheet is open, and whether it is showing. */
+  private peerSheet: RemotePeerSheetTarget | null = null;
+  @Local private peerSheetOpen: boolean = false;
+  private pendingPeerAction: (() => void) | null = null;
 
   /**
    * The account's address book, read alongside the recent list.
@@ -722,6 +740,11 @@ export struct RemoteTab {
     // consistent by hand.
 
     List({ space: LIST_GAP, scroller: this.scroller }) {
+      // The large title is drawn over the list. This blank keeps the first card below it at rest
+      // and scrolls away with the first swipe, so hiding the title does not leave its space behind.
+      ListItem() {
+        Row().height(TITLE_BAR_HEIGHT_FULL).width('100%')
+      }
 
       // How to use the page, once, above the field it talks about.
       if (this.hintVisible) {
@@ -739,12 +762,28 @@ export struct RemoteTab {
         this.buildConnectCard()
       }
 
-      this.buildPeersCard()
+      this.buildPeerListItems()
     }
     .width('100%')
     .scrollBar(BarState.Off)
+    // Let rows draw under the transparent title bar, as the official dynamic-hide sample does.
+    .clip(false)
     // Room for the floating tab bar below, inside the list so the cards keep scrolling under it.
     .contentEndOffset(this.contentBottomInset)
+    .bindSheet(this.peerSheetOpen, this.buildPeerActionSheet(), {
+      height: SheetSize.FIT_CONTENT,
+      dragBar: true,
+      preferType: SheetType.POPUP,
+      showClose: true,
+      onDisappear: () => {
+        this.peerSheetOpen = false;
+        const action = this.pendingPeerAction;
+        this.pendingPeerAction = null;
+        if (action !== null) {
+          action();
+        }
+      }
+    })
   }
 
   /**
@@ -821,25 +860,19 @@ export struct RemoteTab {
    */
   @Builder
   private connectHeader() {
-    Row() {
+    Column({ space: $r('app.float.space_xxs') }) {
       Text($r('app.string.home_connect_title'))
+        .fontSize($r('app.float.font_subtitle'))
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.text_title'))
+        .width('100%')
+      Text($r('app.string.home_connect_hint'))
         .fontSize($r('app.float.font_caption'))
         .fontColor($r('app.color.text_secondary'))
-        .layoutWeight(1)
-      Text($r('app.string.home_file_transfer'))
-        .fontSize($r('app.float.font_caption'))
-        .fontColor(this.remoteIdInput.length > 0
-          ? $r('app.color.brand_text') : $r('app.color.text_hint'))
-        .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_xs'),
-          top: $r('app.float.space_xs'), bottom: $r('app.float.space_xs') })
-        .onClick(() => {
-          if (this.remoteIdInput.length > 0) {
-            this.onFileTransfer(this.remoteIdInput);
-          }
-        })
+        .width('100%')
     }
     .width('100%')
-    .alignItems(VerticalAlign.Center)
+    .alignItems(HorizontalAlign.Start)
     .padding({ left: $r('app.float.space_xs'), right: $r('app.float.space_xs'),
       top: $r('app.float.space_sm'), bottom: $r('app.float.space_xs') })
   }
@@ -848,82 +881,120 @@ export struct RemoteTab {
   @Builder
   private buildConnectCard() {
     Column({ space: $r('app.float.space_md') }) {
-        // The raw digits are kept in state and formatting is applied only for display of the
-        // local id and at submission. Reformatting on every keystroke -- which is what putting
-        // formatId() in onChange did -- rewrites the field the user is typing into, moves the
-        // caret to the end, and can disagree with the numeric input filter about the contents.
-        // A dropped or transposed digit here means connecting to a different machine.
-        //
-        // The scan button sits inside the field's trailing corner: it fills the same number, so
-        // making the user type nine digits off another screen is the slowest way to do it.
-        Row({ space: $r('app.float.space_sm') }) {
-          TextInput({ placeholder: $r('app.string.home_id_placeholder'), text: this.remoteIdInput })
-            .type(InputType.Number)
-            .layoutWeight(1)
-            .height($r('app.float.field_height'))
-            .fontSize($r('app.float.font_body'))
-            .borderRadius($r('app.float.radius_control'))
-            .backgroundColor($r('app.color.bg_subtle'))
-            .placeholderColor($r('app.color.text_hint'))
-            .accessibilityText($r('app.string.home_id_placeholder'))
-            .onChange((value: string) => {
-              this.remoteIdInput = value.replace(/\s+/g, '');
-            })
-            .onSubmit(() => {
-              this.submit();
-            })
-          Button() {
-            SymbolGlyph($r('sys.symbol.camera'))
-              .fontSize($r('app.float.font_display'))
-              .fontColor([$r('app.color.brand_text')])
-          }
-          .width($r('app.float.field_height'))
+      // The raw digits are kept in state and formatting is applied only for display of the
+      // local id and at submission. Reformatting on every keystroke -- which is what putting
+      // formatId() in onChange did -- rewrites the field the user is typing into, moves the
+      // caret to the end, and can disagree with the numeric input filter about the contents.
+      // A dropped or transposed digit here means connecting to a different machine.
+      //
+      // The field and the scan control share one surface. Two separate grey boxes read as two
+      // unrelated fields; one hairline container reads as "type or scan" for the same value.
+      Row() {
+        TextInput({ placeholder: $r('app.string.home_id_placeholder'), text: this.remoteIdInput })
+          .type(InputType.Number)
+          .layoutWeight(1)
           .height($r('app.float.field_height'))
-          .backgroundColor($r('app.color.bg_subtle'))
-          .borderRadius($r('app.float.radius_control'))
-          .accessibilityText($r('app.string.home_scan'))
-          .onClick(() => {
-            this.scanId();
-          })
-        }
-        .width('100%')
-
-        // The primary action. File transfer is a small link beside this section's heading and an
-        // entry in every device menu: it does not deserve a second full-width button here.
-        Button($r('app.string.home_connect'))
-          .width('100%')
-          .height($r('app.float.control_height'))
           .fontSize($r('app.float.font_body'))
-          .fontWeight(FontWeight.Medium)
-          // Grey while there is nothing to connect to, brand when there is. The framework's own
-          // disabled treatment only faded the blue, which still read as a live primary button.
-          .backgroundColor(this.remoteIdInput.length > 0
-            ? $r('app.color.brand') : $r('app.color.bg_subtle'))
-          .fontColor(this.remoteIdInput.length > 0
-            ? $r('app.color.on_brand') : $r('app.color.text_hint'))
-          .borderRadius($r('app.float.radius_control'))
-          .enabled(this.remoteIdInput.length > 0)
-          .onClick(() => {
+          .backgroundColor(Color.Transparent)
+          .placeholderColor($r('app.color.text_hint'))
+          .accessibilityText($r('app.string.home_id_placeholder'))
+          .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_xs') })
+          .onChange((value: string) => {
+            this.remoteIdInput = value.replace(/\s+/g, '');
+          })
+          .onSubmit(() => {
             this.submit();
           })
-
-        if (this.statusShown) {
-          Row() {
-            Text(this.connectionStatus)
-              .fontSize($r('app.float.font_caption'))
-              .fontColor($r('app.color.text_secondary'))
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-          }
-          .width('100%')
-          .accessibilityGroup(true)
-          .padding({
-            left: $r('app.float.space_md'), right: $r('app.float.space_md'),
-            top: $r('app.float.space_sm'), bottom: $r('app.float.space_sm')
-          })
-          .backgroundColor($r('app.color.bg_subtle'))
-          .borderRadius($r('app.float.radius_control'))
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          SymbolGlyph($r('sys.symbol.camera'))
+            .fontSize($r('app.float.font_display'))
+            .fontColor([$r('app.color.brand_text')])
         }
+        .width($r('app.float.field_height'))
+        .height($r('app.float.field_height'))
+        .backgroundColor(Color.Transparent)
+        .accessibilityText($r('app.string.home_scan'))
+        .onClick(() => {
+          this.scanId();
+        })
+      }
+      .width('100%')
+      .height($r('app.float.field_height'))
+      .backgroundColor($r('app.color.bg_subtle'))
+      .borderRadius($r('app.float.radius_control'))
+      .border({ width: 1, color: $r('app.color.border_subtle') })
+      .clip(true)
+
+      // One primary and one secondary action in a single row. File transfer used to be a small
+      // text link beside the section heading, which was easy to miss and not aligned with any
+      // control; here it reads as the second way to use this device.
+      Row({ space: $r('app.float.space_sm') }) {
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Row({ space: $r('app.float.space_xs') }) {
+            SymbolGlyph($r('sys.symbol.link'))
+              .fontSize($r('app.float.font_body'))
+              .fontColor([this.remoteIdInput.length > 0
+                ? $r('app.color.on_brand') : $r('app.color.text_hint')])
+            Text($r('app.string.home_connect'))
+              .fontSize($r('app.float.font_body'))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.remoteIdInput.length > 0
+                ? $r('app.color.on_brand') : $r('app.color.text_hint'))
+          }
+        }
+        .layoutWeight(1)
+        .height($r('app.float.control_height'))
+        .backgroundColor(this.remoteIdInput.length > 0
+          ? $r('app.color.brand') : $r('app.color.bg_subtle'))
+        .borderRadius($r('app.float.radius_control'))
+        .enabled(this.remoteIdInput.length > 0)
+        .onClick(() => {
+          this.submit();
+        })
+
+        Button({ type: ButtonType.Normal, stateEffect: true }) {
+          Row({ space: $r('app.float.space_xs') }) {
+            SymbolGlyph($r('sys.symbol.folder'))
+              .fontSize($r('app.float.font_body'))
+              .fontColor([this.remoteIdInput.length > 0
+                ? $r('app.color.brand_text') : $r('app.color.text_hint')])
+            Text($r('app.string.home_file_transfer'))
+              .fontSize($r('app.float.font_body'))
+              .fontColor(this.remoteIdInput.length > 0
+                ? $r('app.color.brand_text') : $r('app.color.text_hint'))
+          }
+        }
+        .height($r('app.float.control_height'))
+        .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
+        .backgroundColor($r('app.color.bg_subtle'))
+        .borderRadius($r('app.float.radius_control'))
+        .enabled(this.remoteIdInput.length > 0)
+        .onClick(() => {
+          if (this.remoteIdInput.length > 0) {
+            this.onFileTransfer(this.remoteIdInput);
+          }
+        })
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      if (this.statusShown) {
+        Row() {
+          Text(this.connectionStatus)
+            .fontSize($r('app.float.font_caption'))
+            .fontColor($r('app.color.text_secondary'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .width('100%')
+        .accessibilityGroup(true)
+        .padding({
+          left: $r('app.float.space_md'), right: $r('app.float.space_md'),
+          top: $r('app.float.space_sm'), bottom: $r('app.float.space_sm')
+        })
+        .backgroundColor($r('app.color.bg_subtle'))
+        .borderRadius($r('app.float.radius_control'))
+      }
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
@@ -932,12 +1003,16 @@ export struct RemoteTab {
     .borderRadius($r('app.float.radius_card'))
   }
 
+  /**
+   * The filters and the list rows.
+   *
+   * Rows are top-level ListItems now: ArkUI's swipeAction only works on a ListItem that is a direct
+   * child of the List. The old Column wrapper made this list structurally different from the
+   * address book and was why the recent list could not be swiped.
+   */
   @Builder
-  private buildPeersCard() {
-    Column({ space: $r('app.float.space_md') }) {
-      // Two choices that filter one list, which is what ChipGroup is for. It replaced a pair of
-      // Text nodes with hand-set weight and colour, so the selection is now drawn by the
-      // component that owns the style -- including its pressed and focus states.
+  private buildPeerListItems() {
+    ListItem() {
       Row({ space: $r('app.float.space_sm') }) {
         ChipGroup({
           items: this.peerSubTabs(),
@@ -950,9 +1025,6 @@ export struct RemoteTab {
         })
           .layoutWeight(1)
 
-        // Clearing the history is the one thing this list can be cleaned of, and it had no way to do
-        // it: the store could already do it, nothing called it. Only offered when there is something
-        // to clear, and only on the list it clears.
         if (this.subTab === 0 && this.recentDevices.length > 0) {
           Text($r('app.string.peers_recent_clear'))
             .fontSize($r('app.float.font_caption'))
@@ -971,22 +1043,22 @@ export struct RemoteTab {
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
+    }
 
-      if (this.subTab === 0) {
-        if (!this.peersLoaded) {
+    if (this.subTab === 0) {
+      if (!this.peersLoaded) {
+        ListItem() {
           this.buildLoadingRow()
-        } else if (this.recentDevices.length === 0) {
+        }
+      } else if (this.recentDevices.length === 0) {
+        ListItem() {
           this.buildEmptyState($r('sys.symbol.clock'), $r('app.string.peers_recent_empty'),
             $r('app.string.peers_recent_empty_hint'), $r('app.media.ill_empty_connect'))
-        } else {
-          // Grouped by when each device was last used, with the presence in the row key.
-          //
-          // ForEach reuses an item whose key it has seen before, without re-running the item
-          // builder -- so a row built while the device was offline kept its grey dot forever, even
-          // after the presence answer (measured: the answer does arrive; the row just is not rebuilt).
-          // Folding the online flag into the key is what makes the row rebuild when it flips.
-          ForEach(this.recentSections(), (section: RecentSection) => {
-            if (section.title !== '') {
+        }
+      } else {
+        ForEach(this.recentSections(), (section: RecentSection) => {
+          if (section.title !== '') {
+            ListItem() {
               Text(section.title)
                 .fontSize($r('app.float.font_caption'))
                 .fontColor($r('app.color.text_secondary'))
@@ -996,29 +1068,30 @@ export struct RemoteTab {
                   bottom: $r('app.float.space_xs')
                 })
             }
-            ForEach(section.devices, (device: StoredPeer) => {
+          }
+          ForEach(section.devices, (device: StoredPeer) => {
+            ListItem() {
               this.buildPeerRow(device)
-            }, (device: StoredPeer) => device.id
-              + (presence().isOnline(idKey(device.id)) ? ':on' : ':off')
-              + ':' + presence().revision.toString())
-          }, (section: RecentSection) => section.key
-            + ':' + section.devices.length.toString()
+            }
+            .swipeAction({ end: this.buildPeerSwipeActions(device) })
+          }, (device: StoredPeer) => device.id
+            + (presence().isOnline(idKey(device.id)) ? ':on' : ':off')
             + ':' + presence().revision.toString())
-        }
-      } else {
-        // The LAN list belongs to the core, which discovers peers continuously; this only
-        // re-reads what it has found, so an empty list means nothing has been heard yet rather
-        // than that a scan is pending.
-        if (this.lanPeers.length === 0) {
-          this.buildLanEmptyState()
-        } else {
-          ForEach(this.lanPeers, (peer: LanPeer) => {
-            this.buildLanPeerRow(peer)
-          }, (peer: LanPeer) => peer.id)
-        }
+        }, (section: RecentSection) => section.key
+          + ':' + section.devices.length.toString()
+          + ':' + presence().revision.toString())
       }
+    } else if (this.lanPeers.length === 0) {
+      ListItem() {
+        this.buildLanEmptyState()
+      }
+    } else {
+      ForEach(this.lanPeers, (peer: LanPeer) => {
+        ListItem() {
+          this.buildLanPeerRow(peer)
+        }
+      }, (peer: LanPeer) => peer.id)
     }
-    .width('100%')
   }
 
   /**
@@ -1050,10 +1123,147 @@ export struct RemoteTab {
       hasPassword: this.hasPassword(idKey(device.id)),
       menuItems: this.peerMenu(idKey(device.id)),
       onConnect: () => {
-        this.remoteIdInput = idKey(device.id);
-        this.onConnect(idKey(device.id));
+        this.openPeerSheetForDevice(device);
       }
     })
+  }
+
+  /** The two swipe actions: rename and remove, with visible labels like the address book. */
+  @Builder
+  private buildPeerSwipeActions(device: StoredPeer) {
+    Row({ space: $r('app.float.space_sm') }) {
+      this.buildSwipeButton($r('app.string.peer_rename'), $r('sys.symbol.square_and_pencil'),
+        $r('app.color.brand'), () => {
+          this.onRename(idKey(device.id));
+        })
+      this.buildSwipeButton($r('app.string.peer_remove'), $r('sys.symbol.xmark'),
+        $r('app.color.danger'), () => {
+          this.confirmRemove(idKey(device.id));
+        })
+    }
+    .height('100%')
+    .padding({ left: $r('app.float.space_sm') })
+  }
+
+  @Builder
+  private buildSwipeButton(label: Resource, icon: Resource, color: Resource,
+                           action: () => void) {
+    Column({ space: $r('app.float.space_xxs') }) {
+      SymbolGlyph(icon)
+        .fontSize($r('app.float.font_body'))
+        .fontColor([$r('app.color.on_brand')])
+      Text(label)
+        .fontSize($r('app.float.font_caption'))
+        .fontColor($r('app.color.on_brand'))
+        .maxLines(1)
+    }
+    .width(SWIPE_ACTION_WIDTH)
+    .height('100%')
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor(color)
+    .borderRadius($r('app.float.radius_control'))
+    .accessibilityText(label)
+    .onClick(() => {
+      action();
+    })
+  }
+
+  private openPeerSheetForDevice(device: StoredPeer): void {
+    const id = idKey(device.id);
+    this.peerSheet = {
+      id: id,
+      title: this.titleOf(device),
+      subtitle: this.subtitleOf(device),
+      platform: this.platformOf(device),
+      online: presence().isOnline(id),
+      showPresence: true,
+      hasPassword: this.hasPassword(id),
+      showManagement: true
+    };
+    this.peerSheetOpen = true;
+  }
+
+  private openPeerSheetForLan(peer: LanPeer): void {
+    this.peerSheet = {
+      id: idKey(peer.id),
+      title: peer.hostname.length > 0 ? peer.hostname : peer.id,
+      subtitle: peer.platform,
+      platform: peer.platform,
+      online: true,
+      showPresence: true,
+      hasPassword: false,
+      showManagement: false
+    };
+    this.peerSheetOpen = true;
+  }
+
+  private dismissPeerSheetThen(action: () => void): void {
+    this.pendingPeerAction = action;
+    this.peerSheetOpen = false;
+  }
+
+  @Builder
+  private buildPeerActionSheet() {
+    if (this.peerSheet !== null) {
+      PeerActionSheet({
+        title: this.peerSheet.title,
+        subtitle: this.peerSheet.subtitle,
+        idText: formatId(this.peerSheet.id),
+        platform: this.peerSheet.platform,
+        online: this.peerSheet.online,
+        showPresence: this.peerSheet.showPresence,
+        hasPassword: this.peerSheet.hasPassword,
+        showManagement: this.peerSheet.showManagement,
+        onConnect: () => {
+          this.dismissPeerSheetThen(() => {
+            if (this.peerSheet !== null) {
+              this.remoteIdInput = this.peerSheet.id;
+              this.onConnect(this.peerSheet.id);
+            }
+          });
+        },
+        onFileTransfer: () => {
+          this.dismissPeerSheetThen(() => {
+            if (this.peerSheet !== null) {
+              this.onFileTransfer(this.peerSheet.id);
+            }
+          });
+        },
+        onRename: () => {
+          this.dismissPeerSheetThen(() => {
+            if (this.peerSheet !== null) {
+              this.onRename(this.peerSheet.id);
+            }
+          });
+        },
+        onNote: () => {
+          this.dismissPeerSheetThen(() => {
+            if (this.peerSheet !== null) {
+              this.onNote(this.peerSheet.id);
+            }
+          });
+        },
+        onCopyId: () => {
+          if (this.peerSheet !== null) {
+            this.copyPeerId(this.peerSheet.id);
+          }
+        },
+        onForgetPassword: () => {
+          this.dismissPeerSheetThen(() => {
+            if (this.peerSheet !== null) {
+              this.forgetPassword(this.peerSheet.id);
+            }
+          });
+        },
+        onRemove: () => {
+          this.dismissPeerSheetThen(() => {
+            if (this.peerSheet !== null) {
+              this.confirmRemove(this.peerSheet.id);
+            }
+          });
+        }
+      })
+    }
   }
 
   /** Whether a password is held for this device, which the card marks with a key. */
@@ -1364,8 +1574,7 @@ export struct RemoteTab {
       platform: peer.platform,
       online: true,
       onConnect: () => {
-        this.remoteIdInput = peer.id;
-        this.onConnect(peer.id);
+        this.openPeerSheetForLan(peer);
       }
     })
   }

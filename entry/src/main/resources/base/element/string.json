@@ -47,6 +47,7 @@
     { "name": "status_ready", "value": "就绪" },
 
     { "name": "home_connect_title", "value": "控制远程设备" },
+    { "name": "home_connect_hint", "value": "输入对方设备的 ID，连接后即可远程控制" },
     { "name": "home_id_placeholder", "value": "输入远程设备 ID" },
     { "name": "home_connect", "value": "连接" },
     { "name": "home_refresh", "value": "刷新" },
@@ -147,6 +148,7 @@
     { "name": "ab_remove_done", "value": "已移除" },
     { "name": "ab_remove_failed", "value": "移除失败" },
     { "name": "peer_actions", "value": "更多操作" },
+    { "name": "peer_action_sheet_title", "value": "设备操作" },
     { "name": "peer_remove", "value": "移除" },
     { "name": "peer_rename", "value": "重命名" },
     { "name": "peer_rename_hint", "value": "输入新名称" },
