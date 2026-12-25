@@ -783,6 +783,8 @@ export struct RemoteSessionPage {
   private cursorX: number = 0;
   private cursorY: number = 0;
   private cursorKnown: boolean = false;
+  /** Whether a cursor bitmap has arrived (possibly before the desktop size was known). */
+  private cursorShapeSeen: boolean = false;
   /** The peer's desktop size, reported by the surface once it knows it. */
   @Local private displayWidth: number = 0;
   @Local private displayHeight: number = 0;
@@ -1379,6 +1381,11 @@ export struct RemoteSessionPage {
       this.cursorKnown = true;
       this.cursorFeed.move(this.cursorX, this.cursorY);
     }
+    // The stored mode may be restored before the desktop size arrives; adoptCursorAfterSize()
+    // places the cursor then, just as setPointerMode() does for a mid-session switch.
+    if (trackpad) {
+      this.adoptCursorAfterSize();
+    }
   }
 
   /** Apply one stored session toggle to the core and this page's mirror of it. */
@@ -1491,33 +1498,40 @@ export struct RemoteSessionPage {
       this.displaySizeFor = this.currentDisplay;
       this.displayWidth = size.width;
       this.displayHeight = size.height;
-      // Put the pointer in the middle of the desktop until something moves it.
-      //
-      // Display only. In mouse mode this is the origin the trace accumulates from, so it is marked
-      // as a guess: the peer naming its real position bumps the revision and the trace starts over
-      // from there. Taking the guess as fact is what left the drawn pointer to one side of the
-      // real one for a whole session.
-      //
-      // The peer reports its cursor once and then stays quiet while this side is the one moving it,
-      // so before the first tap there is no position to draw at -- and the alternative to a
-      // position is no pointer at all, on a screen where the pointer is the only feedback a touch
-      // has. The middle is where a pointer on a desktop usually is, and it is certainly somewhere
-      // the user can see. Taken from the sibling port, which does the same.
-      // cursorKnown is NOT set here. It means "the peer said where its cursor is", and this is a
-      // guess made so there is something to look at -- setting it here is what told the surface its
-      // trace had a real origin when it had the middle of the screen, which is the offset that
-      // could not be corrected for the rest of the session.
-      // The peer's own answer first, if it arrived before the size did -- it is a fact, and the
-      // middle is a guess made only so there is something to look at.
-      if (this.remoteCursorKnown) {
-        this.cursorX = this.lastRemoteCursorX;
-        this.cursorY = this.lastRemoteCursorY;
-        this.cursorKnown = true;
-        this.cursorFeed.move(this.cursorX, this.cursorY);
-      } else if (!this.cursorKnown) {
-        this.cursorX = Math.floor(size.width / 2);
-        this.cursorY = Math.floor(size.height / 2);
-      }
+      this.adoptCursorAfterSize();
+    }
+  }
+
+  /**
+   * Give the cursor feed a position once the desktop size is known.
+   *
+   * A fresh connection can deliver the cursor bitmap before it delivers the desktop size. At that
+   * point applyCursor() cannot place the pointer (there is nowhere to put it), and the NAME_POS
+   * service has no snapshot: if the remote mouse is still, no cursor_position event arrives. Then
+   * the feed stays unplaced and no cursor is drawn until the "显示远端光标" switch is toggled,
+   * which makes the peer send the bitmap again now that the size is known. That was the reconnect
+   * report. This runs from both size paths and applies the same centre guess applyCursor() uses.
+   *
+   * The peer's own position wins when it did arrive before the size; otherwise the middle is the
+   * visible starting point. Only in trackpad mode or after a cursor shape has arrived do we mark it
+   * known -- that is the same condition under which applyCursor() would have done so.
+   */
+  private adoptCursorAfterSize(): void {
+    if (this.cursorKnown || this.displayWidth <= 0 || this.displayHeight <= 0) {
+      return;
+    }
+    if (this.remoteCursorKnown) {
+      this.cursorX = this.lastRemoteCursorX;
+      this.cursorY = this.lastRemoteCursorY;
+      this.cursorKnown = true;
+      this.cursorFeed.move(this.cursorX, this.cursorY);
+      return;
+    }
+    this.cursorX = Math.floor(this.displayWidth / 2);
+    this.cursorY = Math.floor(this.displayHeight / 2);
+    if (this.trackpad || this.cursorShapeSeen) {
+      this.cursorKnown = true;
+      this.cursorFeed.move(this.cursorX, this.cursorY);
     }
   }
 
@@ -2291,6 +2305,7 @@ export struct RemoteSessionPage {
       width: entry.width,
       height: entry.height
     };
+    this.cursorShapeSeen = true;
     // Nothing has said where the pointer is yet.
     //
     // The peer only reports a position when its cursor *moves*, and a desktop can sit untouched for
@@ -3170,6 +3185,7 @@ export struct RemoteSessionPage {
         onDisplaySize: (width: number, height: number) => {
           this.displayWidth = width;
           this.displayHeight = height;
+          this.adoptCursorAfterSize();
         }
       })
         .width('100%')

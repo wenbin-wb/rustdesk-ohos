@@ -111,6 +111,10 @@
   而整场会话都不消失；从底栏或胶囊主动唤出后，再次操作画面仍会收起。
 - 修复触控板模式无法滚动：两指手势分支原先只用于区分双指轻点右键，把两指移动吞掉了。
   现在双指移动=滚动（单指仍移动指针），双指轻点=右键，与笔记本触控板一致。
+- 修复重连后恢复触控板模式时无光标：光标位图可能早于桌面尺寸到达，`applyCursor` 当时放不了
+  光标，之后 `refreshDisplaySize` 只记中心却没喂 `cursorFeed`，只能切换一次指针模式才出现。
+  现在两条尺寸入口和 `applyDefaultPointerMode` 都调用 `adoptCursorAfterSize()`，统一初始化
+  `cursorKnown` 与光标 feed 位置。
 
 ### 工程
 - 新增 `check_ui_consistency.ps1`：样式字面量/`JSON.stringify(e)`/`Text('英文')` 归零断言。
