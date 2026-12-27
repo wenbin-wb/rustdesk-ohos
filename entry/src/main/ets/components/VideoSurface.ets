@@ -20,6 +20,16 @@ const TAG = 'RustDeskVideo';
 /** A tap moves the pointer less than this, in vp; more is treated as a drag. */
 const TAP_SLOP_VP = 8;
 
+/**
+ * Minimum change of the two fingers' separation before a pinch starts.
+ *
+ * A two-finger scroll moves both fingers together; their distance only jitters by a few vp.
+ * PinchGesture's default 5vp threshold is small enough that this jitter was recognised as a
+ * zoom and took the touch stream away from scrolling. A real zoom moves the separation by at
+ * least a fingertip's width, so this leaves pinch feel the same while scrolls stay scrolls.
+ */
+const PINCH_MIN_DISTANCE_VP = 24;
+
 /** How close together in time two taps must be to read as a double click. */
 const DOUBLE_TAP_MS = 300;
 /** A press held at least this long counts as a right click. */
@@ -173,6 +183,13 @@ export struct VideoSurface {
    * carry on from a guess.
    */
   @Param pointerRevision: number = 0;
+  /** Bumped by the page when the session's picture first appears: drop any half-finished gesture state. */
+  @Param newSessionRevision: number = 0;
+
+  @Monitor('newSessionRevision')
+  onNewSessionRevisionChanged(monitor: IMonitor): void {
+    this.resetPointerTrace();
+  }
   /**
    * Whether the position above is the peer's own or a guess.
    *
@@ -229,6 +246,8 @@ export struct VideoSurface {
    * the rest of that sequence is never read as a tap.
    */
   private pinchOwnedTouches: boolean = false;
+  /** Whether the current two-finger sequence is a scroll; while true a pinch may not start. */
+  private scrollOwnsTouches: boolean = false;
   /** The scale a pinch started from, and the smallest it may leave the picture at, both in percent. */
   private pinchBase: number = 0;
   private pinchFloor: number = 0;
@@ -381,18 +400,27 @@ export struct VideoSurface {
       })
       .gesture(
         GestureGroup(GestureMode.Parallel,
-          PinchGesture({ fingers: 2, distance: 5 })
+          PinchGesture({ fingers: 2, distance: PINCH_MIN_DISTANCE_VP })
             .onActionStart(() => {
+              // A two-finger scroll owns the stream until it ends: once the fingers have travelled
+              // far enough to be scrolling, a little extra spread must not suddenly switch them to
+              // zoom. The bigger recognition distance above already makes that rare.
+              if (this.scrollOwnsTouches) {
+                // Do not even begin a pinch: returning here leaves pinching false, so the raw two-
+                // finger path keeps scrolling for the rest of this gesture.
+                return;
+              }
               // The pinch owns the stream from here: whatever one-finger gesture was in flight is
               // over, and the raw handler must not read these two fingers as a scroll. It used to,
               // and a pinch scrolled the desktop while it zoomed it -- which is most of what made
               // zooming feel like it was jumping around.
-              this.pinching = true;
-              this.pinchOwnedTouches = true;
               const input = this.input;
               if (input) {
                 this.resetGestureState(input);
               }
+              this.pinching = true;
+              this.pinchOwnedTouches = true;
+              this.scrollOwnsTouches = false;
               // Both read once, from what is on screen and from the peer's own size. Read per event
               // they would compound the gesture; read from the page's props they can be stale, and a
               // stale floor is a floor that is not there -- which is how a pinch still shrank the
@@ -404,6 +432,9 @@ export struct VideoSurface {
               this.onZoomStart();
             })
             .onActionUpdate((event: GestureEvent) => {
+              if (!this.pinching) {
+                return;
+              }
               const base = this.pinchBase > 0 ? this.pinchBase : 100;
               // One clamp, and both the preview and the value handed to the page come from it: a
               // preview that keeps growing under a value already clamped is a picture that jumps
@@ -420,6 +451,9 @@ export struct VideoSurface {
               this.onZoom(percent);
             })
             .onActionEnd(() => {
+              if (!this.pinching) {
+                return;
+              }
               this.pinching = false;
               this.onZoomEnd();
             })
@@ -795,8 +829,21 @@ export struct VideoSurface {
     this.scrollRemainderX = 0;
     this.twoHeld = false;
     this.twoMoved = false;
+    this.scrollOwnsTouches = false;
     this.threeFingersHeld = false;
     this.threeMoved = false;
+  }
+
+  /** Drop the trackpad trace so the next finger starts from the pointer the page now reports. */
+  private resetPointerTrace(): void {
+    this.trackpadStarted = false;
+    this.seededRevision = -1;
+    this.suppressGesture = false;
+    this.twoHeld = false;
+    this.twoMoved = false;
+    this.scrollOwnsTouches = false;
+    this.pinching = false;
+    this.pinchOwnedTouches = false;
   }
 
   private handleTouch(event: TouchEvent): void {
@@ -1002,6 +1049,7 @@ export struct VideoSurface {
       if (event.type === TouchType.Down && !this.twoHeld) {
         this.twoHeld = true;
         this.twoMoved = false;
+        this.scrollOwnsTouches = false;
         this.twoDownAtMs = Date.now();
         this.twoDownX = x;
         this.twoDownY = y;
@@ -1019,6 +1067,7 @@ export struct VideoSurface {
         // this gesture never ran: in trackpad mode one finger moves the pointer and two fingers
         // did nothing at all. Scrolling is a trackpad's second finger, not its first.
         if (this.twoMoved && fingersDown >= 2) {
+          this.scrollOwnsTouches = true;
           this.accumulateScroll(input, this.lastX - x, this.lastY - y);
         }
         this.lastX = x;
@@ -1032,9 +1081,11 @@ export struct VideoSurface {
         }
         this.twoHeld = false;
         this.twoMoved = false;
+        this.scrollOwnsTouches = false;
       } else if (event.type === TouchType.Cancel) {
         this.twoHeld = false;
         this.twoMoved = false;
+        this.scrollOwnsTouches = false;
       }
       return;
     }

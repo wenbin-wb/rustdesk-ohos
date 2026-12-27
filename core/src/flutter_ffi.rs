@@ -2335,6 +2335,20 @@ pub fn session_forget_ohos(session_id: SessionID) {
     super::flutter::ohos_forget_session(&session_id);
 }
 
+/// Whether `session_id` currently has a live connection. HarmonyOS only: the front end uses it
+/// to tell a frozen screen after backgrounding apart from one that is still connected.
+pub fn session_is_connected_ohos(session_id: SessionID) -> SyncReturn<bool> {
+    #[cfg(target_env = "ohos")]
+    {
+        SyncReturn(super::flutter::ohos_session_connected(&session_id))
+    }
+    #[cfg(not(target_env = "ohos"))]
+    {
+        let _ = session_id;
+        SyncReturn(false)
+    }
+}
+
 /// The peer's display size as `{"width":N,"height":N}`, or empty before it is known.
 ///
 /// Needed to map a touch on the local surface into the peer's coordinate space, since that is

@@ -101,6 +101,7 @@ interface RustDeskNative {
   ): string;
   sessionStart(sessionId: string, id: string): string;
   sessionClose(sessionId: string): void;
+  sessionIsConnected(sessionId: string): boolean;
   pollUiEvents(): string;
   /**
    * Supply the password for a session the peer has challenged.
@@ -646,6 +647,15 @@ export function sessionStart(sessionId: string, id: string): CoreResult {
 /** Close the session and release it, so the same id can be used again. */
 export function sessionClose(sessionId: string): void {
   native.sessionClose(sessionId);
+}
+
+/** Whether a session currently has a live peer connection (HarmonyOS). */
+export function sessionIsConnected(sessionId: string): boolean {
+  try {
+    return native.sessionIsConnected(sessionId);
+  } catch (e) {
+    return false;
+  }
 }
 
 /**

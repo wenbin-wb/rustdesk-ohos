@@ -110,6 +110,7 @@ export declare const sessionAddSync: (
 ) => string;
 export declare const sessionStart: (sessionId: string, id: string) => string;
 export declare const sessionClose: (sessionId: string) => void;
+export declare const sessionIsConnected: (sessionId: string) => boolean;
 // Answers the peer's password challenge. The peer asks after the connection is made, and the core
 // waits for this before going further.
 export declare const sessionLogin: (sessionId: string, osUsername: string, osPassword: string,
