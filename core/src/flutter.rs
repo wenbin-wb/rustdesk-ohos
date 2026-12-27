@@ -1747,6 +1747,18 @@ pub fn ohos_recycle_rgba(session_id: &SessionID, display: usize, data: Vec<u8>) 
     }
 }
 
+/// Whether this session currently has a live connection.
+///
+/// The front end has no event for a dropped peer on its own (the core only queues "close" when a
+/// session is torn down), so a backgrounded app can return to a frozen last frame with no way to
+/// tell that the connection is already gone. This lets the page ask the core the honest answer.
+#[cfg(target_env = "ohos")]
+pub fn ohos_session_connected(session_id: &SessionID) -> bool {
+    sessions::get_session_by_session_id(session_id)
+        .map(|session| lock_recovering(&session.connection_round_state).is_connected())
+        .unwrap_or(false)
+}
+
 /// The peer's display size for `display`, or (0, 0) before the peer has announced it.
 ///
 /// The front end needs this to map a touch position on the surface to a position in the peer's

@@ -728,6 +728,15 @@ pub fn video_start(session_id: String, display: u32) -> String {
     surface::start(session_id, display as usize)
 }
 
+/// Whether a HarmonyOS session currently has a live connection.
+#[napi(js_name = "sessionIsConnected")]
+pub fn session_is_connected(session_id: String) -> bool {
+    match parse_session(&session_id) {
+        Some(id) => librustdesk::flutter_ffi::session_is_connected_ohos(id).0,
+        None => false,
+    }
+}
+
 /// Forget a session id, so the same id can be connected again.
 ///
 /// The core starts a connection once per session id. "Reconnect" reuses the id deliberately -- it

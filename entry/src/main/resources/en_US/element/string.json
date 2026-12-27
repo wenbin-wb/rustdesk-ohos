@@ -302,6 +302,8 @@
     { "name": "display_fit", "value": "Fit to screen" },
     { "name": "display_fill", "value": "Fill the screen" },
     { "name": "display_original", "value": "Original size" },
+    { "name": "session_panel_orientation", "value": "Screen orientation" },
+    { "name": "display_portrait", "value": "Portrait" },
     { "name": "display_landscape", "value": "Landscape" },
     { "name": "display_fullscreen", "value": "Full screen (hide system bars)" },
     { "name": "option_view_only", "value": "View mode" },

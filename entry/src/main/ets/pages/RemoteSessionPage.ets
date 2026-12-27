@@ -17,7 +17,7 @@ import { ClipboardSync } from '../platform/ClipboardSync';
 import { ClipboardBridge } from '../platform/ClipboardBridge';
 import { ConfigManager } from '../platform/ConfigStorage';
 import {
-  sessionAdd, sessionStart, sessionClose, sessionLogin, drawnScalePercent,
+  sessionAdd, sessionStart, sessionClose, sessionIsConnected, sessionLogin, drawnScalePercent,
   sessionSend2fa, sessionGetEnableTrustedDevices,
   forgetSession,
   getLastRemoteId, translateCore, DisplaySize
@@ -87,6 +87,8 @@ const PAN_EPSILON_VP = 0.01;
  * where the preview would otherwise stay stretched for the rest of the session.
  */
 const ZOOM_COMMIT_MS = 150;
+/** How long after returning to the foreground to wait before asking the core if still connected. */
+const ONLINE_RETURN_GRACE_MS = 500;
 
 /** How long the "already at fit-to-screen" note stays on screen. */
 const ZOOM_HINT_MS = 1400;
@@ -219,6 +221,7 @@ const DEFAULT_POINTER_KEY = 'pointer-mode';
 const DEFAULT_QUALITY_KEY = 'image-quality';
 const DEFAULT_RESOLUTION_KEY = 'resolution';
 const DEFAULT_CODEC_KEY = 'codec';
+const DEFAULT_ORIENTATION_KEY = 'orientation';
 /**
  * The session toggles the settings tab can start a session with.
  *
@@ -847,6 +850,8 @@ export struct RemoteSessionPage {
   private keyboardRaisingUntilMs: number = 0;
   /** Bumped when the peer names its cursor's position, so the trace can re-seed. */
   @Local private pointerRevision: number = 0;
+  /** Bumped once the new session's first frame has been drawn; resets the surface's gesture trace. */
+  @Local private newSessionRevision: number = 0;
   /** When `pointerRevision` was last bumped, so a stream of reports cannot rebuild the page. */
   private pointerSeedAtMs: number = 0;
   /** When a gesture last moved the pointer itself, so a lagging report does not fight it. */
@@ -1085,7 +1090,43 @@ export struct RemoteSessionPage {
     });
     this.stopLifecycleWatch = onAppLifecycleChange((active: boolean) => {
       this.setPageTimersActive(active);
+      if (active) {
+        // The peer can go away while the app is in the background: the system froze the UI
+        // timers and the core's "close" event was dropped or missed. Returning to a frozen frame
+        // with no explanation is the "画面还卡着不动，不知道已经离线" report. Ask the core directly
+        // after a short grace so a reconnect already under way does not flash "offline".
+        this.scheduleOnlineCheck();
+      }
     });
+  }
+
+  private onlineCheckTimer: number = -1;
+
+  /** Ask the core whether this session is still connected, shortly after returning to foreground. */
+  private scheduleOnlineCheck(): void {
+    if (this.onlineCheckTimer !== -1) {
+      clearTimeout(this.onlineCheckTimer);
+    }
+    this.onlineCheckTimer = setTimeout(() => {
+      this.onlineCheckTimer = -1;
+      this.checkSessionOnline();
+    }, ONLINE_RETURN_GRACE_MS);
+  }
+
+  /**
+   * Show the disconnected prompt when the core reports the session's connection round is over.
+   * Only while the page is still showing this session and no prompt is already up; a reconnect
+   * resets the flag and status line.
+   */
+  private checkSessionOnline(): void {
+    if (this.sessionId.length === 0 || this.closing || this.disconnectedOpen) {
+      return;
+    }
+    if (this.started && !sessionIsConnected(this.sessionId)) {
+      AppLog.i(TAG, 'session is no longer connected after returning to foreground');
+      this.report($r('app.string.session_status_closed'), true);
+      this.disconnectedOpen = true;
+    }
   }
 
   aboutToDisappear(): void {
@@ -1107,6 +1148,10 @@ export struct RemoteSessionPage {
     if (this.zoomCommitTimer !== -1) {
       clearTimeout(this.zoomCommitTimer);
       this.zoomCommitTimer = -1;
+    }
+    if (this.onlineCheckTimer !== -1) {
+      clearTimeout(this.onlineCheckTimer);
+      this.onlineCheckTimer = -1;
     }
     // Give the screen's normal sleep behaviour back, or the device never sleeps again.
     this.holdScreenOn(false);
@@ -1166,6 +1211,10 @@ export struct RemoteSessionPage {
    */
   private reconnect(): void {
     this.disconnectedOpen = false;
+    if (this.onlineCheckTimer !== -1) {
+      clearTimeout(this.onlineCheckTimer);
+      this.onlineCheckTimer = -1;
+    }
     if (this.sessionId.length === 0) {
       return;
     }
@@ -1180,6 +1229,12 @@ export struct RemoteSessionPage {
     this.firstFrame = false;
     this.statusReported = false;
     this.statusIsError = false;
+    // The retry is a fresh connection: the old remote position and cursor-known fact belong to it.
+    // Leave them stale and the first trackpad slide seeds from the previous session's pointer.
+    this.cursorKnown = false;
+    this.remoteCursorKnown = false;
+    this.cursorShapeSeen = false;
+    this.pointerRevision += 1;
     // A new attempt, so the challenge count starts over: leaving it would have the retry's first
     // prompt say "第 3 次尝试" about a connection that has not been tried yet.
     this.promptAttempts = 0;
@@ -1362,6 +1417,15 @@ export struct RemoteSessionPage {
     }).catch((e: Object) => {
       AppLog.w(TAG, 'could not read the codec default: %{public}s', messageOf(e));
     });
+
+    config.getSessionDefault(DEFAULT_ORIENTATION_KEY).then((stored: string) => {
+      if (stored.length === 0) {
+        return;
+      }
+      this.landspace = stored !== 'portrait';
+    }).catch((e: Object) => {
+      AppLog.w(TAG, 'could not read the orientation default: %{public}s', messageOf(e));
+    });
   }
 
   /**
@@ -1432,6 +1496,11 @@ export struct RemoteSessionPage {
       this.cursorY = Math.floor(this.displayHeight / 2);
       this.cursorKnown = true;
       this.cursorFeed.move(this.cursorX, this.cursorY);
+    }
+    if (mouse) {
+      // Switching to trackpad must release any half-finished gesture that held the stream (e.g. a
+      // pinch or a swallowed scroll) before the next slide arrives.
+      this.newSessionRevision += 1;
     }
     this.showChrome();
   }
@@ -1517,14 +1586,18 @@ export struct RemoteSessionPage {
    * known -- that is the same condition under which applyCursor() would have done so.
    */
   private adoptCursorAfterSize(): void {
-    if (this.cursorKnown || this.displayWidth <= 0 || this.displayHeight <= 0) {
+    if (this.displayWidth <= 0 || this.displayHeight <= 0) {
       return;
     }
     if (this.remoteCursorKnown) {
+      // A real position from the peer always wins over a guess.
       this.cursorX = this.lastRemoteCursorX;
       this.cursorY = this.lastRemoteCursorY;
       this.cursorKnown = true;
       this.cursorFeed.move(this.cursorX, this.cursorY);
+      return;
+    }
+    if (this.cursorKnown) {
       return;
     }
     this.cursorX = Math.floor(this.displayWidth / 2);
@@ -1799,6 +1872,10 @@ export struct RemoteSessionPage {
     // already failed -- which is what a first connection looked like.
     if (!this.firstFrame && drawnScalePercent() > 0) {
       this.firstFrame = true;
+      // A new picture means a new session; discard any half-finished gesture from before it
+      // (a pinch eaten by a reconnect, a scroll left locked), so the first slide works without
+      // needing a pinch to kick the pointer trace back into life.
+      this.newSessionRevision += 1;
       // The core's own line at this point is "Connected, waiting for image..." -- a placeholder,
       // not news. It stayed on screen for the whole session because the status line was only
       // allowed to speak once (`statusReported`) and that placeholder had already claimed it. The
@@ -3150,6 +3227,7 @@ export struct RemoteSessionPage {
         pointerX: this.cursorX,
         pointerY: this.cursorY,
         pointerRevision: this.pointerRevision,
+        newSessionRevision: this.newSessionRevision,
         // The fact, not the placeholder: this one decides where a trace may start.
         pointerKnown: this.cursorKnown,
         // The page's size, which is the same rectangle as the surface's and the one that keeps up
@@ -5287,15 +5365,6 @@ export struct RemoteSessionPage {
           title: $r('app.string.session_panel_window'),
           rows: [
             {
-              key: 'landscape', icon: $r('sys.symbol.repeat'),
-              label: $r('app.string.display_landscape'),
-              on: this.landspace,
-              action: () => {
-                this.landspace = !this.landspace;
-                this.applyOrientation();
-              }
-            },
-            {
               key: 'fullscreen', icon: $r('sys.symbol.arrow_clockwise'),
               label: $r('app.string.display_fullscreen'),
               on: this.fullscreen,
@@ -5307,8 +5376,89 @@ export struct RemoteSessionPage {
           ]
         }
       ])
+      this.buildOrientationChoices()
     }
     .width('100%')
+  }
+
+  /** Landscape / portrait as one Radio group, like the pointer mode choices. */
+  @Builder
+  private buildOrientationChoices() {
+    Column({ space: 0 }) {
+      Text($r('app.string.session_panel_orientation'))
+        .fontSize($r('app.float.font_caption'))
+        .fontColor($r('app.color.text_secondary'))
+        .width('100%')
+        .padding({
+          left: $r('app.float.space_xs'),
+          top: $r('app.float.space_md'),
+          bottom: $r('app.float.space_xs')
+        })
+      Column({ space: 0 }) {
+        Row({ space: $r('app.float.space_md') }) {
+          Text($r('app.string.display_landscape'))
+            .fontSize($r('app.float.font_body'))
+            .fontColor($r('app.color.text_body'))
+            .layoutWeight(1)
+          Radio({ value: 'landscape', group: 'session-orientation' })
+            .checked(this.landspace)
+            .radioStyle({ checkedBackgroundColor: $r('app.color.brand') })
+            .onChange((isChecked: boolean) => {
+              if (isChecked && !this.landspace) {
+                this.setOrientation(true);
+              }
+            })
+        }
+        .width('100%')
+        .height($r('app.float.row_height'))
+        .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
+        .onClick(() => {
+          this.setOrientation(true);
+        })
+        Divider()
+          .strokeWidth(0.5)
+          .color($r('app.color.divider'))
+          .margin({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
+        Row({ space: $r('app.float.space_md') }) {
+          Text($r('app.string.display_portrait'))
+            .fontSize($r('app.float.font_body'))
+            .fontColor($r('app.color.text_body'))
+            .layoutWeight(1)
+          Radio({ value: 'portrait', group: 'session-orientation' })
+            .checked(!this.landspace)
+            .radioStyle({ checkedBackgroundColor: $r('app.color.brand') })
+            .onChange((isChecked: boolean) => {
+              if (isChecked && this.landspace) {
+                this.setOrientation(false);
+              }
+            })
+        }
+        .width('100%')
+        .height($r('app.float.row_height'))
+        .padding({ left: $r('app.float.space_md'), right: $r('app.float.space_md') })
+        .onClick(() => {
+          this.setOrientation(false);
+        })
+      }
+      .width('100%')
+      .backgroundColor($r('app.color.bg_card'))
+      .borderRadius($r('app.float.radius_card'))
+    }
+    .width('100%')
+    .padding({ bottom: $r('app.float.space_sm') })
+  }
+
+  /** Switch between landscape and portrait, and remember the choice for the next session. */
+  private setOrientation(landscape: boolean): void {
+    if (this.landspace === landscape) {
+      return;
+    }
+    this.landspace = landscape;
+    this.applyOrientation();
+    ConfigManager.getInstance().setSessionDefault(DEFAULT_ORIENTATION_KEY,
+      landscape ? 'landscape' : 'portrait').catch((e: Object) => {
+      AppLog.w(TAG, 'could not save the orientation default: %{public}s', messageOf(e));
+    });
   }
 
   /** One fit choice, using the platform Radio rather than a hand-drawn tick. */
