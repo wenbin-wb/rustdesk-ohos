@@ -29,6 +29,8 @@ const TAP_SLOP_VP = 8;
  * least a fingertip's width, so this leaves pinch feel the same while scrolls stay scrolls.
  */
 const PINCH_MIN_DISTANCE_VP = 24;
+/** Two fingers whose distance changes by more than this ratio are pinching, not scrolling. */
+const PINCH_TOUCH_RATIO = 0.12;
 
 /** How close together in time two taps must be to read as a double click. */
 const DOUBLE_TAP_MS = 300;
@@ -248,6 +250,8 @@ export struct VideoSurface {
   private pinchOwnedTouches: boolean = false;
   /** Whether the current two-finger sequence is a scroll; while true a pinch may not start. */
   private scrollOwnsTouches: boolean = false;
+  /** Initial distance between two fingers, to tell a spread pinch from a moving-together scroll. */
+  private twoStartDistance: number = 0;
   /** The scale a pinch started from, and the smallest it may leave the picture at, both in percent. */
   private pinchBase: number = 0;
   private pinchFloor: number = 0;
@@ -566,6 +570,16 @@ export struct VideoSurface {
 
   private handleTrackpad(event: TouchEvent, input: RemoteInput, x: number, y: number,
                          fingersDown: number, rect: DesktopRect, size: DisplaySize): void {
+    // A new single-finger gesture must never inherit a suppressed state from an earlier sequence:
+    // if the Up or Cancel of the previous gesture was eaten by a pinch recogniser, suppressGesture
+    // stayed true and every later slide was dropped until the user pinched again. Down is proof a
+    // fresh gesture started, so clear it unconditionally before deciding whether we have an origin.
+    if (event.type === TouchType.Down) {
+      this.suppressGesture = false;
+      this.pinching = false;
+      this.pinchOwnedTouches = false;
+      this.scrollOwnsTouches = false;
+    }
     // A gesture that began before the origin was known is not completed against a different one:
     // the press would land wherever the trace happened to start instead of where the finger is.
     if (this.suppressGesture) {
@@ -606,15 +620,25 @@ export struct VideoSurface {
         // real one -- by however far the guess was out, which is not a small number.
         // Only ever from a position the peer named. Until it has, there is no origin and the
         // trace has not started -- a nudge moves nothing rather than moving from the wrong place.
+        // Seed from whatever position the page has (a confirmed remote position or its centre
+        // guess), so the very first slide after connecting moves the pointer without needing a
+        // pinch to kick the trace into life. Later peer positions re-seed through pointerRevision.
         if (this.pointerKnown &&
           (!this.trackpadStarted || this.pointerRevision !== this.seededRevision)) {
           this.trackpadX = this.pointerX;
           this.trackpadY = this.pointerY;
           this.trackpadStarted = true;
           this.seededRevision = this.pointerRevision;
+        } else if (!this.trackpadStarted && !this.pointerKnown &&
+          (this.pointerX > 0 || this.pointerY > 0)) {
+          this.trackpadX = this.pointerX;
+          this.trackpadY = this.pointerY;
+          this.trackpadStarted = true;
+          this.seededRevision = this.pointerRevision;
         }
         if (!this.trackpadStarted) {
-          // Nothing to move from yet, and the press that follows would land somewhere invented.
+          // No position at all yet (page has not reported one): ignore this gesture, but a fresh
+          // Down clears suppressGesture above so the next slide is not locked out.
           this.lastX = x;
           this.lastY = y;
           this.suppressGesture = true;
@@ -830,6 +854,7 @@ export struct VideoSurface {
     this.twoHeld = false;
     this.twoMoved = false;
     this.scrollOwnsTouches = false;
+    this.twoStartDistance = 0;
     this.threeFingersHeld = false;
     this.threeMoved = false;
   }
@@ -842,8 +867,27 @@ export struct VideoSurface {
     this.twoHeld = false;
     this.twoMoved = false;
     this.scrollOwnsTouches = false;
+    this.twoStartDistance = 0;
     this.pinching = false;
     this.pinchOwnedTouches = false;
+  }
+
+  /**
+   * Ratio of the two fingers' current separation to their initial separation (1 = unchanged).
+   * Returns 1 when fewer than two points are available (no evidence of a pinch).
+   */
+  private twoApproachRatio(touches: TouchObject[] | undefined): number {
+    if (!touches || touches.length < 2) {
+      return 1;
+    }
+    const a = touches[0];
+    const b = touches[1];
+    const dist = Math.hypot(a.x - b.x, a.y - b.y);
+    if (this.twoStartDistance <= 0) {
+      this.twoStartDistance = dist;
+      return 1;
+    }
+    return this.twoStartDistance > 0 ? dist / this.twoStartDistance : 1;
   }
 
   private handleTouch(event: TouchEvent): void {
@@ -978,6 +1022,7 @@ export struct VideoSurface {
     if (event.type === TouchType.Down && fingersDown <= 1) {
       // Whatever a pinch left behind is over the moment one finger lands again on its own.
       this.pinchOwnedTouches = false;
+      this.pinching = false;
       this.resetGestureState(input);
     }
 
@@ -1050,6 +1095,7 @@ export struct VideoSurface {
         this.twoHeld = true;
         this.twoMoved = false;
         this.scrollOwnsTouches = false;
+        this.twoStartDistance = 0;
         this.twoDownAtMs = Date.now();
         this.twoDownX = x;
         this.twoDownY = y;
@@ -1057,6 +1103,13 @@ export struct VideoSurface {
         this.lastY = y;
         this.scrollRemainderPx = 0;
         this.scrollRemainderX = 0;
+        // Remember the starting separation of the pair from the event's current touches (the
+        // touches list already includes the second finger on this Down event on ArkUI).
+        if (event.touches && event.touches.length >= 2) {
+          const ta = event.touches[0];
+          const tb = event.touches[1];
+          this.twoStartDistance = Math.hypot(ta.x - tb.x, ta.y - tb.y);
+        }
         input.releaseAll(this.modifiers);
       } else if (event.type === TouchType.Move) {
         if (Math.abs(x - this.twoDownX) > TAP_SLOP_VP || Math.abs(y - this.twoDownY) > TAP_SLOP_VP) {
@@ -1067,8 +1120,15 @@ export struct VideoSurface {
         // this gesture never ran: in trackpad mode one finger moves the pointer and two fingers
         // did nothing at all. Scrolling is a trackpad's second finger, not its first.
         if (this.twoMoved && fingersDown >= 2) {
-          this.scrollOwnsTouches = true;
-          this.accumulateScroll(input, this.lastX - x, this.lastY - y);
+          // Any two-finger move past the tap slop was locking the gesture as a scroll; a pinch's
+          // fingers also cross that slop while spreading, so `scrollOwnsTouches` was already true
+          // when PinchGesture reached its threshold and every pinch was rejected. Only treat it as
+          // scrolling while the fingers' separation is not changing; a real pinch changes distance.
+          const movingTogether = this.twoApproachRatio(event.touches) < PINCH_TOUCH_RATIO;
+          if (movingTogether) {
+            this.scrollOwnsTouches = true;
+            this.accumulateScroll(input, this.lastX - x, this.lastY - y);
+          }
         }
         this.lastX = x;
         this.lastY = y;
@@ -1082,10 +1142,12 @@ export struct VideoSurface {
         this.twoHeld = false;
         this.twoMoved = false;
         this.scrollOwnsTouches = false;
+        this.twoStartDistance = 0;
       } else if (event.type === TouchType.Cancel) {
         this.twoHeld = false;
         this.twoMoved = false;
         this.scrollOwnsTouches = false;
+        this.twoStartDistance = 0;
       }
       return;
     }
