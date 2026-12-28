@@ -29,6 +29,8 @@ const TAP_SLOP_VP = 8;
  * least a fingertip's width, so this leaves pinch feel the same while scrolls stay scrolls.
  */
 const PINCH_MIN_DISTANCE_VP = 24;
+/** Two fingers whose distance changes by more than this ratio are pinching, not scrolling. */
+const PINCH_TOUCH_RATIO = 0.12;
 
 /** How close together in time two taps must be to read as a double click. */
 const DOUBLE_TAP_MS = 300;
@@ -248,6 +250,8 @@ export struct VideoSurface {
   private pinchOwnedTouches: boolean = false;
   /** Whether the current two-finger sequence is a scroll; while true a pinch may not start. */
   private scrollOwnsTouches: boolean = false;
+  /** Initial distance between two fingers, to tell a spread pinch from a moving-together scroll. */
+  private twoStartDistance: number = 0;
   /** The scale a pinch started from, and the smallest it may leave the picture at, both in percent. */
   private pinchBase: number = 0;
   private pinchFloor: number = 0;
@@ -830,6 +834,7 @@ export struct VideoSurface {
     this.twoHeld = false;
     this.twoMoved = false;
     this.scrollOwnsTouches = false;
+    this.twoStartDistance = 0;
     this.threeFingersHeld = false;
     this.threeMoved = false;
   }
@@ -842,8 +847,27 @@ export struct VideoSurface {
     this.twoHeld = false;
     this.twoMoved = false;
     this.scrollOwnsTouches = false;
+    this.twoStartDistance = 0;
     this.pinching = false;
     this.pinchOwnedTouches = false;
+  }
+
+  /**
+   * Ratio of the two fingers' current separation to their initial separation (1 = unchanged).
+   * Returns 1 when fewer than two points are available (no evidence of a pinch).
+   */
+  private twoApproachRatio(touches: TouchObject[] | undefined): number {
+    if (!touches || touches.length < 2) {
+      return 1;
+    }
+    const a = touches[0];
+    const b = touches[1];
+    const dist = Math.hypot(a.x - b.x, a.y - b.y);
+    if (this.twoStartDistance <= 0) {
+      this.twoStartDistance = dist;
+      return 1;
+    }
+    return this.twoStartDistance > 0 ? dist / this.twoStartDistance : 1;
   }
 
   private handleTouch(event: TouchEvent): void {
@@ -1050,6 +1074,7 @@ export struct VideoSurface {
         this.twoHeld = true;
         this.twoMoved = false;
         this.scrollOwnsTouches = false;
+        this.twoStartDistance = 0;
         this.twoDownAtMs = Date.now();
         this.twoDownX = x;
         this.twoDownY = y;
@@ -1057,6 +1082,13 @@ export struct VideoSurface {
         this.lastY = y;
         this.scrollRemainderPx = 0;
         this.scrollRemainderX = 0;
+        // Remember the starting separation of the pair from the event's current touches (the
+        // touches list already includes the second finger on this Down event on ArkUI).
+        if (event.touches && event.touches.length >= 2) {
+          const ta = event.touches[0];
+          const tb = event.touches[1];
+          this.twoStartDistance = Math.hypot(ta.x - tb.x, ta.y - tb.y);
+        }
         input.releaseAll(this.modifiers);
       } else if (event.type === TouchType.Move) {
         if (Math.abs(x - this.twoDownX) > TAP_SLOP_VP || Math.abs(y - this.twoDownY) > TAP_SLOP_VP) {
@@ -1067,8 +1099,15 @@ export struct VideoSurface {
         // this gesture never ran: in trackpad mode one finger moves the pointer and two fingers
         // did nothing at all. Scrolling is a trackpad's second finger, not its first.
         if (this.twoMoved && fingersDown >= 2) {
-          this.scrollOwnsTouches = true;
-          this.accumulateScroll(input, this.lastX - x, this.lastY - y);
+          // Any two-finger move past the tap slop was locking the gesture as a scroll; a pinch's
+          // fingers also cross that slop while spreading, so `scrollOwnsTouches` was already true
+          // when PinchGesture reached its threshold and every pinch was rejected. Only treat it as
+          // scrolling while the fingers' separation is not changing; a real pinch changes distance.
+          const movingTogether = this.twoApproachRatio(event.touches) < PINCH_TOUCH_RATIO;
+          if (movingTogether) {
+            this.scrollOwnsTouches = true;
+            this.accumulateScroll(input, this.lastX - x, this.lastY - y);
+          }
         }
         this.lastX = x;
         this.lastY = y;
@@ -1082,10 +1121,12 @@ export struct VideoSurface {
         this.twoHeld = false;
         this.twoMoved = false;
         this.scrollOwnsTouches = false;
+        this.twoStartDistance = 0;
       } else if (event.type === TouchType.Cancel) {
         this.twoHeld = false;
         this.twoMoved = false;
         this.scrollOwnsTouches = false;
+        this.twoStartDistance = 0;
       }
       return;
     }
