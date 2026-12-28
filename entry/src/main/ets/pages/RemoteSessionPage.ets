@@ -89,6 +89,8 @@ const PAN_EPSILON_VP = 0.01;
 const ZOOM_COMMIT_MS = 150;
 /** How long after returning to the foreground to wait before asking the core if still connected. */
 const ONLINE_RETURN_GRACE_MS = 500;
+/** Wait for the surface to report its post-rotation size before re-fitting the picture. */
+const ROTATION_FIT_DELAY_MS = 350;
 
 /** How long the "already at fit-to-screen" note stays on screen. */
 const ZOOM_HINT_MS = 1400;
@@ -1061,7 +1063,12 @@ export struct RemoteSessionPage {
     // Set here rather than in the ability because it is this page that has a panel under the
     // keyboard; the other pages have nothing to resize for.
     try {
-      this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.OFFSET);
+      // Portrait has plenty of vertical room: avoid shifting the whole session up (OFFSET) when the
+      // soft keyboard opens. In landscape keep OFFSET because the screen is short and the bar must
+      // stay visible above the keys. The keyboard panel here is a 0x0 field, so NONE is enough in
+      // portrait -- the picture behind the keys is still visible and touchable above them.
+      this.getUIContext().setKeyboardAvoidMode(this.isPortraitDisplay()
+        ? KeyboardAvoidMode.NONE : KeyboardAvoidMode.OFFSET);
     } catch (e) {
       AppLog.w(TAG, 'could not set the keyboard avoid mode: %{public}s', messageOf(e));
     }
@@ -1101,6 +1108,7 @@ export struct RemoteSessionPage {
   }
 
   private onlineCheckTimer: number = -1;
+  private rotationFitTimer: number = -1;
 
   /** Ask the core whether this session is still connected, shortly after returning to foreground. */
   private scheduleOnlineCheck(): void {
@@ -1152,6 +1160,10 @@ export struct RemoteSessionPage {
     if (this.onlineCheckTimer !== -1) {
       clearTimeout(this.onlineCheckTimer);
       this.onlineCheckTimer = -1;
+    }
+    if (this.rotationFitTimer !== -1) {
+      clearTimeout(this.rotationFitTimer);
+      this.rotationFitTimer = -1;
     }
     // Give the screen's normal sleep behaviour back, or the device never sleeps again.
     this.holdScreenOn(false);
@@ -1331,8 +1343,16 @@ export struct RemoteSessionPage {
    */
   private applySessionDefaults(): void {
     const config = ConfigManager.getInstance();
-    config.getSessionDefault(DEFAULT_DISPLAY_KEY).then((stored: string) => {
+    Promise.all([
+      config.getSessionDefault(DEFAULT_DISPLAY_KEY),
+      config.getSessionDefault(DEFAULT_ORIENTATION_KEY)
+    ]).then((values: string[]) => {
+      const stored = values[0];
+      const orientation = values[1];
       const mode = parseInt(stored, 10);
+      if (orientation.length > 0) {
+        this.landspace = orientation !== 'portrait';
+      }
       if (stored.length === 0 || Number.isNaN(mode)) {
         return;
       }
@@ -1341,6 +1361,13 @@ export struct RemoteSessionPage {
         return;
       }
       if (mode === DISPLAY_CUSTOM) {
+        // A custom zoom remembered from the wide orientation (e.g. 61%) does not fit a portrait
+        // viewport: it made the picture run off both sides after switching to 竖屏, which reads as
+        // "竖屏不是全屏". Start portrait sessions fitted instead of inheriting that crop.
+        if (orientation === 'portrait') {
+          this.chooseDisplayMode(DISPLAY_FIT);
+          return;
+        }
         // The scale is remembered alongside the custom mode; without it a custom start would
         // mean the built-in 100%.
         config.getSessionDefault(DEFAULT_SCALE_KEY).then((raw: string) => {
@@ -1418,14 +1445,6 @@ export struct RemoteSessionPage {
       AppLog.w(TAG, 'could not read the codec default: %{public}s', messageOf(e));
     });
 
-    config.getSessionDefault(DEFAULT_ORIENTATION_KEY).then((stored: string) => {
-      if (stored.length === 0) {
-        return;
-      }
-      this.landspace = stored !== 'portrait';
-    }).catch((e: Object) => {
-      AppLog.w(TAG, 'could not read the orientation default: %{public}s', messageOf(e));
-    });
   }
 
   /**
@@ -3535,8 +3554,12 @@ export struct RemoteSessionPage {
         this.buildEndControl()
       }
 
-      // The handle, last so that nothing is over it -- see buildHandle.
-      this.buildHandle()
+      // The floating capsule is for bringing the bar back (and keyboard access while it is away).
+      // While the bar is up it overlaps the right end of the bar's 400vp pill on a narrow portrait
+      // screen, so hide it then; the bar itself already has the same entries.
+      if (!this.chromeVisible) {
+        this.buildHandle()
+      }
 
       // Wide panels are part of this page, not a separate prompt dialog. A dialog builder did not
       // re-render when @Local state changed (the pointer-mode tick stayed on the old row until the
@@ -3758,7 +3781,32 @@ export struct RemoteSessionPage {
     .padding({ left: $r('app.float.space_lg'), right: $r('app.float.space_lg'), top: $r('app.float.space_md'), bottom: $r('app.float.space_lg') })
   }
 
+  /**
+   * Whether the current screen is taller than wide, read from the live display rather than the
+   * cached breakpoint (which lags a rotation and describes width only).
+   */
+  private isPortraitDisplay(): boolean {
+    try {
+      const size = display.getDefaultDisplaySync();
+      return size.height > size.width;
+    } catch (e) {
+      AppLog.w(TAG, 'could not read the display orientation: %{public}s', messageOf(e));
+    }
+    return false;
+  }
+
+  /** Re-evaluate the keyboard avoidance mode; call after an orientation change. */
+  private refreshKeyboardAvoidMode(): void {
+    try {
+      this.getUIContext().setKeyboardAvoidMode(this.isPortraitDisplay()
+        ? KeyboardAvoidMode.NONE : KeyboardAvoidMode.OFFSET);
+    } catch (e) {
+      AppLog.w(TAG, 'could not set the keyboard avoid mode: %{public}s', messageOf(e));
+    }
+  }
+
   private toggleKeyboard(): void {
+    this.refreshKeyboardAvoidMode();
     this.keyboardOpen = !this.keyboardOpen;
     if (!this.keyboardOpen) {
       this.keyboardRaisingUntilMs = 0;
@@ -4523,6 +4571,12 @@ export struct RemoteSessionPage {
           // Re-read the band once the system has rotated: the mediaquery change can lag the
           // orientation request, and the side-panel layout must follow the actual screen width.
           this.syncBreakpointFromScreen();
+          this.refreshKeyboardAvoidMode();
+          // A custom zoom chosen for the wide orientation (e.g. 61%) is wider than the portrait
+          // viewport. The picture then runs off both sides and reads as "竖屏不是全屏/两边看不到".
+          // Re-fit after the rotation settles: switching orientation is asking for the picture to
+          // suit the new screen, not to keep the previous orientation's window onto it.
+          this.fitAfterRotation();
         }).catch((e: Object) => {
           AppLog.w(TAG, 'could not set the orientation: %{public}s', messageOf(e));
         });
@@ -4532,6 +4586,28 @@ export struct RemoteSessionPage {
     } catch (e) {
       AppLog.w(TAG, 'could not reach the window: %{public}s', messageOf(e));
     }
+  }
+
+  /** After a rotation settles, re-fit a picture that is larger than the new viewport. */
+  private fitAfterRotation(): void {
+    if (this.rotationFitTimer !== -1) {
+      clearTimeout(this.rotationFitTimer);
+    }
+    this.rotationFitTimer = setTimeout(() => {
+      this.rotationFitTimer = -1;
+      if (this.displayWidth <= 0 || this.displayHeight <= 0) {
+        return;
+      }
+      // The surface reports its post-rotation size through onAreaSize on the next layout pass;
+      // switching to fit lets the renderer recompute against the real current buffer.
+      if (this.displayMode === DISPLAY_CUSTOM) {
+        this.chooseDisplayMode(DISPLAY_FIT);
+      } else {
+        setDisplayMode(this.displayMode);
+        setDisplayScale(this.customScale);
+      }
+      this.resetPan();
+    }, ROTATION_FIT_DELAY_MS);
   }
 
   /** Refresh the width band from the current display width (used after an orientation change). */
