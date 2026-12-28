@@ -3862,10 +3862,32 @@ export struct RemoteSessionPage {
    * setting only one is how a sheet opens with the wrong content, or with none at all. See the note
    * on `sheetOpen` for why they are two values rather than one.
    */
+  /**
+   * Whether the window is wide enough for the side-rail layout.
+   *
+   * The breakpoint is observed via mediaquery, but after a mid-session rotation the cached value
+   * can lag (or remain the landscape Md band). Reading the real screen width here prevents a
+   * 560vp side panel from being laid over a 392vp portrait screen, which clipped both sides.
+   */
+  private useSidePanel(): boolean {
+    if (!usesSideNavigation(this.breakpoint)) {
+      return false;
+    }
+    try {
+      const widthVp = this.getUIContext().px2vp(display.getDefaultDisplaySync().width);
+      if (widthVp > 0 && widthVp < 600) {
+        return false;
+      }
+    } catch (e) {
+      AppLog.w(TAG, 'could not read the screen width: %{public}s', messageOf(e));
+    }
+    return true;
+  }
+
   private openSheet(kind: string): void {
     this.panelPath.clear(false);
     this.activeSheet = kind;
-    if (usesSideNavigation(this.breakpoint)) {
+    if (this.useSidePanel()) {
       // Beside a rail the system sheet is a phone-shaped drawer pinned to the bottom edge, and it
       // covers the picture being controlled. Use this page's own overlay instead: it is reactive
       // (a state change redraws it in place) and its height follows the actual screen.
@@ -3931,7 +3953,20 @@ export struct RemoteSessionPage {
 
   /** Wide enough to read a panel and narrow enough to leave the picture visible beside it. */
   private panelDialogWidth(): number {
-    return this.breakpoint === Breakpoint.Xl ? 640 : 560;
+    const desired = this.breakpoint === Breakpoint.Xl ? 640 : 560;
+    try {
+      // After a rotation the cached breakpoint can still be the old (wide) one for a moment or
+      // when the media-query callback does not deliver. A 560vp overlay on a 392vp portrait phone
+      // is 168vp wider than the display: its left and right text were clipped, which is the
+      // portrait panel looking "not full screen". Cap to the real screen width, leaving a margin.
+      const screenWidthVp = this.getUIContext().px2vp(display.getDefaultDisplaySync().width);
+      if (screenWidthVp > 0) {
+        return Math.max(240, Math.min(desired, Math.floor(screenWidthVp - 24)));
+      }
+    } catch (e) {
+      AppLog.w(TAG, 'could not read the screen width: %{public}s', messageOf(e));
+    }
+    return desired;
   }
 
   private panelDialogHeight(): number {
@@ -4484,12 +4519,32 @@ export struct RemoteSessionPage {
       window.getLastWindow(context).then((w: window.Window) => {
         w.setPreferredOrientation(this.landspace
           ? window.Orientation.LANDSCAPE
-          : window.Orientation.PORTRAIT);
+          : window.Orientation.PORTRAIT).then(() => {
+          // Re-read the band once the system has rotated: the mediaquery change can lag the
+          // orientation request, and the side-panel layout must follow the actual screen width.
+          this.syncBreakpointFromScreen();
+        }).catch((e: Object) => {
+          AppLog.w(TAG, 'could not set the orientation: %{public}s', messageOf(e));
+        });
       }).catch((e: Object) => {
-        AppLog.w(TAG, 'could not set the orientation: %{public}s', messageOf(e));
+        AppLog.w(TAG, 'could not reach the window: %{public}s', messageOf(e));
       });
     } catch (e) {
       AppLog.w(TAG, 'could not reach the window: %{public}s', messageOf(e));
+    }
+  }
+
+  /** Refresh the width band from the current display width (used after an orientation change). */
+  private syncBreakpointFromScreen(): void {
+    try {
+      const widthVp = this.getUIContext().px2vp(display.getDefaultDisplaySync().width);
+      if (widthVp > 0) {
+        this.breakpoint = widthVp >= 1440 ? Breakpoint.Xl
+          : widthVp >= 840 ? Breakpoint.Lg
+          : widthVp >= 600 ? Breakpoint.Md : Breakpoint.Sm;
+      }
+    } catch (e) {
+      AppLog.w(TAG, 'could not read the screen width: %{public}s', messageOf(e));
     }
   }
 
