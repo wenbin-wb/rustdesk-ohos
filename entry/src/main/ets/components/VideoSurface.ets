@@ -570,6 +570,16 @@ export struct VideoSurface {
 
   private handleTrackpad(event: TouchEvent, input: RemoteInput, x: number, y: number,
                          fingersDown: number, rect: DesktopRect, size: DisplaySize): void {
+    // A new single-finger gesture must never inherit a suppressed state from an earlier sequence:
+    // if the Up or Cancel of the previous gesture was eaten by a pinch recogniser, suppressGesture
+    // stayed true and every later slide was dropped until the user pinched again. Down is proof a
+    // fresh gesture started, so clear it unconditionally before deciding whether we have an origin.
+    if (event.type === TouchType.Down) {
+      this.suppressGesture = false;
+      this.pinching = false;
+      this.pinchOwnedTouches = false;
+      this.scrollOwnsTouches = false;
+    }
     // A gesture that began before the origin was known is not completed against a different one:
     // the press would land wherever the trace happened to start instead of where the finger is.
     if (this.suppressGesture) {
@@ -610,15 +620,25 @@ export struct VideoSurface {
         // real one -- by however far the guess was out, which is not a small number.
         // Only ever from a position the peer named. Until it has, there is no origin and the
         // trace has not started -- a nudge moves nothing rather than moving from the wrong place.
+        // Seed from whatever position the page has (a confirmed remote position or its centre
+        // guess), so the very first slide after connecting moves the pointer without needing a
+        // pinch to kick the trace into life. Later peer positions re-seed through pointerRevision.
         if (this.pointerKnown &&
           (!this.trackpadStarted || this.pointerRevision !== this.seededRevision)) {
           this.trackpadX = this.pointerX;
           this.trackpadY = this.pointerY;
           this.trackpadStarted = true;
           this.seededRevision = this.pointerRevision;
+        } else if (!this.trackpadStarted && !this.pointerKnown &&
+          (this.pointerX > 0 || this.pointerY > 0)) {
+          this.trackpadX = this.pointerX;
+          this.trackpadY = this.pointerY;
+          this.trackpadStarted = true;
+          this.seededRevision = this.pointerRevision;
         }
         if (!this.trackpadStarted) {
-          // Nothing to move from yet, and the press that follows would land somewhere invented.
+          // No position at all yet (page has not reported one): ignore this gesture, but a fresh
+          // Down clears suppressGesture above so the next slide is not locked out.
           this.lastX = x;
           this.lastY = y;
           this.suppressGesture = true;
@@ -1002,6 +1022,7 @@ export struct VideoSurface {
     if (event.type === TouchType.Down && fingersDown <= 1) {
       // Whatever a pinch left behind is over the moment one finger lands again on its own.
       this.pinchOwnedTouches = false;
+      this.pinching = false;
       this.resetGestureState(input);
     }
 
