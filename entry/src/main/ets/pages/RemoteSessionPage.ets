@@ -804,6 +804,32 @@ export struct RemoteSessionPage {
    */
   @Local private insets: WindowInsets = windowInsets();
 
+  /** The root page's bottom edge in vp (global coordinates), updated on layout changes. */
+  @Local private rootBottomVp: number = 0;
+
+  /**
+   * Extra bottom padding when the keyboard still covers part of the resized page (vp).
+   *
+   * RESIZE normally shrinks the page to end above the keys, but on devices with a status-bar inset
+   * it can leave a small tail (measured ~43vp on LMR-AL10) under the keyboard top, which made the
+   * floating capsule look slightly overlapped. Compare the real page bottom with the keyboard top
+   * instead of assuming a device: the same rule fits every phone and tablet.
+   */
+  private keyboardOverlapVp(): number {
+    if (!this.keyboardOpen || this.insets.keyboardPx <= 0 || this.rootBottomVp <= 0) {
+      return 0;
+    }
+    try {
+      const ctx = this.getUIContext();
+      const screenHeightVp = ctx.px2vp(display.getDefaultDisplaySync().height);
+      const keyboardTopVp = screenHeightVp - ctx.px2vp(this.insets.keyboardPx);
+      return Math.max(0, Math.round((this.rootBottomVp - keyboardTopVp) * 100) / 100);
+    } catch (e) {
+      AppLog.w(TAG, 'could not measure keyboard overlap: %{public}s', messageOf(e));
+    }
+    return 0;
+  }
+
   /**
    * The keyboard went away without this page asking.
    *
@@ -1063,12 +1089,14 @@ export struct RemoteSessionPage {
     // Set here rather than in the ability because it is this page that has a panel under the
     // keyboard; the other pages have nothing to resize for.
     try {
-      // Portrait has plenty of vertical room: avoid shifting the whole session up (OFFSET) when the
-      // soft keyboard opens. In landscape keep OFFSET because the screen is short and the bar must
-      // stay visible above the keys. The keyboard panel here is a 0x0 field, so NONE is enough in
-      // portrait -- the picture behind the keys is still visible and touchable above them.
-      this.getUIContext().setKeyboardAvoidMode(this.isPortraitDisplay()
-        ? KeyboardAvoidMode.NONE : KeyboardAvoidMode.OFFSET);
+      // Portrait now uses the same RESIZE avoidance as landscape: the page shrinks to the space
+      // above the keyboard, so the picture (and anything aligned to the bottom of the page, like a
+      // floating capsule or an input strip) stops just above the keys instead of being partly
+      // covered by them. The previous NONE left the bottom of the session underneath the keyboard
+      // on every phone size -- "有一点点重叠" -- and only moving the page up (OFFSET) or resizing
+      // it can prevent that. RESIZE adapts to the actual keyboard height, keyboard insets, and
+      // viewport width: on a smaller phone or a tablet the same rule keeps the content clear.
+      this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
     } catch (e) {
       AppLog.w(TAG, 'could not set the keyboard avoid mode: %{public}s', messageOf(e));
     }
@@ -2667,10 +2695,9 @@ export struct RemoteSessionPage {
 
   /** How far the page's own controls stop above the bottom edge, in vp. See topInset. */
   private bottomInset(): number {
-    if (this.insets.navIndicatorPx <= 0) {
-      return 0;
-    }
-    return this.getUIContext().px2vp(this.insets.navIndicatorPx);
+    const navVp = this.insets.navIndicatorPx > 0
+      ? this.getUIContext().px2vp(this.insets.navIndicatorPx) : 0;
+    return navVp + this.keyboardOverlapVp();
   }
 
 
@@ -3592,6 +3619,15 @@ export struct RemoteSessionPage {
     .width('100%')
     .height('100%')
     .backgroundColor($r('app.color.bg_video'))
+    // Track the page's real bottom edge so any part still under the keyboard (when the system's
+    // RESIZE leaves a little behind on notched devices) can be added to the floating chrome's
+    // bottom inset -- fully derived from layout, no device-specific constants.
+    .onAreaChange((_oldArea: Area, newArea: Area) => {
+      const bottom = Number(newArea.globalPosition.y) + Number(newArea.height);
+      if (!Number.isNaN(bottom) && Math.abs(bottom - this.rootBottomVp) > 0.5) {
+        this.rootBottomVp = bottom;
+      }
+    })
     // The area is taken from the surface's own callbacks rather than from here. This one has been
     // measured not to follow a rotation -- it went on reporting the portrait width after the screen
     // had turned -- and the surface's own is both current and in the unit the touch mapping wants.
@@ -3781,25 +3817,14 @@ export struct RemoteSessionPage {
     .padding({ left: $r('app.float.space_lg'), right: $r('app.float.space_lg'), top: $r('app.float.space_md'), bottom: $r('app.float.space_lg') })
   }
 
-  /**
-   * Whether the current screen is taller than wide, read from the live display rather than the
-   * cached breakpoint (which lags a rotation and describes width only).
-   */
-  private isPortraitDisplay(): boolean {
-    try {
-      const size = display.getDefaultDisplaySync();
-      return size.height > size.width;
-    } catch (e) {
-      AppLog.w(TAG, 'could not read the display orientation: %{public}s', messageOf(e));
-    }
-    return false;
-  }
 
-  /** Re-evaluate the keyboard avoidance mode; call after an orientation change. */
+  /**
+   * Re-apply the keyboard avoidance mode. Both orientations use RESIZE: the page gets the space
+   * the system reports above the keyboard, whatever the screen or keyboard height is.
+   */
   private refreshKeyboardAvoidMode(): void {
     try {
-      this.getUIContext().setKeyboardAvoidMode(this.isPortraitDisplay()
-        ? KeyboardAvoidMode.NONE : KeyboardAvoidMode.OFFSET);
+      this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
     } catch (e) {
       AppLog.w(TAG, 'could not set the keyboard avoid mode: %{public}s', messageOf(e));
     }
