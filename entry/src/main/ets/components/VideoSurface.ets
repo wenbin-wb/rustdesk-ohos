@@ -1119,16 +1119,21 @@ export struct VideoSurface {
         // event just to tell a tap from a drag for the right button, so the scroll documented for
         // this gesture never ran: in trackpad mode one finger moves the pointer and two fingers
         // did nothing at all. Scrolling is a trackpad's second finger, not its first.
-        if (this.twoMoved && fingersDown >= 2) {
-          // Any two-finger move past the tap slop was locking the gesture as a scroll; a pinch's
-          // fingers also cross that slop while spreading, so `scrollOwnsTouches` was already true
-          // when PinchGesture reached its threshold and every pinch was rejected. Only treat it as
-          // scrolling while the fingers' separation is not changing; a real pinch changes distance.
-          const movingTogether = this.twoApproachRatio(event.touches) < PINCH_TOUCH_RATIO;
+        if (this.twoMoved && fingersDown >= 2 && !this.scrollOwnsTouches) {
+          // Decide once, early: only if the pair is moving together (separation barely changing)
+          // does this become a scroll. A pinch's fingers cross the tap slop while spreading, which
+          // is why an unconditional latch here used to reject every pinch, but a decision that is
+          // re-evaluated per event made real scrolls flicker (one drifting finger pushes the ratio
+          // past the threshold and scrolling stops mid-gesture). Once latched, scrolling continues
+          // to the end of the gesture regardless of later separation changes.
+          const movingTogether = Math.abs(this.twoApproachRatio(event.touches) - 1)
+            < PINCH_TOUCH_RATIO;
           if (movingTogether) {
             this.scrollOwnsTouches = true;
-            this.accumulateScroll(input, this.lastX - x, this.lastY - y);
           }
+        }
+        if (this.scrollOwnsTouches && fingersDown >= 2) {
+          this.accumulateScroll(input, this.lastX - x, this.lastY - y);
         }
         this.lastX = x;
         this.lastY = y;
