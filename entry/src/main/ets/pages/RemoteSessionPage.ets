@@ -3398,17 +3398,30 @@ export struct RemoteSessionPage {
         // sibling carries. A disabled node is not a candidate at all.
         .enabled(false)
 
+      // The disconnect prompt is a bottom sheet card, not a bare floating box: it sits at the same
+      // edge as the bar and panels, with the app's card background, icon and button row, so it
+      // reads as one piece of this app's chrome instead of a system dialog pasted over the
+      // picture.
       if (this.disconnectedOpen) {
         Column({ space: $r('app.float.space_md') }) {
-          Text($r('app.string.session_disconnected_title'))
-            .fontSize($r('app.float.font_title'))
-            .fontWeight(FontWeight.Bold)
-            .fontColor($r('app.color.text_title'))
+          Row({ space: $r('app.float.space_sm') }) {
+            SymbolGlyph($r('sys.symbol.exclamationmark_circle'))
+              .fontSize($r('app.float.font_title'))
+              .fontColor([$r('app.color.danger')])
+            Text($r('app.string.session_disconnected_title'))
+              .fontSize($r('app.float.font_title'))
+              .fontWeight(FontWeight.Bold)
+              .fontColor($r('app.color.text_title'))
+              .layoutWeight(1)
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
           // The core's own wording for why, when it had one; otherwise the plain fact.
           Text(this.disconnectReason)
             .fontSize($r('app.float.font_body'))
             .fontColor($r('app.color.text_body'))
             .lineHeight(22)
+            .width('100%')
           Row({ space: $r('app.float.space_md') }) {
             Button($r('app.string.session_leave'))
               .layoutWeight(1)
@@ -3435,10 +3448,13 @@ export struct RemoteSessionPage {
           .width('100%')
         }
         .alignItems(HorizontalAlign.Start)
-        .padding(16)
-        .backgroundColor($r('app.color.dialog_bg'))
+        .padding(20)
+        .backgroundColor($r('app.color.surface_glass'))
+        .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
         .borderRadius($r('app.float.radius_sheet'))
-        .margin({ left: 24, right: 24 })
+        .border({ width: 0.5, color: $r('app.color.divider') })
+        .margin({ left: 16, right: 16, bottom: this.bottomInset() + 16 })
+        .align(Alignment.Bottom)
         .accessibilityGroup(true)
       }
 
