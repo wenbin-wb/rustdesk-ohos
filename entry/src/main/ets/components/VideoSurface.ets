@@ -1258,7 +1258,9 @@ export struct VideoSurface {
           // reached from a touchscreen.
           input.down(RemoteButton.Right, this.modifiers);
           input.up(RemoteButton.Right, this.modifiers);
-          this.lastTapAtMs = 0;
+          this.lastTapAtMs = Date.now();
+          this.lastTapX = x;
+          this.lastTapY = y;
         } else if (this.isSecondTap(x, y)) {
           // The second tap of a pair: a real double click, sent as one so the peer reads it as a
           // double click rather than as two single ones that happened to land together.
@@ -1267,7 +1269,8 @@ export struct VideoSurface {
           input.up(RemoteButton.Left, this.modifiers);
           input.down(RemoteButton.Left, this.modifiers);
           input.up(RemoteButton.Left, this.modifiers);
-        } else {
+        } else if (!this.lastTapAtMs || Date.now() - this.lastTapAtMs > DOUBLE_TAP_MS) {
+          // Single tap: not part of a double-click pattern and not a repeat within debounce.
           input.down(RemoteButton.Left, this.modifiers);
           input.up(RemoteButton.Left, this.modifiers);
           this.lastTapAtMs = Date.now();
