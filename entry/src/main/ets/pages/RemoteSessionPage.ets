@@ -3454,14 +3454,12 @@ export struct RemoteSessionPage {
           }
           .width('100%')
         }
-        .alignItems(HorizontalAlign.Start)
-        .padding(20)
-        .backgroundColor($r('app.color.surface_glass'))
-        .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
-        .borderRadius($r('app.float.radius_sheet'))
-        .border({ width: 0.5, color: $r('app.color.divider') })
-        .margin({ left: 16, right: 16, bottom: this.bottomInset() + 16 })
-        .align(Alignment.Bottom)
+        .alignItems(HorizontalAlign.Center)
+        .justifyContent(FlexAlign.SpaceAround)
+        .padding(32)
+        .backgroundColor($r('app.color.bg_video'))
+        .margin(0)
+        .align(Alignment.Center)
         .accessibilityGroup(true)
       }
 
