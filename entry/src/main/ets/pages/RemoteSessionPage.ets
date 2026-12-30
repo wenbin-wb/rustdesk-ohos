@@ -1154,14 +1154,42 @@ export struct RemoteSessionPage {
    * Only while the page is still showing this session and no prompt is already up; a reconnect
    * resets the flag and status line.
    */
+  /**
+   * Raise the disconnect prompt only after the core confirms the session is really gone.
+   *
+   * The 'close' event and "Connection" error messages can arrive while the session is still
+   * alive (renegotiation, transient ICE/timeout blips). Showing a full-screen "disconnected"
+   * state in that case is exactly the false alarm that made the UI look broken while it was
+   * actually online. sessionIsConnected() is the single source of truth.
+   */
+  private confirmDisconnected(source: string): void {
+    if (this.sessionId.length === 0 || this.closing || this.disconnectedOpen) {
+      return;
+    }
+    if (!this.started) {
+      return;
+    }
+    // Not connected yet (still dialing / first frame pending): a false sessionIsConnected here is
+    // normal and must not raise the disconnect prompt -- that would flash the error page during
+    // every startup. Only a session that has shown its picture can be "disconnected".
+    if (!this.firstFrame) {
+      return;
+    }
+    if (sessionIsConnected(this.sessionId)) {
+      AppLog.i(TAG, 'ignored %{public}s: session is still connected', source);
+      return;
+    }
+    AppLog.i(TAG, 'session disconnected (%{public}s)', source);
+    this.report($r('app.string.session_status_closed'), true);
+    this.disconnectedOpen = true;
+  }
+
   private checkSessionOnline(): void {
     if (this.sessionId.length === 0 || this.closing || this.disconnectedOpen) {
       return;
     }
     if (this.started && !sessionIsConnected(this.sessionId)) {
-      AppLog.i(TAG, 'session is no longer connected after returning to foreground');
-      this.report($r('app.string.session_status_closed'), true);
-      this.disconnectedOpen = true;
+      this.confirmDisconnected('returned from background');
     }
   }
 
@@ -1956,9 +1984,7 @@ export struct RemoteSessionPage {
       // waiting, so it stops pretending: the status line is replaced by a question with an
       // answer attached. A close this page caused itself (`closing`) is not worth asking about.
       this.report($r('app.string.session_status_closed'), true);
-      if (!this.closing && this.sessionId.length > 0) {
-        this.disconnectedOpen = true;
-      }
+      this.confirmDisconnected('close event');
     } else if (e.startsWith('rgba:')) {
       // A frame is on its way into the surface, so the session is up -- which is also the only
       // proof that the last password was accepted, and therefore the moment to remember it.
@@ -1999,9 +2025,11 @@ export struct RemoteSessionPage {
         // instead.
         this.openPasswordPrompt(message);
       } else if (message.isError && message.text.includes('Connection')) {
-        // Connection errors should trigger the disconnect prompt, not just the status line.
+        // A transient "Connection" error text can be emitted while the session is still alive
+        // (renegotiation, ICE blip). Only raise the disconnect prompt when the core itself
+        // confirms the session is gone; otherwise show the message on the status line.
         this.report(message.text, message.isError);
-        this.disconnectedOpen = true;
+        this.confirmDisconnected('connection error message');
       } else {
         this.report(message.text, message.isError);
       }
@@ -3405,33 +3433,56 @@ export struct RemoteSessionPage {
         // sibling carries. A disabled node is not a candidate at all.
         .enabled(false)
 
-      // The disconnect prompt is a bottom sheet card, not a bare floating box: it sits at the same
-      // edge as the bar and panels, with the app's card background, icon and button row, so it
-      // reads as one piece of this app's chrome instead of a system dialog pasted over the
-      // picture.
+      // Disconnected state: a full-screen error page that takes over the whole session area,
+      // with its own solid background and centered content. It sits above the picture and is
+      // NOT part of the bottom-aligned chrome stack (that was the bug: a bare Column inside a
+      // bottom-aligned Stack only got its content height, so it sat at the bottom under the
+      // toolbar).
       if (this.disconnectedOpen) {
-        Column({ space: $r('app.float.space_md') }) {
-          Row({ space: $r('app.float.space_sm') }) {
+        Column({ space: $r('app.float.space_lg') }) {
+          // Flexible top spacer
+          Column()
+            .width('100%')
+            .layoutWeight(1)
+
+          // Centered error message block
+          Column({ space: $r('app.float.space_md') }) {
             SymbolGlyph($r('sys.symbol.exclamationmark_circle'))
-              .fontSize($r('app.float.font_title'))
+              .fontSize(64)
               .fontColor([$r('app.color.danger')])
             Text($r('app.string.session_disconnected_title'))
               .fontSize($r('app.float.font_title'))
               .fontWeight(FontWeight.Bold)
               .fontColor($r('app.color.text_title'))
-              .layoutWeight(1)
+            Text(this.disconnectReason)
+              .fontSize($r('app.float.font_body'))
+              .fontColor($r('app.color.text_body'))
+              .lineHeight(22)
+              .textAlign(TextAlign.Center)
           }
           .width('100%')
-          .alignItems(VerticalAlign.Center)
-          // The core's own wording for why, when it had one; otherwise the plain fact.
-          Text(this.disconnectReason)
-            .fontSize($r('app.float.font_body'))
-            .fontColor($r('app.color.text_body'))
-            .lineHeight(22)
+          .alignItems(HorizontalAlign.Center)
+          .padding({ left: 32, right: 32 })
+
+          // Flexible bottom spacer
+          Column()
             .width('100%')
-          Row({ space: $r('app.float.space_md') }) {
+            .layoutWeight(1)
+
+          // Action buttons, stacked and equal-width
+          Column({ space: $r('app.float.space_md') }) {
+            Button($r('app.string.session_reconnect'))
+              .width('100%')
+              .height($r('app.float.touch_target_min'))
+              .fontSize($r('app.float.font_body'))
+              .backgroundColor($r('app.color.brand'))
+              .fontColor($r('app.color.on_brand'))
+              .borderRadius($r('app.float.radius_control'))
+              .onClick(() => {
+                this.reconnect();
+              })
             Button($r('app.string.session_leave'))
-              .layoutWeight(1)
+              .width('100%')
               .height($r('app.float.touch_target_min'))
               .fontSize($r('app.float.font_body'))
               .backgroundColor($r('app.color.bg_subtle'))
@@ -3441,25 +3492,14 @@ export struct RemoteSessionPage {
                 this.disconnectedOpen = false;
                 this.requestClose();
               })
-            Button($r('app.string.session_reconnect'))
-              .layoutWeight(1)
-              .height($r('app.float.touch_target_min'))
-              .fontSize($r('app.float.font_body'))
-              .backgroundColor($r('app.color.brand'))
-              .fontColor($r('app.color.on_brand'))
-              .borderRadius($r('app.float.radius_control'))
-              .onClick(() => {
-                this.reconnect();
-              })
           }
           .width('100%')
+          .padding({ left: 32, right: 32, bottom: this.bottomInset() + 24 })
         }
-        .alignItems(HorizontalAlign.Center)
-        .justifyContent(FlexAlign.SpaceAround)
-        .padding(32)
-        .backgroundColor($r('app.color.bg_video'))
-        .margin(0)
-        .align(Alignment.Center)
+        .width('100%')
+        .height('100%')
+        .backgroundColor($r('app.color.bg_page'))
+        .zIndex(20)
         .accessibilityGroup(true)
       }
 
@@ -3583,7 +3623,7 @@ export struct RemoteSessionPage {
       // No expandSafeArea any more: with OFFSET avoidance the framework moves the page up by the
       // height of the keyboard, so the strip's own bottom edge lands exactly on top of it. Extending
       // into the keyboard's area would push the panel back under the keys.
-      .opacity(this.chromeVisible ? 1 : 0)
+      .opacity(this.chromeVisible && !this.disconnectedOpen ? 1 : 0)
       // Disabled while it is not being drawn, not merely non-hit-testable.
       //
       // This strip is the last child of the stack, so it is on top of everything, and it is wide
@@ -3591,21 +3631,21 @@ export struct RemoteSessionPage {
       // -- measured twice now, once for the pointer overlay and once here, where it swallowed every
       // touch meant for the mode switch and the bar handle. Disabled is the mode that takes a node
       // out of hit testing altogether, and an invisible strip has nothing to interact with anyway.
-      .enabled(this.chromeVisible)
+      .enabled(this.chromeVisible && !this.disconnectedOpen)
       .hitTestBehavior(this.chromeVisible ? HitTestMode.Default : HitTestMode.None)
 
       // Leaving: shown and hidden with the bar, not pinned to the screen.
       //
       // A permanent red button in the corner is a permanent "you could leave" banner over the
       // desktop the user is working on. It belongs to the chrome it came with.
-      if (this.chromeVisible) {
+      if (this.chromeVisible && !this.disconnectedOpen) {
         this.buildEndControl()
       }
 
       // The floating capsule is for bringing the bar back (and keyboard access while it is away).
       // While the bar is up it overlaps the right end of the bar's 400vp pill on a narrow portrait
       // screen, so hide it then; the bar itself already has the same entries.
-      if (!this.chromeVisible) {
+      if (!this.chromeVisible && !this.disconnectedOpen) {
         this.buildHandle()
       }
 
