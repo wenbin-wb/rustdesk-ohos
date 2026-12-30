@@ -1998,6 +1998,10 @@ export struct RemoteSessionPage {
         // with the core's own question on screen and no way to answer it. The prompt is opened
         // instead.
         this.openPasswordPrompt(message);
+      } else if (message.isError && message.text.includes('Connection')) {
+        // Connection errors should trigger the disconnect prompt, not just the status line.
+        this.report(message.text, message.isError);
+        this.disconnectedOpen = true;
       } else {
         this.report(message.text, message.isError);
       }
@@ -2657,6 +2661,9 @@ export struct RemoteSessionPage {
         ClipboardSync.getInstance().start();
       }
       this.pollEvents();
+      // Check whether the session is still connected after returning from background, in case
+      // it was closed while the app was backgrounded and the close event was missed.
+      this.checkSessionOnline();
     } else {
       if (this.timerId !== -1) {
         clearInterval(this.timerId);

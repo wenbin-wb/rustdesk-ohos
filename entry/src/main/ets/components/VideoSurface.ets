@@ -1115,6 +1115,13 @@ export struct VideoSurface {
         if (Math.abs(x - this.twoDownX) > TAP_SLOP_VP || Math.abs(y - this.twoDownY) > TAP_SLOP_VP) {
           this.twoMoved = true;
         }
+        // If twoStartDistance is still unset (Down didn't have both fingers), initialize from Move
+        // to ensure the separation is measured from a stable pair before any scroll decision.
+        if (this.twoStartDistance <= 0 && event.touches && event.touches.length >= 2) {
+          const ta = event.touches[0];
+          const tb = event.touches[1];
+          this.twoStartDistance = Math.hypot(ta.x - tb.x, ta.y - tb.y);
+        }
         // Two fingers moving together are a scroll. This branch used to absorb every two-finger
         // event just to tell a tap from a drag for the right button, so the scroll documented for
         // this gesture never ran: in trackpad mode one finger moves the pointer and two fingers
