@@ -30,7 +30,12 @@ const TAP_SLOP_VP = 8;
  */
 const PINCH_MIN_DISTANCE_VP = 24;
 /** Two fingers whose distance changes by more than this ratio are pinching, not scrolling. */
-const PINCH_TOUCH_RATIO = 0.12;
+/**
+ * How far GestureEvent.scale must move from 1 before a recognised PinchGesture is treated as a
+ * real zoom rather than a two-finger scroll. Scrolls keep the fingers a nearly constant distance
+ * apart (scale ~1); a pinch changes it.
+ */
+const PINCH_SCALE_DEADBAND = 0.05;
 
 /** How close together in time two taps must be to read as a double click. */
 const DOUBLE_TAP_MS = 300;
@@ -250,8 +255,8 @@ export struct VideoSurface {
   private pinchOwnedTouches: boolean = false;
   /** Whether the current two-finger sequence is a scroll; while true a pinch may not start. */
   private scrollOwnsTouches: boolean = false;
-  /** Initial distance between two fingers, to tell a spread pinch from a moving-together scroll. */
-  private twoStartDistance: number = 0;
+  /** PinchGesture has recognised the gesture but the scale has not clearly left 1 yet. */
+  private pinchCandidate: boolean = false;
   /** The scale a pinch started from, and the smallest it may leave the picture at, both in percent. */
   private pinchBase: number = 0;
   private pinchFloor: number = 0;
@@ -378,8 +383,18 @@ export struct VideoSurface {
         // The layout size, in vp -- the unit touch coordinates arrive in. Used only when the
         // surface's own callbacks have not reported a size; they are the ones that follow a
         // rotation, and this one has been measured not to.
-        this.surfaceW = Number(newValue.width);
-        this.surfaceH = Number(newValue.height);
+        const w = Number(newValue.width);
+        const h = Number(newValue.height);
+        this.surfaceW = w;
+        this.surfaceH = h;
+        // Also tell the page. The page's trackpad path bails out when its surfaceW/surfaceH are
+        // 0, and those only came from the surface's onChanged callback -- which on the very first
+        // connection was not delivered before the user touched the trackpad, so the pointer did
+        // not move until something (opening the keyboard, which resizes the page) fired onChanged.
+        // The layout callback always runs when the page is laid out, so it is the reliable source.
+        if (w > 0 && h > 0) {
+          this.onAreaSize(w, h);
+        }
       })
       // --- gestures ---------------------------------------------------------
       //
@@ -406,25 +421,12 @@ export struct VideoSurface {
         GestureGroup(GestureMode.Parallel,
           PinchGesture({ fingers: 2, distance: PINCH_MIN_DISTANCE_VP })
             .onActionStart(() => {
-              // A two-finger scroll owns the stream until it ends: once the fingers have travelled
-              // far enough to be scrolling, a little extra spread must not suddenly switch them to
-              // zoom. The bigger recognition distance above already makes that rare.
-              if (this.scrollOwnsTouches) {
-                // Do not even begin a pinch: returning here leaves pinching false, so the raw two-
-                // finger path keeps scrolling for the rest of this gesture.
-                return;
-              }
-              // The pinch owns the stream from here: whatever one-finger gesture was in flight is
-              // over, and the raw handler must not read these two fingers as a scroll. It used to,
-              // and a pinch scrolled the desktop while it zoomed it -- which is most of what made
-              // zooming feel like it was jumping around.
-              const input = this.input;
-              if (input) {
-                this.resetGestureState(input);
-              }
-              this.pinching = true;
-              this.pinchOwnedTouches = true;
-              this.scrollOwnsTouches = false;
+              // PinchGesture fires after the fingers have moved 24vp. A two-finger SCROLL also moves
+              // the fingers 24vp, so it fires there too -- but a scroll's scale stays ~1.0. So do
+              // NOT reject a pinch here based on scrollOwnsTouches (that was why zoom never worked
+              // when the scroll path latched first). Instead: remember that the gesture has been
+              // recognised, and only start actually zooming once the scale clearly differs from 1.
+              this.pinchCandidate = true;
               // Both read once, from what is on screen and from the peer's own size. Read per event
               // they would compound the gesture; read from the page's props they can be stale, and a
               // stale floor is a floor that is not there -- which is how a pinch still shrank the
@@ -433,11 +435,29 @@ export struct VideoSurface {
               this.pinchFloor = Math.min(this.fitPercentNow(), this.pinchBase);
               this.pinchPercent = this.pinchBase;
               this.zoomLimitTold = false;
-              this.onZoomStart();
             })
             .onActionUpdate((event: GestureEvent) => {
-              if (!this.pinching) {
+              if (!this.pinchCandidate) {
                 return;
+              }
+              // The separation ratio (GestureEvent.scale) tells a real pinch from a two-finger
+              // scroll: scroll keeps the fingers at a nearly constant distance (scale ~1), a pinch
+              // changes it. Only commit to zooming once the change is clear; before that the raw
+              // touch stream keeps scrolling (see scrollOwnsTouches logic below).
+              if (!this.pinching) {
+                if (Math.abs(event.scale - 1) < PINCH_SCALE_DEADBAND) {
+                  return;
+                }
+                // It is a pinch: take over from scrolling. Whatever one-finger gesture was in
+                // flight is over, and raw touch must stop reading these two fingers as a scroll.
+                const input = this.input;
+                if (input) {
+                  this.resetGestureState(input);
+                }
+                this.pinching = true;
+                this.pinchOwnedTouches = true;
+                this.scrollOwnsTouches = false;
+                this.onZoomStart();
               }
               const base = this.pinchBase > 0 ? this.pinchBase : 100;
               // One clamp, and both the preview and the value handed to the page come from it: a
@@ -455,17 +475,24 @@ export struct VideoSurface {
               this.onZoom(percent);
             })
             .onActionEnd(() => {
+              this.pinchCandidate = false;
               if (!this.pinching) {
                 return;
               }
               this.pinching = false;
+              this.pinchOwnedTouches = false;
               this.onZoomEnd();
             })
             .onActionCancel(() => {
               // The gesture was taken away instead of ending -- by the system, or by another
               // recogniser. Without this the pinch would go on owning the touch stream: every later
               // one-finger gesture would be ignored and the picture would keep the stretch.
+              this.pinchCandidate = false;
+              if (!this.pinching) {
+                return;
+              }
               this.pinching = false;
+              this.pinchOwnedTouches = false;
               this.onZoomEnd();
             })
         )
@@ -854,7 +881,6 @@ export struct VideoSurface {
     this.twoHeld = false;
     this.twoMoved = false;
     this.scrollOwnsTouches = false;
-    this.twoStartDistance = 0;
     this.threeFingersHeld = false;
     this.threeMoved = false;
   }
@@ -867,27 +893,8 @@ export struct VideoSurface {
     this.twoHeld = false;
     this.twoMoved = false;
     this.scrollOwnsTouches = false;
-    this.twoStartDistance = 0;
     this.pinching = false;
     this.pinchOwnedTouches = false;
-  }
-
-  /**
-   * Ratio of the two fingers' current separation to their initial separation (1 = unchanged).
-   * Returns 1 when fewer than two points are available (no evidence of a pinch).
-   */
-  private twoApproachRatio(touches: TouchObject[] | undefined): number {
-    if (!touches || touches.length < 2) {
-      return 1;
-    }
-    const a = touches[0];
-    const b = touches[1];
-    const dist = Math.hypot(a.x - b.x, a.y - b.y);
-    if (this.twoStartDistance <= 0) {
-      this.twoStartDistance = dist;
-      return 1;
-    }
-    return this.twoStartDistance > 0 ? dist / this.twoStartDistance : 1;
   }
 
   private handleTouch(event: TouchEvent): void {
@@ -1023,6 +1030,7 @@ export struct VideoSurface {
       // Whatever a pinch left behind is over the moment one finger lands again on its own.
       this.pinchOwnedTouches = false;
       this.pinching = false;
+      this.pinchCandidate = false;
       this.resetGestureState(input);
     }
 
@@ -1095,7 +1103,6 @@ export struct VideoSurface {
         this.twoHeld = true;
         this.twoMoved = false;
         this.scrollOwnsTouches = false;
-        this.twoStartDistance = 0;
         this.twoDownAtMs = Date.now();
         this.twoDownX = x;
         this.twoDownY = y;
@@ -1103,43 +1110,19 @@ export struct VideoSurface {
         this.lastY = y;
         this.scrollRemainderPx = 0;
         this.scrollRemainderX = 0;
-        // Remember the starting separation of the pair from the event's current touches (the
-        // touches list already includes the second finger on this Down event on ArkUI).
-        if (event.touches && event.touches.length >= 2) {
-          const ta = event.touches[0];
-          const tb = event.touches[1];
-          this.twoStartDistance = Math.hypot(ta.x - tb.x, ta.y - tb.y);
-        }
+        this.pinchCandidate = false;
         input.releaseAll(this.modifiers);
       } else if (event.type === TouchType.Move) {
         if (Math.abs(x - this.twoDownX) > TAP_SLOP_VP || Math.abs(y - this.twoDownY) > TAP_SLOP_VP) {
           this.twoMoved = true;
         }
-        // If twoStartDistance is still unset (Down didn't have both fingers), initialize from Move
-        // to ensure the separation is measured from a stable pair before any scroll decision.
-        if (this.twoStartDistance <= 0 && event.touches && event.touches.length >= 2) {
-          const ta = event.touches[0];
-          const tb = event.touches[1];
-          this.twoStartDistance = Math.hypot(ta.x - tb.x, ta.y - tb.y);
-        }
-        // Two fingers moving together are a scroll. This branch used to absorb every two-finger
-        // event just to tell a tap from a drag for the right button, so the scroll documented for
-        // this gesture never ran: in trackpad mode one finger moves the pointer and two fingers
-        // did nothing at all. Scrolling is a trackpad's second finger, not its first.
-        if (this.twoMoved && fingersDown >= 2 && !this.scrollOwnsTouches) {
-          // Decide once, early: only if the pair is moving together (separation barely changing)
-          // does this become a scroll. A pinch's fingers cross the tap slop while spreading, which
-          // is why an unconditional latch here used to reject every pinch, but a decision that is
-          // re-evaluated per event made real scrolls flicker (one drifting finger pushes the ratio
-          // past the threshold and scrolling stops mid-gesture). Once latched, scrolling continues
-          // to the end of the gesture regardless of later separation changes.
-          const movingTogether = Math.abs(this.twoApproachRatio(event.touches) - 1)
-            < PINCH_TOUCH_RATIO;
-          if (movingTogether) {
-            this.scrollOwnsTouches = true;
-          }
-        }
-        if (this.scrollOwnsTouches && fingersDown >= 2) {
+        // Two fingers moving together scroll. Whether the gesture is really a PINCH is decided by
+        // PinchGesture's own scale (see its onActionUpdate): a scroll keeps the finger separation
+        // nearly constant (scale ~1), a pinch changes it. So the raw stream does not guess from
+        // distances here -- it scrolls until the pinch recogniser has taken over (`pinching`), and
+        // once taken over the early return at the top of handleTouch keeps the stream out.
+        if (this.twoMoved && fingersDown >= 2 && !this.pinching) {
+          this.scrollOwnsTouches = true;
           this.accumulateScroll(input, this.lastX - x, this.lastY - y);
         }
         this.lastX = x;
@@ -1154,12 +1137,10 @@ export struct VideoSurface {
         this.twoHeld = false;
         this.twoMoved = false;
         this.scrollOwnsTouches = false;
-        this.twoStartDistance = 0;
       } else if (event.type === TouchType.Cancel) {
         this.twoHeld = false;
         this.twoMoved = false;
         this.scrollOwnsTouches = false;
-        this.twoStartDistance = 0;
       }
       return;
     }
