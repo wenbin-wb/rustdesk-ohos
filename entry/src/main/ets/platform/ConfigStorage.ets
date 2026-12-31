@@ -549,7 +549,9 @@ export class ConfigManager {
   public async savePeerPassword(id: string, pwd: string): Promise<void> {
     const store = await this.passwordStore();
     if (!store) {
-      return;
+      // Nothing was written: reject instead of resolving, or the caller (which clears its copy of
+      // the accepted password on success) would believe it was saved and drop it.
+      throw new Error('password store unavailable');
     }
     const cleanId = id.replace(/\s+/g, '');
     const key = 'peer_pwd_' + cleanId;
