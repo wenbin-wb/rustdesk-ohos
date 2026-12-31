@@ -1951,6 +1951,10 @@ export struct RemoteSessionPage {
       // (a pinch eaten by a reconnect, a scroll left locked), so the first slide works without
       // needing a pinch to kick the pointer trace back into life.
       this.newSessionRevision += 1;
+      // The peer normally has announced its display size by the time the first frame is drawn;
+      // read it now instead of waiting for the next settings poll, so the trackpad path and the
+      // pointer overlay have a size to work with on the very first slide.
+      this.refreshDisplaySize();
       // The core's own line at this point is "Connected, waiting for image..." -- a placeholder,
       // not news. It stayed on screen for the whole session because the status line was only
       // allowed to speak once (`statusReported`) and that placeholder had already claimed it. The
@@ -3327,6 +3331,10 @@ export struct RemoteSessionPage {
           this.surfaceW = width;
           this.surfaceH = height;
         },
+        // The page's last known peer display size; the surface uses it as a fallback for the very
+        // first slide, which can land before the peer has announced its size.
+        fallbackDisplayWidth: this.displayWidth,
+        fallbackDisplayHeight: this.displayHeight,
         // The scale the pinch starts from and the floor it may not cross are measured by the
         // surface itself, at the moment the gesture starts. Passed from here they were a rebuild
         // behind, and a floor that is one rebuild behind is a floor that is not there.
