@@ -429,6 +429,15 @@ pub fn detach() {
             log::info!("video: surface release deferred to the render thread");
         }
     }
+    // The cached picture and the drawn-scale marker belong to the session that just ended. Leaving
+    // them set made the next session believe a frame had already been drawn (firstFrame -> true at
+    // once, the "connecting" cover gone) and let a scale/pan redraw put the PREVIOUS desktop back
+    // on the new surface -- the "every connection opens showing the last session's final picture"
+    // report. Clear both here, the single point where a session is torn down.
+    DRAWN_PERCENT.store(0, Ordering::SeqCst);
+    if let Ok(mut cache) = LAST_FRAME.lock() {
+        *cache = None;
+    }
 }
 
 /// Render `session_id`'s display into the attached surface until [`stop`] is called.

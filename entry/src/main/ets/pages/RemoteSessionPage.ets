@@ -70,6 +70,8 @@ const EVENT_POLL_MS = 20;
  * this is slow on purpose. It also drives the chrome's idle countdown.
  */
 const SETTINGS_POLL_MS = 200;
+/** Minimum gap between password-store write attempts (the first write is immediate). */
+const PASSWORD_STORE_RETRY_MS = 2000;
 /** How long the chrome stays up after the last interaction before it hides itself. */
 const CHROME_IDLE_MS = 4000;
 /** Fraction of the viewport at each edge that starts an edge pan of a zoomed desktop. */
@@ -661,6 +663,8 @@ export struct RemoteSessionPage {
    * goodbye is the one moment the session cannot recover from on its own, so it gets an answer.
    */
   @Local private disconnectedOpen: boolean = false;
+  /** True while reconnect() is tearing down the old session and dialling again. */
+  private reconnecting: boolean = false;
   @Local private disconnectReason: ResourceStr = $r('app.string.session_disconnected_body');
   /** Whether this page is taking the session down itself, so its `close` is expected. */
   private closing: boolean = false;
@@ -702,6 +706,8 @@ export struct RemoteSessionPage {
    * once it is known to be right, and never before.
    */
   private submittedPassword: string = '';
+  /** When the last password-store write was attempted; throttles retries on failure. */
+  private lastPasswordStoreAttemptMs: number = 0;
   /** What the core asked, shown above the field. */
   @Local private promptQuestion: string = '';
   /**
@@ -1166,6 +1172,9 @@ export struct RemoteSessionPage {
     if (this.sessionId.length === 0 || this.closing || this.disconnectedOpen) {
       return;
     }
+    if (this.reconnecting) {
+      return;
+    }
     if (!this.started) {
       return;
     }
@@ -1279,11 +1288,19 @@ export struct RemoteSessionPage {
    */
   private reconnect(): void {
     this.disconnectedOpen = false;
+    // The close event of the old session is still in the queue. Draining it while firstFrame is
+    // still true would call confirmDisconnected() and re-open the disconnect page right after we
+    // just cleared it -- the "reconnect still shows disconnected" report. Mark the first frame as
+    // gone (and the reconnect as in progress) before the drain; confirmDisconnected ignores
+    // anything before firstFrame.
+    this.firstFrame = false;
+    this.reconnecting = true;
     if (this.onlineCheckTimer !== -1) {
       clearTimeout(this.onlineCheckTimer);
       this.onlineCheckTimer = -1;
     }
     if (this.sessionId.length === 0) {
+      this.reconnecting = false;
       return;
     }
     try {
@@ -1294,9 +1311,12 @@ export struct RemoteSessionPage {
     } catch (e) {
       AppLog.w(TAG, 'could not reset the session: %{public}s', messageOf(e));
     }
+    this.reconnecting = false;
     this.firstFrame = false;
     this.statusReported = false;
     this.statusIsError = false;
+    // Clear any error line the old session left: the page should read as connecting again.
+    this.disconnectReason = $r('app.string.session_disconnected_body');
     // The retry is a fresh connection: the old remote position and cursor-known fact belong to it.
     // Leave them stale and the first trackpad slide seeds from the previous session's pointer.
     this.cursorKnown = false;
@@ -1319,10 +1339,13 @@ export struct RemoteSessionPage {
     //
     // The password travels with the session again, so it is the one whose acceptance has to be
     // recorded -- see beginSession for why that was being lost.
-    if (this.submittedPassword.length === 0 && this.password.length > 0) {
-      this.submittedPassword = this.password;
+    // The password for this attempt: what the page was handed at open, or the one the user
+    // typed in the password prompt (which the parent never saw and this page keeps here).
+    const password = this.password.length > 0 ? this.password : this.submittedPassword;
+    if (this.submittedPassword.length === 0 && password.length > 0) {
+      this.submittedPassword = password;
     }
-    sessionAdd(this.sessionId, this.rawTarget(), this.password, this.passwordIsShared);
+    sessionAdd(this.sessionId, this.rawTarget(), password, this.passwordIsShared);
     sessionStart(this.sessionId, this.rawTarget());
   }
 
@@ -1802,18 +1825,36 @@ export struct RemoteSessionPage {
     if (password.length === 0) {
       return;
     }
-    this.submittedPassword = '';
     // A one-time password is for one connection by definition; writing it to the store would make
     // the next attempt present a code the peer has already retired.
     if (!this.rememberPassword || this.passwordIsShared) {
+      this.submittedPassword = '';
       return;
     }
     const id = this.rawTarget();
     if (id.length === 0) {
+      this.submittedPassword = '';
       return;
     }
-    ConfigManager.getInstance().savePeerPassword(id, password).catch((e: Object) => {
+    // Do not drop the password until the store confirms it: a rejected write (EL2 not ready yet,
+    // a transient I/O error) used to be swallowed by the catch below while submittedPassword had
+    // already been cleared, so the accepted password was lost and the next connection asked
+    // again -- the "sometimes it does not remember the password" report. A failed write is
+    // retried on a later frame event, throttled so the 30 fps frame stream does not turn into a
+    // storm of store writes.
+    const now = Date.now();
+    if (now - this.lastPasswordStoreAttemptMs < PASSWORD_STORE_RETRY_MS) {
+      return;
+    }
+    this.lastPasswordStoreAttemptMs = now;
+    const pending = password;
+    ConfigManager.getInstance().savePeerPassword(id, pending).then(() => {
+      if (this.submittedPassword === pending) {
+        this.submittedPassword = '';
+      }
+    }).catch((e: Object) => {
       AppLog.w(TAG, 'could not store the peer password: %{public}s', messageOf(e));
+      // Keep submittedPassword for a retry after the throttle window.
     });
   }
 
