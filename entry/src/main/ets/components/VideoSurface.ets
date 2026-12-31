@@ -149,6 +149,16 @@ export struct VideoSurface {
    */
   @Param panX: number = 0;
   @Param panY: number = 0;
+  /**
+   * The peer's display size as the page last knew it, in the peer's pixels.
+   *
+   * A fallback for the very first input of a session: the peer announces its size a little after
+   * the first frame, and the first slide can land before that. Without this the whole gesture was
+   * swallowed until a settings poll had read the size -- the "first connection: trackpad pointer
+   * does not move until something redraws the page" report.
+   */
+  @Param fallbackDisplayWidth: number = 0;
+  @Param fallbackDisplayHeight: number = 0;
   /** The surface's own size in vp, reported so the page can place something over it. */
   @Event onAreaSize: (width: number, height: number) => void = () => {};
   /** A pinch started; the page records the scale it started from. */
@@ -926,9 +936,16 @@ export struct VideoSurface {
     if (event.type === TouchType.Down) {
       this.cachedDisplay = undefined;
     }
-    const size = this.cachedDisplay !== undefined ? this.cachedDisplay : input.displaySize();
+    let size = this.cachedDisplay !== undefined ? this.cachedDisplay : input.displaySize();
     if (size) {
       this.peerDisplay = size;
+    } else if (this.fallbackDisplayWidth > 0 && this.fallbackDisplayHeight > 0) {
+      // The peer has not announced its size yet (it arrives a little after the first frame).
+      // Rather than swallow the gesture, map onto the size the page already knows from the last
+      // poll / the first frame; the next gesture picks up the announced one.
+      size = { width: this.fallbackDisplayWidth, height: this.fallbackDisplayHeight };
+      this.peerDisplay = size;
+      debugLog('touch: using fallback peer display ' + size.width + 'x' + size.height);
     }
     if (!size) {
       // The peer has not announced its size yet, so there is nothing to map onto.
