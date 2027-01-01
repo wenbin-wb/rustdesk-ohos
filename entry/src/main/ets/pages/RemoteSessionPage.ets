@@ -771,6 +771,17 @@ export struct RemoteSessionPage {
   @Local private modCmd: boolean = false;
   /** What the field currently holds, so only the difference is sent. */
   @Local private typed: string = '';
+  /**
+   * The field content as last synchronised to the peer (via onWillInsert / onWillDelete, or via
+   * the onChange fallback below). Diffed against the field's real value so a text change that
+   * arrives WITHOUT a committed-insert event -- voice input, paste-by-IME, whole-field replace --
+   * is still forwarded instead of silently disappearing.
+   */
+  private lastSyncedField: string = '';
+  /** Set by onWillInsert when it forwarded the insertion: the next onChange is its echo. */
+  private pendingInsert: boolean = false;
+  /** Likewise for onWillDelete. */
+  private pendingDelete: boolean = false;
 
   // --- the peer's pointer -------------------------------------------------------------------
   //
@@ -2643,6 +2654,77 @@ export struct RemoteSessionPage {
     this.showChrome();
   }
 
+  /**
+   * Forward field changes that never produced a committed-insert/-delete event.
+   *
+   * The committed callbacks (onWillInsert/onWillDelete) are documented not to fire for preview and
+   * candidate operations. Voice input (语音输入) is exactly that: the recogniser writes its result
+   * into the field as candidate/preview text, so onWillInsert saw nothing and nothing reached the
+   * peer -- "语音输入没办法输入，只能打字". This runs from onChange and only acts on a *committed*
+   * change (no previewText, i.e. not mid-composition), diffing the field's real value against the
+   * last value we synchronised:
+   *   - identical  -> onWillInsert already forwarded it; do nothing
+   *   - longer     -> send only the newly added part
+   *   - shorter    -> send backspaces for the removed suffix (and the new tail if any)
+   * A composing state (previewText with a value) is never forwarded: that would send every
+   * provisional candidate, the original reason the committed hooks exist.
+   */
+  private onFieldChanged(value: string, preview: PreviewText | undefined): void {
+    // Still composing: previewText carries the provisional text; do not send anything yet, but
+    // keep the field's bound value current so a rebuild during the preview does not reset what the
+    // user is composing.
+    if (preview !== undefined && preview.value && preview.value.length > 0) {
+      this.typed = value;
+      return;
+    }
+    // An insertion or deletion that onWillInsert/onWillDelete already forwarded: onChange is its
+    // echo. Just move the sync baseline forward; do NOT send again (that would double-type).
+    if (this.pendingInsert || this.pendingDelete) {
+      this.pendingInsert = false;
+      this.pendingDelete = false;
+      this.lastSyncedField = value;
+      this.typed = value;
+      return;
+    }
+
+    if (value === this.typed) {
+      // typed is the last value the field reported; a no-op change is just the field echoing.
+      return;
+    }
+    const prev = this.lastSyncedField;
+    if (value === prev) {
+      this.typed = value;
+      return;
+    }
+    const input = this.input();
+    if (input === null) {
+      this.typed = value;
+      return;
+    }
+    // Common prefix shared by both strings: everything before it is already in sync.
+    let common = 0;
+    const maxCommon = Math.min(prev.length, value.length);
+    while (common < maxCommon && prev.charAt(common) === value.charAt(common)) {
+      common++;
+    }
+    const removed = prev.length - common;
+    const added = value.slice(common);
+    if (removed > 0) {
+      // The suffix of prev is gone: one backspace per code unit removed.
+      for (let i = 0; i < removed; i++) {
+        input.key('VK_BACK', true, noModifiers());
+      }
+    }
+    if (added.length > 0) {
+      input.text(added);
+    }
+    if (removed > 0 || added.length > 0) {
+      this.showChrome();
+    }
+    this.lastSyncedField = value;
+    this.typed = value;
+  }
+
   /** Send one of the common combinations a phone keyboard cannot express. */
   private sendShortcut(item: Shortcut): void {
     if (item.special === 'ctrl-alt-del') {
@@ -3940,6 +4022,14 @@ export struct RemoteSessionPage {
     }
   }
 
+  /** Clear the input-sync bookkeeping when the keyboard session is torn down or re-opened. */
+  private resetFieldSync(): void {
+    this.typed = '';
+    this.lastSyncedField = '';
+    this.pendingInsert = false;
+    this.pendingDelete = false;
+  }
+
   private toggleKeyboard(): void {
     this.refreshKeyboardAvoidMode();
     this.keyboardOpen = !this.keyboardOpen;
@@ -3956,6 +4046,9 @@ export struct RemoteSessionPage {
       this.showChrome();
       return;
     }
+    // A fresh keyboard panel: start its text and sync bookkeeping from empty, otherwise the old
+    // text the previous panel left in `typed` would be re-shown and diffed against a baseline.
+    this.resetFieldSync();
     this.showChrome();
     // After the panel has been laid out, not before: a field that has not been drawn cannot take
     // focus, and asking during the same frame silently does nothing.
@@ -6012,20 +6105,30 @@ export struct RemoteSessionPage {
         .key(KEYBOARD_FIELD_KEY)
         // `typed` is kept so the field's contents survive a rebuild; nothing is read back from it
         // except through the two handlers below.
-        .onChange((value: string) => {
-          this.typed = value;
+        .onChange((value: string, previewText?: PreviewText) => {
+          // Committed text changes that never produced an insert event -- voice input, IME paste,
+          // whole-field replacement -- are forwarded here by diffing against the last synced value.
+          this.onFieldChanged(value, previewText);
         })
         // The only paths that send: a committed insertion and a committed deletion.
         .onWillInsert((info: InsertValue) => {
-          return this.onCommittedInsert(info.insertValue);
+          const ok = this.onCommittedInsert(info.insertValue);
+          // A committed insert has been forwarded itself; the onChange that follows is its echo
+          // and must not be sent a second time.
+          if (ok) {
+            this.pendingInsert = true;
+          }
+          return ok;
         })
         .onWillDelete((info: DeleteValue) => {
           this.onCommittedDelete(info);
+          this.pendingDelete = true;
           return true;
         })
         .onSubmit(() => {
           this.sendSpecialKey('VK_RETURN');
           this.typed = '';
+          this.lastSyncedField = '';
         })
 
     }
